@@ -2,9 +2,10 @@
 
 This library follows the Cogno house rule: **libraries emit, the host configures.**
 
-- The one module that logs, `cogno_soma.pipeline`, takes its logger from
-  `logging.getLogger(__name__)` and emits lazy `key=value` messages. The library installs
-  **no** handlers/formatters and never calls `basicConfig`.
+- Three modules log — `cogno_soma.pipeline`, `cogno_soma.nets` and
+  `cogno_soma.degradations` — each taking its logger from `logging.getLogger(__name__)` and
+  emitting lazy `key=value` messages. The library installs **no** handlers/formatters and never
+  calls `basicConfig`.
 - The host attaches its handler and sets the level per package, e.g.
   `logging.getLogger("cogno_soma").setLevel(logging.INFO)`.
 
@@ -13,8 +14,14 @@ This library follows the Cogno house rule: **libraries emit, the host configures
 - **ERROR** — never emitted. soma propagates stage/backend exceptions to the host;
   `SessionRunner` raises `SomaError` for a missing dispatcher. The host decides how
   to surface failures.
-- **WARNING** — never emitted by soma itself. The stages emit their own warnings (e.g. the
-  SUPEREGO judge rejection); soma does not duplicate them.
+- **WARNING** — the recording machinery's fail-soft paths, in two modules (the pattern of
+  sync/homeo's own exception sections: a primitive that sits off the hot path but must leave a
+  mark when it is not doing its job). The stages emit their own warnings (e.g. the SUPEREGO judge
+  rejection) and soma does not duplicate those; what soma emits is the recorders catching an
+  undeclared name or swallowing their own bookkeeping error, never a stage's:
+  - `cogno_soma.nets`: `net_undeclared`, `net_record_failed`, `net_carry_failed`,
+    `suppression_undeclared`, `suppression_record_failed`, `suppression_carry_failed`.
+  - `cogno_soma.degradations`: `degradation_undeclared`, `degradation_record_failed`.
 - **INFO** — one line, and it is rare: `scope_block_lifted`. The scope guard refused
   the turn and the turn went on anyway, which a host wants to count.
 - **DEBUG** — everything else, in three families:
@@ -51,6 +58,14 @@ line carries a traceback.
 | `cogno_soma.pipeline` | `stage_stamp_failed` | DEBUG, with a traceback | a call could not be given its place in the turn (`seq`, `attempt`, the host's label); the turn goes on with that row unstamped |
 | `cogno_soma.pipeline` | `attempt_prompt_failed` | DEBUG, with a traceback | the record of the executor's prompt could not be copied to one ledger row; the row is written without it |
 | `cogno_soma.pipeline` | `ego_pass_record_failed` | DEBUG, with a traceback | a `StopPipeline` came from inside the executor and that pass could not be recorded; the stop goes on |
+| `cogno_soma.nets` | `net_undeclared` (`net`) | WARNING | a net was recorded under a name the application's registry does not declare — kept, but flagged so a typo cannot ship silently |
+| `cogno_soma.nets` | `net_record_failed` (`net`) | WARNING | stamping a firing on the turn raised and was swallowed; a counter must never cost a turn its reply |
+| `cogno_soma.nets` | `net_carry_failed` | WARNING | folding a re-stepped turn's predecessor firings forward raised and was swallowed |
+| `cogno_soma.nets` | `suppression_undeclared` (`suppression`) | WARNING | an exemption was recorded under a name the application's registry does not declare — kept, but flagged |
+| `cogno_soma.nets` | `suppression_record_failed` (`suppression`) | WARNING | stamping an exemption on the turn raised and was swallowed |
+| `cogno_soma.nets` | `suppression_carry_failed` | WARNING | folding a re-stepped turn's predecessor exemptions forward raised and was swallowed |
+| `cogno_soma.degradations` | `degradation_undeclared` (`name`) | WARNING | a degradation was recorded under a name the application's registry does not declare — kept, but flagged |
+| `cogno_soma.degradations` | `degradation_record_failed` (`name`) | WARNING | recording a degradation raised and was swallowed; a recorder must never cost a turn its reply |
 
 `turn_blocked` is emitted from two places, the PII gate and the scope guard, with the same
 fields. It has one row.
@@ -76,5 +91,11 @@ No message formats user text, a prompt, a tool argument or gathered data.
   reason. A host that puts free text there is logging it.
 - Three DEBUG lines carry a traceback. It is the exception of soma's own bookkeeping, and
   it says what that exception says.
+- The nets/degradations WARNING lines carry only closed tokens: a net or exemption `name`, a
+  degradation `name`. `record_degradation` can ALSO write a line on the caller's own `event` and
+  logger (the `event=%s degraded=%s …` form, absent from the table above because it rides the
+  caller's event, not soma's): every `key=value` field on it is first put through a closed
+  alphabet (letters, digits, `_ . : -`, ≤ 64 chars) and anything else becomes `<redacted:TYPE>`,
+  so a sentence, a path or a secret passed as a field never reaches the log.
 
 Per-turn telemetry (tokens, latency) lives on `ctx`'s `StageMetrics`, not in logs.

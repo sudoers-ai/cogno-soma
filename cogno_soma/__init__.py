@@ -9,8 +9,14 @@ client, billing or a persona store.
 """
 
 from cogno_soma.config import TurnConfig
+from cogno_soma.degradations import (DEGRADED_KEY, Degradation, current_sink,
+                                     degradations_recorded, new_sink, record_degradation,
+                                     turn_degradations)
 from cogno_soma.errors import SomaError, StopPipeline
 from cogno_soma.hooks import HookFn, Hooks
+from cogno_soma.nets import (ACTIONS, NETS_FIRED, NETS_SUPPRESSED, READS, Net, carry_nets,
+                             carry_suppressed, net_for_rule, nets_fired, nets_suppressed,
+                             record_net, record_suppressed)
 from cogno_soma.opening import (OPENING_INTENT, OPENING_MODEL, opening_intent,
                                 opening_noumeno, opening_perception)
 from cogno_soma.pipeline import (EXTRA_PASS_ACTION, EXTRA_PASS_HELD_MESSAGE, EXTRA_PASS_READ,
@@ -115,6 +121,31 @@ __all__ = [
     "opening_intent",
     "OPENING_MODEL",
     "OPENING_INTENT",
+    # ── the recording machinery ──────────────────────────────────────────────────────────
+    # The GENERIC half of the anti-fabrication nets and the enrichment degradations: the
+    # declaration shapes, the metadata keys, the per-turn degradation sink, and the recorders
+    # and readers. The CATALOG (which nets and degradations exist) belongs to the application
+    # and is passed to every function as a `registry`; this package ships no catalog and no
+    # library-side default for one.
+    "Net",
+    "READS",
+    "ACTIONS",
+    "NETS_FIRED",
+    "NETS_SUPPRESSED",
+    "record_net",
+    "nets_fired",
+    "carry_nets",
+    "record_suppressed",
+    "nets_suppressed",
+    "carry_suppressed",
+    "net_for_rule",
+    "Degradation",
+    "DEGRADED_KEY",
+    "new_sink",
+    "turn_degradations",
+    "current_sink",
+    "record_degradation",
+    "degradations_recorded",
 ]
 
-__version__ = "0.1.5"
+__version__ = "0.1.6"
