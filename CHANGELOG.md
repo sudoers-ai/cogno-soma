@@ -1,8 +1,41 @@
 # Changelog
 
-## Unreleased
+## 0.1.6 — 2026-12-10 — the recording machinery: anti-fabrication nets and enrichment degradations
 
-Documentation only — no code, test or packaging change.
+### Added
+
+- **`cogno_soma.nets` and `cogno_soma.degradations`** — the GENERIC recording machinery for a
+  family of anti-fabrication / repair *nets* and for *enrichment degradations*, promoted into the
+  library so that an application supplies only its catalog.
+  - `nets`: the `Net` declaration shape, the closed `READS`/`ACTIONS` vocabularies, the metadata
+    keys `NETS_FIRED` (`_nets_fired`) and `NETS_SUPPRESSED` (`_nets_suppressed`), and the
+    recorders and readers `record_net`, `nets_fired`, `carry_nets`, `record_suppressed`,
+    `nets_suppressed`, `carry_suppressed`, `net_for_rule`.
+  - `degradations`: the `Degradation` declaration shape, the metadata key `DEGRADED_KEY`
+    (`_degradations`), the per-turn sink as ONE `ContextVar` living in the library (`new_sink`,
+    `turn_degradations`, `current_sink`), and `record_degradation` / `degradations_recorded`.
+  - **The catalog is the application's.** Every function that needs it takes the registry as a
+    REQUIRED argument with no library-side default — `net_for_rule(rule, registry, vertical_backstop)`,
+    and `record_net` / `record_suppressed` / `record_degradation` take the registry (and the
+    fallback) from the caller. Without it the undeclared-name WARNING would silently switch off and
+    every rule would be sent to the backstop, so the omission is a `TypeError`, not a wrong answer.
+  - **The metadata key VALUES stay byte-identical** (`_nets_fired`, `_nets_suppressed`,
+    `_degradations`) and **the WARNING emissions keep byte-identical event names and levels**
+    (`net_undeclared`, `net_record_failed`, `net_carry_failed`, `suppression_undeclared`,
+    `suppression_record_failed`, `suppression_carry_failed`, `degradation_undeclared`,
+    `degradation_record_failed`), on the `cogno_soma.nets` / `cogno_soma.degradations` loggers.
+    These eight WARNING lines keep their name, level and `key=` fields but no longer carry the
+    `event=` prefix the host used (the library's bare-word logging convention, the same shape
+    `cogno_soma.pipeline` already emits); the `record_degradation` operational line — the one the
+    host callers emit on a declared degradation — keeps its `event=` prefix byte-identical. A
+    golden over a whole bound catalog shows the records and that `record_degradation` log line
+    unchanged against the behaviour before the move.
+  - **`record_degradation` redacts its fields in code.** Each `key=value` field reaches the log
+    line verbatim only when it is an int/float/bool or a str of the closed alphabet
+    `[A-Za-z0-9_.:-]{0,64}`; anything else becomes `<redacted:TYPE>`, so a sentence, a DSN or a
+    long string never reaches the line.
+
+### Documentation
 
 - `README.md`: the install note said PyPI carried only 0.1.0 of soma and anima; on 2026-11-06
   it has soma 0.1.5 (this tree) and anima 0.1.14, and `cogno-engram` 0.1.1, older than the
@@ -22,7 +55,10 @@ Documentation only — no code, test or packaging change.
   `after_ego_attempt` and the fire order; §4's `stop_reason` list gains `judge_exhausted` and
   `needs_clarification`, which the loop sets; §4.3 names `max_corrections` beside the
   `plan_limits` key.
-- `LOGGING.md`: "each module" takes a logger — one module does.
+- `LOGGING.md`: the WARNING level — previously "never emitted by soma itself" — now names the
+  recording machinery's fail-soft family (eight events across the two new modules) with one table
+  row per event, and the intro names the three modules that log (`pipeline`, `nets`,
+  `degradations`) instead of one.
 - This file: the section that was still titled "Unreleased" below 0.1.1 is part of 0.1.1, and is
   retitled so.
 
