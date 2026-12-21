@@ -1,5 +1,14 @@
 # cogno-soma
 
+[![PyPI version](https://img.shields.io/pypi/v/cogno-soma)](https://pypi.org/project/cogno-soma/)
+[![Downloads/month](https://img.shields.io/pypi/dm/cogno-soma)](https://pypi.org/project/cogno-soma/)
+[![License](https://img.shields.io/pypi/l/cogno-soma)](https://github.com/sudoers-ai/cogno-soma/blob/main/LICENSE)
+
+> ⭐ **Using this library?** A star is how other builders find it —
+> and issues and PRs are genuinely welcome.
+> Want to see the whole organism running? Try the live Cogno on
+> WhatsApp, or explore the ecosystem: https://github.com/sudoers-ai
+
 **The reference orchestrator for the Cogno cognitive pipeline.**
 
 `cogno-anima` ships the cognitive *stages* (NOUMENO → NER → ID → EGO ⇄ SUPEREGO →
