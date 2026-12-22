@@ -414,6 +414,8 @@ async def test_the_two_exceptions_SHARE_one_ceiling(stub_embedder, stub_backend,
 
 def test_the_extra_pass_alphabet_is_CLOSED_and_exported():
     """The host persists this ledger and closes the field from these constants. The third
-    member is the held-message recomposition (`test_a_rejected_held_message_is_recomposed_once`)."""
+    member is the held-message recomposition (`test_a_rejected_held_message_is_recomposed_once`);
+    the fourth is the rejected conversational turn (`test_one_turn_to_rewrite.py`)."""
     assert {EXTRA_PASS_ACTION, EXTRA_PASS_READ} == {"action_owed", "read_owed"}
-    assert EXTRA_PASSES == {"action_owed", "read_owed", "held_message_rejected"}
+    assert EXTRA_PASSES == {"action_owed", "read_owed", "held_message_rejected",
+                            "conversational_rejected"}

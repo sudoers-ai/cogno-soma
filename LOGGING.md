@@ -28,7 +28,7 @@ This library follows the Cogno house rule: **libraries emit, the host configures
   - how a turn ENDED when it did not simply complete: `turn_blocked`, `turn_exhausted`,
     `turn_handoff`, `turn_clarify`, `turn_stopped`;
   - what the correction loop DECIDED: `judge_skipped`, `judge_escalated`,
-    `held_message_rewrite_granted`, `action_retry_granted`, `read_retry_granted`;
+    `extra_pass_granted`;
   - bookkeeping that FAILED and was survived: `stage_stamp_failed`,
     `attempt_prompt_failed`, `ego_pass_record_failed`.
 
@@ -52,9 +52,7 @@ line carries a traceback.
 | `cogno_soma.pipeline` | `turn_stopped` (`stop_reason`) | DEBUG | a hook or a stage raised `StopPipeline`; `stop_reason` is the reason it gave |
 | `cogno_soma.pipeline` | `judge_skipped` (`reason=prejudged_replay`) | DEBUG | the judge did not read this attempt: it replays a held message the judge already approved |
 | `cogno_soma.pipeline` | `judge_escalated` (`fast_model`) | DEBUG | the fast judge rejected (or could not be read) and the strong judge is asked; `fast_model` is the backend's model name |
-| `cogno_soma.pipeline` | `held_message_rewrite_granted` (`attempt`) | DEBUG | the budget was spent and ONE more executor pass was granted to rewrite a held message the judge rejected |
-| `cogno_soma.pipeline` | `action_retry_granted` (`attempt`) | DEBUG | the budget was spent and ONE more executor pass was granted because the rejected pass owed an action |
-| `cogno_soma.pipeline` | `read_retry_granted` (`attempt`, `tools`) | DEBUG | the budget was spent and ONE more executor pass was granted because a source read was offered and never called; `tools` is the NAMES of those tools |
+| `cogno_soma.pipeline` | `extra_pass_granted` (`pass`, `attempt`) | DEBUG | the budget was spent and the ordered table (`_REFUSAL_PASSES`) granted ONE more executor pass; `pass` is which exception bought it (`cogno_soma.EXTRA_PASSES`: a held message to rewrite, an action owed, a source read never called, or a rejected conversational turn) |
 | `cogno_soma.pipeline` | `stage_stamp_failed` | DEBUG, with a traceback | a call could not be given its place in the turn (`seq`, `attempt`, the host's label); the turn goes on with that row unstamped |
 | `cogno_soma.pipeline` | `attempt_prompt_failed` | DEBUG, with a traceback | the record of the executor's prompt could not be copied to one ledger row; the row is written without it |
 | `cogno_soma.pipeline` | `ego_pass_record_failed` | DEBUG, with a traceback | a `StopPipeline` came from inside the executor and that pass could not be recorded; the stop goes on |

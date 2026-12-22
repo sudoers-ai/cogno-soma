@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.1.7 — 2026-12-22 — one more executor pass for a rejected conversational turn
+
+### Added
+
+- **`TurnConfig.conversational_retry`** (default `False`) and the fourth extra-pass sibling,
+  `_owes_a_rewrite` — a CONVERSATIONAL-branch turn (`mk.JUDGE_CONVERSATIONAL`) the judge rejected
+  with nothing committed buys ONE more EGO pass, under the same ceiling as the other three
+  (`_ACTION_RETRY_CEILING`, two passes in all). The extra pass receives the critique through the
+  `# Correction requested` seam the executor already reads, so **no bytes a model reads change**;
+  the rejected draft is not handed to the voice and the judge never classifies the failure. OFF
+  unless the host sets the field, and with it off the loop is byte-for-byte the one before.
+  - New ledger label `extra_pass: conversational_rejected`, exported as `EXTRA_PASS_CONVERSATIONAL`
+    and added to the closed `EXTRA_PASSES` alphabet the host persists.
+
+### Changed
+
+- **The three "redo" exceptions are now ONE ordered table** (`_REFUSAL_PASSES`), evaluated at a
+  single point in the correction loop under the one shared ceiling, instead of a hand-written
+  `if/elif/else`. Order (held → action → read → conversational) is precedence, argued at each
+  predicate. Behaviour is identical for the three that already existed: the existing tests pass
+  unchanged and the per-turn record is byte-for-byte the same.
+
 ## 0.1.6 — 2026-12-10 — the recording machinery: anti-fabrication nets and enrichment degradations
 
 ### Added

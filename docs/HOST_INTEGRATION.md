@@ -166,7 +166,7 @@ The keys, and where each is written (`cogno_soma/pipeline.py`, in the correction
 | `ego_prompt_blocks_dropped` | how many rows were left out (a slug outside the alphabet, a bad length, past the 16th) — present only when some were | `_attempt_prompt` |
 | `ego_prompt_sha` | anima's digest of what this attempt started from: system prompt, task, native tool schemas (`cogno_soma.LEDGER_EGO_PROMPT_SHA`). Absent when not on record | `_attempt_prompt` |
 | `ego_prompt_path` | `native` or `fallback`, from `cogno_anima.VALID_EGO_PROMPT_PATHS` (`cogno_soma.LEDGER_EGO_PROMPT_PATH`). Absent when not on record | `_attempt_prompt` |
-| `extra_pass` | which exception bought ONE more EGO pass with THIS rejection: `action_owed`, `read_owed` or `held_message_rejected` (`cogno_soma.EXTRA_PASSES`); absent when none did (§4.3) | the loop |
+| `extra_pass` | which exception bought ONE more EGO pass with THIS rejection: `action_owed`, `read_owed`, `held_message_rejected` or `conversational_rejected` (`cogno_soma.EXTRA_PASSES`); absent when none did (§4.3) | the loop |
 | `skipped` | the judge did NOT read this attempt, and why: `prejudged_replay` (`cogno_soma.JUDGE_SKIPS`) — the «sim» that replayed a held message the judge had already approved (§4.2); absent when the judge read it | the loop |
 
 The tests that pin them: `test_pipeline.py` (`test_each_attempt_records_the_surface_it_was_OFFERED`,
@@ -333,10 +333,11 @@ and `arguments` only, so the stamp never reaches the tool.
 ### 4.3 One more executor pass when the budget is spent
 
 With a budget of one attempt (`max_corrections = 1`, or `ctx.metadata["plan_limits"]["max_self_corrections"] = 1`, §1), a rejected attempt normally
-goes straight to the voice with the critique. Three rejections cannot be answered by
-re-voicing, because what is missing is a tool call (or a tool ARGUMENT) and only the EGO writes
-those. Each one buys ONE more EGO pass, under the same ceiling (`_ACTION_RETRY_CEILING`, two
-passes in all), so they can never add up to a third:
+goes straight to the voice with the critique. Some rejections cannot be answered by
+re-voicing, because what is missing is a tool call, a tool ARGUMENT or a better draft, and only
+the EGO writes those. Each such case buys ONE more EGO pass, decided in one ordered table
+(`_REFUSAL_PASSES`) under the same ceiling (`_ACTION_RETRY_CEILING`, two passes in all), so they
+can never add up to a third:
 
 - **a held message the judge rejected** (`_owes_a_held_rewrite`, asked FIRST): the rejected
   attempt is a held-message proposal (`pending_confirmation` non-empty and
@@ -357,6 +358,13 @@ passes in all), so they can never add up to a third:
   `ctx.metadata[mk.SOURCE_READS]`, from your catalog; the core never guesses them from a tool's
   name. The extra pass receives the critique plus one closed sentence naming the tool it did not
   call, because a critique alone can tell the executor to repeat the negative.
+- **a rejected CONVERSATIONAL turn** (`_owes_a_rewrite`, asked LAST): a turn you declared
+  conversational (`mk.JUDGE_CONVERSATIONAL`, the persona with no tool to execute) whose draft the
+  judge rejected, with nothing committed. The missing thing is a better draft, and the EGO
+  drafts; the extra pass receives the critique alone through `ego_correction`, and the rejected
+  draft is NOT handed to the voice. OFF unless you set `TurnConfig.conversational_retry` — with it
+  `False` (the default) this row never fires and the loop is byte-for-byte the one that held only
+  the three above.
 
 The read exception stays off in each of these cases:
 
@@ -370,13 +378,13 @@ The read exception stays off in each of these cases:
 
 The action and read exceptions never overlap: they are scoped to disjoint intent classes, and
 `_owes_an_action` is asked first. The held-message one is asked before both, because on that turn
-the critique is about the held text (precedence decides only the label: each grants the same
-pass). All three SHARE the ceiling, so even with all of them true a turn gets one extra pass, not
-two (pinned with the predicates forced true).
+the critique is about the held text; the conversational one is asked last (precedence decides only
+the label: each grants the same pass). All of them SHARE the ceiling, so even with every predicate
+true a turn gets one extra pass, not two (pinned with the predicates forced true).
 
 **Counting it.** The rejected ledger entry that bought the pass carries
-`judge_attempts[i]["extra_pass"]` = `action_owed` | `read_owed` | `held_message_rejected`, a
-closed alphabet exported as
+`judge_attempts[i]["extra_pass"]` = `action_owed` | `read_owed` | `held_message_rejected` |
+`conversational_rejected`, a closed alphabet exported as
 `cogno_soma.EXTRA_PASSES`. The key is absent when no extra pass was granted on that rejection.
 Before it, a grant left only a DEBUG log line. What was offered and what was called are read by
 `cogno_anima.types.source_reads_not_called` over the anima's shared execution walk (the

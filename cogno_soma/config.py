@@ -75,6 +75,12 @@ class TurnConfig:
     scope_selector_backend: Optional[LLMBackend] = None
     scope_options: tuple[str, ...] = ()
     judge_backend: Optional[LLMBackend] = None    # None → gen_backend
+    # One more EGO pass for a CONVERSATIONAL turn the judge rejected with nothing committed — the
+    # fourth sibling of the extra-pass table (``_owes_a_rewrite``), under the same ceiling as the
+    # other three. OFF by default: with this False the table's fourth row never fires and the loop
+    # is byte-for-byte the one before it. A host turns it on per session once it has measured the
+    # extra executor+judge pass this buys on its own traffic.
+    conversational_retry: bool = False
     # Two-tier judge: a cheap screening judge runs first on every EGO attempt; only its
     # REJECTIONS are re-judged by the strong judge (judge_backend), whose verdict is
     # authoritative. A fast approve is final — that is the cost bet: the happy path
