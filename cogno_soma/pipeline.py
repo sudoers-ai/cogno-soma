@@ -392,7 +392,9 @@ _READ_OWED_NOTE = ("Before stating that it does not exist, call {tools} — {ver
 EXTRA_PASS_ACTION = "action_owed"
 EXTRA_PASS_READ = "read_owed"
 EXTRA_PASS_HELD_MESSAGE = "held_message_rejected"
-EXTRA_PASSES = frozenset({EXTRA_PASS_ACTION, EXTRA_PASS_READ, EXTRA_PASS_HELD_MESSAGE})
+EXTRA_PASS_CONVERSATIONAL = "conversational_rejected"
+EXTRA_PASSES = frozenset({EXTRA_PASS_ACTION, EXTRA_PASS_READ, EXTRA_PASS_HELD_MESSAGE,
+                          EXTRA_PASS_CONVERSATIONAL})
 
 
 def _asserts_absence(text: Optional[str]) -> bool:
@@ -471,6 +473,60 @@ def _read_owed_reason(critique: Optional[str], owed: "list[str]") -> str:
     note = _READ_OWED_NOTE.format(tools=tools, verb="it was" if len(owed) == 1 else "they were")
     critique = (critique or "").strip()
     return f"{critique}\n\n{note}" if critique else note
+
+
+# ── the fourth sibling: a CONVERSATIONAL turn the judge rejected is redrafted once ──────────
+#
+# The three siblings above answer a rejection the voice cannot: a missing tool call or a held
+# tool ARGUMENT, which only the EGO writes. A conversational turn has no tool to call — a persona
+# with none executes nothing by design (`mk.JUDGE_CONVERSATIONAL`), so the judge reads the
+# EGO's draft as the whole answer. When it rejects that draft the missing thing is not a call but
+# a better draft, and the EGO is what drafts. So, like its siblings, the rejection buys ONE more
+# EGO pass with the critique fed back through the `# Correction requested` seam the executor
+# already reads — no new bytes a model reads, and the rejected draft is NOT handed to the voice.
+#
+# Asked LAST of the four: the three above are scoped to turns that reached for a tool (or held
+# one), and their precedence over this one only decides the LABEL — all four grant the same single
+# pass under the same `_ACTION_RETRY_CEILING`, so a turn still gets one extra pass, never two.
+#
+# OFF unless the host sets `TurnConfig.conversational_retry` (the table gates the row on it). With
+# it off the row never fires and the loop is byte-for-byte the one that held only the three.
+#
+# WHAT IT DOES NOT DO:
+#   * it never raises the plan's correction budget: a budget of two or more already redrafts, and
+#     its retry carries the critique alone, exactly as before;
+#   * a turn that COMMITTED gets nothing, the siblings' guard: re-running after a write writes
+#     twice;
+#   * it never puts the judge to work classifying the failure, and the rejected draft stays out
+#     of the voice (the prior rule that a rejected draft is not the executor's data still holds).
+
+
+def _owes_a_rewrite(ctx: PipelineContext) -> bool:
+    """A conversational-branch turn the judge rejected, with nothing committed. See the block above.
+
+    The branch is the host's own ``mk.JUDGE_CONVERSATIONAL`` signal — the same seam the anima's
+    judge reads to pick its conversational criteria — so the branch is never guessed from the turn.
+    The judge rejection is the call site (the rejected branch of the loop), exactly as `_owes_a_read`
+    relies on it. Guarded by `committed_this_turn` like its three siblings.
+    """
+    if not ctx.metadata.get(mk.JUDGE_CONVERSATIONAL):
+        return False
+    return not committed_this_turn(ctx)
+
+
+# The "redo" questions as ONE ordered table, evaluated at a single point in `_run_ego_loop` under
+# the one shared ceiling. A row is `(extra_pass label, predicate)`; the predicate takes the turn,
+# its config and the dispatcher and answers truthy to CLAIM the pass (the read row answers with the
+# tool NAMES it owes, which is also its truthiness). First match wins, so the order IS precedence —
+# argued at each predicate's block. The fourth row is gated on `TurnConfig.conversational_retry`,
+# so with that False the table is byte-for-byte the former if/elif/else over the first three.
+_REFUSAL_PASSES = (
+    (EXTRA_PASS_HELD_MESSAGE, lambda ctx, cfg, dispatcher: _owes_a_held_rewrite(ctx)),
+    (EXTRA_PASS_ACTION, lambda ctx, cfg, dispatcher: _owes_an_action(ctx, dispatcher)),
+    (EXTRA_PASS_READ, lambda ctx, cfg, dispatcher: _owes_a_read(ctx)),
+    (EXTRA_PASS_CONVERSATIONAL,
+     lambda ctx, cfg, dispatcher: cfg.conversational_retry and _owes_a_rewrite(ctx)),
+)
 
 
 # ── a held MESSAGE the judge already approved is not judged again once it is sent ───────────
@@ -1537,23 +1593,23 @@ class Pipeline:
                 # makes the exception inert on any budget that already allowed a retry.
                 if attempt >= _ACTION_RETRY_CEILING:
                     break
-                if _owes_a_held_rewrite(ctx):
-                    # Asked FIRST: the judge read a held message and rejected it, so the
-                    # critique is about that text — see `_owes_a_held_rewrite`.
-                    entry["extra_pass"] = EXTRA_PASS_HELD_MESSAGE
-                    logger.debug("held_message_rewrite_granted attempt=%s", attempt)
-                elif _owes_an_action(ctx, dispatcher):
-                    entry["extra_pass"] = EXTRA_PASS_ACTION
-                    logger.debug("action_retry_granted attempt=%s", attempt)
-                else:
-                    # The sibling, asked SECOND so the action exception keeps its precedence:
-                    # a negative over a source nobody read — see `_owes_a_read`.
-                    owed_read = _owes_a_read(ctx)
-                    if not owed_read:
+                # The ordered "redo" table, evaluated at this one point (see `_REFUSAL_PASSES`).
+                # First match wins and its order is its precedence; a row that does not fire is
+                # inert, so for the three it already held this is byte-for-byte the former
+                # if/elif/else. The read row answers with the tool names it owes — captured here,
+                # because the correction sentence names them.
+                granted = None
+                for label, fires in _REFUSAL_PASSES:
+                    result = fires(ctx, cfg, dispatcher)
+                    if result:
+                        granted = label
+                        if isinstance(result, list):   # the read row: the names it owes
+                            owed_read = result
                         break
-                    entry["extra_pass"] = EXTRA_PASS_READ
-                    logger.debug("read_retry_granted attempt=%s tools=%s", attempt,
-                                 ",".join(owed_read))
+                if granted is None:
+                    break
+                entry["extra_pass"] = granted
+                logger.debug("extra_pass_granted pass=%s attempt=%s", granted, attempt)
             # rejected → this EGO attempt becomes retry history; feed the critique back
             if ctx.ego_result:
                 ctx.retry_metrics.append(ctx.ego_result.metrics)

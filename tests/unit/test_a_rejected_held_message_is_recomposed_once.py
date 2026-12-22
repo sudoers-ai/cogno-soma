@@ -45,8 +45,8 @@ from cogno_anima.stages.ego import EgoStage
 from cogno_anima.types import (EgoResult, EgoStep, PipelineContext, SuperegoResult, ToolExecution,
                                ToolResult, held_delivered_texts)
 
-from cogno_soma import (EXTRA_PASS_ACTION, EXTRA_PASS_HELD_MESSAGE, EXTRA_PASS_READ,
-                        EXTRA_PASSES, Pipeline, STOP_JUDGE_EXHAUSTED, TurnConfig)
+from cogno_soma import (EXTRA_PASS_ACTION, EXTRA_PASS_CONVERSATIONAL, EXTRA_PASS_HELD_MESSAGE,
+                        EXTRA_PASS_READ, EXTRA_PASSES, Pipeline, STOP_JUDGE_EXHAUSTED, TurnConfig)
 from cogno_soma import pipeline as soma_pipeline
 
 from tests.conftest import FakeEgo, FakeID, FakeNER, FakeNoumeno, FakeSuperego, metrics
@@ -269,7 +269,8 @@ async def test_the_three_exceptions_SHARE_one_ceiling(stub_backend, dispatcher, 
 
 def test_the_extra_pass_alphabet_is_CLOSED_and_exported():
     assert EXTRA_PASS_HELD_MESSAGE == "held_message_rejected"
-    assert EXTRA_PASSES == {EXTRA_PASS_ACTION, EXTRA_PASS_READ, EXTRA_PASS_HELD_MESSAGE}
+    assert EXTRA_PASSES == {EXTRA_PASS_ACTION, EXTRA_PASS_READ, EXTRA_PASS_HELD_MESSAGE,
+                            EXTRA_PASS_CONVERSATIONAL}
 
 
 # ── gates B/C intact: the anima's REAL executor ─────────────────────────────────────────────

@@ -169,12 +169,14 @@ row (`PREJUDGED_TEXT_SHA`; the ledger row says `skipped: prejudged_replay`; #55)
   record on `mk.SCOPE_OPTIONS_SELECTION` is the host's to turn into its closed question. The call
   has its own ledger line, `superego_select`, in `ctx.retry_metrics`. Without both fields the
   selector is never called (`docs/HOST_INTEGRATION.md` §1).
-- **Two rejections buy ONE more EGO pass (#54).** With the correction budget spent, re-voicing
-  cannot supply a missing tool call, so `_owes_an_action` ("you did not act") and `_owes_a_read`
-  ("there is no X" over a source read the host declared in `mk.SOURCE_READS` and nobody called)
-  each grant one more executor pass, under one shared ceiling (`_ACTION_RETRY_CEILING`, two passes
-  in all). The rejected ledger entry that bought it says which, `extra_pass` = `action_owed` |
-  `read_owed` (`cogno_soma.EXTRA_PASSES`). No declaration, no read pass
+- **Some rejections buy ONE more EGO pass (#54).** With the correction budget spent, re-voicing
+  cannot supply a missing tool call or a better draft, so an ordered table (`_REFUSAL_PASSES`)
+  grants one more executor pass for `_owes_an_action` ("you did not act"), `_owes_a_read` ("there
+  is no X" over a source read the host declared in `mk.SOURCE_READS` and nobody called) or
+  `_owes_a_rewrite` (a rejected CONVERSATIONAL turn, OFF unless `TurnConfig.conversational_retry`),
+  under one shared ceiling (`_ACTION_RETRY_CEILING`, two passes in all). The rejected ledger entry
+  that bought it says which, `extra_pass` = `action_owed` | `read_owed` | `held_message_rejected` |
+  `conversational_rejected` (`cogno_soma.EXTRA_PASSES`). No declaration, no read pass
   (`docs/HOST_INTEGRATION.md` §4.3).
 
 ## The turn the agent opens

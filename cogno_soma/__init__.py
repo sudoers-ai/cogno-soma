@@ -19,7 +19,8 @@ from cogno_soma.nets import (ACTIONS, NETS_FIRED, NETS_SUPPRESSED, READS, Net, c
                              record_net, record_suppressed)
 from cogno_soma.opening import (OPENING_INTENT, OPENING_MODEL, opening_intent,
                                 opening_noumeno, opening_perception)
-from cogno_soma.pipeline import (EXTRA_PASS_ACTION, EXTRA_PASS_HELD_MESSAGE, EXTRA_PASS_READ,
+from cogno_soma.pipeline import (EXTRA_PASS_ACTION, EXTRA_PASS_CONVERSATIONAL,
+                                 EXTRA_PASS_HELD_MESSAGE, EXTRA_PASS_READ,
                                  EXTRA_PASSES, JUDGE_SKIP_PREJUDGED_REPLAY, JUDGE_SKIPS,
                                  LEDGER_EGO_PROMPT_BLOCKS, LEDGER_EGO_PROMPT_BLOCKS_DROPPED,
                                  LEDGER_EGO_PROMPT_PATH, LEDGER_EGO_PROMPT_SHA,
@@ -58,6 +59,7 @@ __all__ = [
     "EXTRA_PASS_ACTION",
     "EXTRA_PASS_READ",
     "EXTRA_PASS_HELD_MESSAGE",
+    "EXTRA_PASS_CONVERSATIONAL",
     "EXTRA_PASSES",
     # Why a ledger row records an attempt the judge did NOT read (`judge_attempts[i]["skipped"]`),
     # and the stamp that buys it: the HOST writes `PREJUDGED_TEXT_SHA` (with `prejudged_digest`,
@@ -148,4 +150,4 @@ __all__ = [
     "degradations_recorded",
 ]
 
-__version__ = "0.1.6"
+__version__ = "0.1.7"
