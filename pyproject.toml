@@ -21,8 +21,9 @@ classifiers = [
     "Typing :: Typed",
 ]
 # soma imports the cognitive stages at runtime → cogno-anima is a real runtime dep
-# (it re-exports the cogno-synapse protocols soma also imports directly). Neither is
-# on PyPI yet; CI installs them from git first (see .github/workflows/ci.yml).
+# (it re-exports the cogno-synapse protocols soma also imports directly). Both are on
+# PyPI and resolved automatically; CI installs them from git to test against their main
+# (see .github/workflows/ci.yml).
 dependencies = [
     "cogno-anima>=0.1.9,<0.2",
     "cogno-synapse>=0.1,<0.2",
