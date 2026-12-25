@@ -49,6 +49,7 @@ from __future__ import annotations
 
 import logging
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from functools import cached_property
 from typing import Any, Callable, Collection, Mapping, Optional, Sequence
@@ -246,7 +247,7 @@ class HoldRules:
     def _parts(self) -> "dict[str, str]":
         """The part each word of the lists plays in a sentence (:mod:`cogno_soma.holds._clause`). What is
         not here is only beside the yes."""
-        parts = {"ser": cl.IS, "tá": cl.IS, "ta": cl.IS}
+        parts = {"e": cl.JOINS, "agora": cl.NOW, "já": cl.NOW, "ser": cl.IS, "tá": cl.IS, "ta": cl.IS}
         for part, words in ((cl.LINK, OBJECT_LINKS), (cl.THAT, THIS), (cl.DIRECTION, DIRECTIONS),
                             (cl.MOVES, cl.MOVING_WORDS), (cl.AGREES, cl.AGREEING_WORDS),
                             (cl.CONFIRMS, cl.CONFIRMING_WORDS), (cl.SENDS, cl.SENDING_WORDS),
@@ -503,6 +504,9 @@ def names_another_number(text: str, held: "Sequence[Any]") -> bool:
 _LETTER_RE = re.compile(r"[^\W\d_]")
 #: The letters of an instant written as one word: "2031-03-04T14:00Z".
 _INSTANT_LETTERS_RE = re.compile(r"(?<=\d)T(?=\d)|(?<=\d)Z$")
+#: "Sim, é a Ana" says who it is and "sim, e a Ana" adds somebody. Folded they are one word, so the verb is
+#: read by its other form.
+_IS_RE = re.compile(r"(?<![^\W_])é(?![^\W_])", re.IGNORECASE)
 
 
 def _is_a_value(value: Any) -> bool:
@@ -591,14 +595,14 @@ def _restates(raw: str, held: "Sequence[Any]", rules: HoldRules, *, values: bool
         return False
     kinds = {rules.kind_of(tool) for tool, _args in calls}
     sends, delivers = len(calls) == 1 and kinds == {SEND}, _all_deliver(held, rules)
-    if cl.ties_another_thing(raw):
+    if cl.ties_another_thing(raw, delivers=delivers):
         return False
     name = _name_of(held[0], rules) if len(calls) == 1 else []
     names = {w for w in name if w.isalpha()} - rules._never_a_name
     said = _said_short(raw, name, names, rules)
     if values:
         said = _without_the_held_numbers(said, held, rules)
-    words = split(said, rules.tokens)
+    words = split(_IS_RE.sub("ser", unicodedata.normalize("NFC", said)), rules.tokens)
     imperatives, nouns = (rules._imperatives, rules._nouns) if sends else (frozenset(), frozenset())
     if (not words or words[0] not in rules._yes | imperatives
             or points_elsewhere(words, names)):
@@ -658,6 +662,8 @@ def says_yes_to(text: str, held: "Sequence[Any]", *, rules: HoldRules) -> bool:
     try:
         raw = str(text or "")
         said = _without_the_held_numbers(raw, held, rules)
+        if held and cl.ties_another_thing(raw, delivers=_all_deliver(held, rules)):
+            return False
         return (is_bare_affirmative(said) or is_whole_message(said, WHOLE_YES_PHRASES)
                 or _restates(raw, held, rules, values=True))
     except Exception:      # noqa: BLE001 — what cannot be read is not a yes
