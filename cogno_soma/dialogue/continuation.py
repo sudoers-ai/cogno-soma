@@ -108,18 +108,30 @@ _STATUS = re.compile(
     r"|(?:enviou|mandou) mesmo)\b")
 
 
+# What the contact quotes is somebody else's: a line that starts with ">", as a mail or a chat writes
+# what it answers, and what is between quotation marks. A mark that never closes quotes to the end. An
+# apostrophe inside a word is no mark.
+_QUOTED = re.compile(
+    r"""^[^\S\n]*>[^\n]*|"[^"]*(?:"|\Z)|“[^”]*(?:”|\Z)|”[^”]*(?:”|\Z)|„[^“”]*(?:[“”]|\Z)"""
+    r"""|«[^»]*(?:»|\Z)|»[^«»]*(?:[«»]|\Z)|‹[^›]*(?:›|\Z)|(?<!\w)'.*?(?:'(?!\w)|\Z)"""
+    r"""|‘.*?(?:’(?!\w)|\Z)|(?<!\w)’.*?(?:’(?!\w)|\Z)""", re.MULTILINE | re.DOTALL)
+
+
 def is_system_action_question(text: Any, *, fold: Fold) -> bool:
     """Is the message a COMPLAINT or a QUESTION, in Portuguese, about what the agent did?
 
     A complaint ("não fez o que pedi") is enough. A "why", or a question about a state ("foi
     enviado?"), also needs a tie to the agent: the second person, or an action an agent performs. So
     "por que o céu é azul?" is not one. Only whole words count: "a loja encerrou?" is a question about
-    the shop, and no complaint.
+    the shop, and no complaint. What is quoted is not read: a contact who shows what somebody else
+    wrote ("the sign says «errou»", or a line that starts with ``>``) complains of nothing. Text that is
+    forwarded with no mark on it looks like the contact's own, and the host does not stamp it.
 
     It reads words, not intentions. A complaint about something else, or one written in front of an
     unrelated request, is ``True``: arm :data:`SYSTEM_ACTION` where the stages behind the guard hold a
     turn that is off-topic, and not where the guard is all there is."""
-    folded = fold(_text(text))
+    # A bar in the place of a quotation, so that the words around it do not become one phrase.
+    folded = fold(_QUOTED.sub(" | ", _text(text)))
     if _COMPLAINT.search(folded):
         return True
     if not (_WHY.search(folded) or _STATUS.search(folded)):

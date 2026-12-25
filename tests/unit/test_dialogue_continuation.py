@@ -218,7 +218,11 @@ INSIDE_ANOTHER_WORD = [
     "por que aproveitar a promoção?", "por que teve apagão no bairro?", "por que o apagador sumiu?",
     "por que a varanda é envidraçada?", "por que a pesquisa é enviesada?", "por que ela enviuvou cedo?",
     "por que o sal é deletério?", "por que o removedor mancha?", "porque a bateria é removível?",
-    "por que ninguém demandou isso?"]
+    "por que ninguém demandou isso?",
+    # the word goes on after the last letter of the entry
+    "você chegou a enviesar?", "vc chegou a enviuvar?", "tu já enviouse?", "você: foi enviadora?",
+    "você enviou mesmos?", "por que enviesar a costura?", "tudo que ele errouxe", "não foi issoqueiro",
+    "por que tudo é caro?", "o porquinho que você vende é grande?"]
 WHOLE_WORDS = [
     "você errou", "Errou de novo!", "isso está errado", "a data ficou errada", "tudo errado", "deu errado",
     "vieram dois nomes errados", "respondeu erradamente", "não funcionou", "o link não funciona",
@@ -256,6 +260,39 @@ def test_every_form_of_a_verb_ties_a_why_to_the_agent(stems, endings):
     for stem, ending in itertools.product(stems.split(), endings.split()):
         assert c.is_system_action_question(f"por que {stem}{ending} assim?", fold=fold) is True, stem + ending
         assert c.is_system_action_question(f"por que {stem}{ending}x assim?", fold=fold) is False
+
+
+# A way to quote, with the quoted text in the place of the hole.
+QUOTES = ['"{}"', "“{}”", "”{}”", "„{}“", "«{}»", "»{}«", "‹{}›", "'{}'", "‘{}’", "’{}’",
+          '"{}', "“{}", "«{}", "'{}", "> {}", ">{}", "  > {}\n", ">> {}", "bom dia\n> {}\nquanto custa?",
+          "“ele disse \"{}\" ontem”", "«a placa ‘{}’ caiu»", "'it's here, {}'", "‘it’s here, {}’",
+          "'bom dia\n{}'"]
+
+
+@pytest.mark.parametrize("quote", QUOTES, ids=ascii)
+def test_what_is_quoted_is_not_a_complaint(quote):
+    for text in ("você errou", "por que você apagou a lista?", "já foi enviado mesmo?", "isso está errado"):
+        assert c.is_system_action_question(text, fold=fold) is True
+        assert c.is_system_action_question(quote.format(text), fold=fold) is False
+        assert c.is_system_action_question("olha: \n" + quote.format(text), fold=fold) is False
+
+
+@pytest.mark.parametrize("text, about", [
+    ('você errou o "nome"', True), ('o "nome" está errado', True), ('"nome" e "data" errados', True),
+    ("> bom dia\nvocê errou", True), ("você errou\n> bom dia", True), ("a > b está errado", True),
+    ("por que você apagou o «pedido 3»?", True), ("o copo d'água errado, né, d’água", True),
+    ("'oi' não foi isso 'tchau'", True), ("errou “a” feio", True), ("it's errado", True), ("„oi“ você errou", True),
+    ("o copo d’água está errado", True),
+    ('não "abre a porta" funcionou', False), ("por 'x' que você apagou?", False), ("por que o «você» é azul?", False),
+    ("bom dia\n> oi\n> errou", False), ('"a" errou "b"', True)], ids=ascii)
+def test_what_is_written_around_a_quotation_is_read(text, about):
+    assert c.is_system_action_question(text, fold=fold) is about
+
+
+def test_a_message_of_nothing_but_quotation_marks_is_read_at_once():
+    for mark in "\"“”„«»‹'‘’>":
+        assert c.is_system_action_question(mark * 100_001, fold=str.lower) is False
+        assert c.is_system_action_question((mark + " a ") * 30_000 + "errou", fold=str.lower) in (True, False)
 
 
 def test_a_trace_keeps_only_a_reason_of_the_alphabet():
