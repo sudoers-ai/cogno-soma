@@ -18,6 +18,11 @@ and never answered from here, and neither is a message the caller flags. While a
 the contact's "yes" the cache is out of the conversation altogether, and a caller that does not say
 whether one waits is taken to have one.
 
+**When it is the same question.** When it has the same words in the same order (:func:`same_question`).
+Case, accents, spaces and most punctuation say nothing. A number, a name, a "not" or a "before" in the
+place of an "after" is another word, and the answer to it is another answer, however close the two
+vectors are: the vector can only refuse. So a paraphrase runs the turn.
+
 **What is stored.** Only a turn that did nothing. :func:`safe_to_store` refuses a turn that wrote
 (on ANY attempt of the correction loop, not only on the one that survived), that holds something for
 confirmation, that was blocked, or that carries one of the host's ``forbidden_keys``. ``cacheable``
@@ -46,7 +51,7 @@ from cogno_soma.dialogue._reading import positive_int, required_names, text as _
 from cogno_soma.dialogue.checklist import BARE_ACKS
 
 __all__ = ["FAILURE_STEPS", "AnswerCache", "AnswerHit", "AnswerScope", "AnswerStore",
-           "InMemoryAnswerStore", "depends_on_the_conversation", "safe_to_store"]
+           "InMemoryAnswerStore", "depends_on_the_conversation", "safe_to_store", "same_question"]
 
 logger = logging.getLogger(__name__)
 
@@ -119,6 +124,58 @@ class AnswerHit:
     language: str = ""
 
 
+# The marks a chat leaves out and types twice. Any other character that is no letter, digit or space
+# counts as a word: "%", "$", "+", "/", "(", an emoji.
+_QUIET = r"""[.,;:!?¿¡…"'“”„‘’‚«»‹›*_~`´–—-]"""
+_ASKED = re.compile(rf"\d+|[^\W\d_]+|{_QUIET}+(?:\s+{_QUIET}+)*|\S")
+_NEGATIONS = frozenset("nao nunca jamais nem sem no not never without sin".split())
+
+
+def same_question(one: Any, other: Any) -> bool:
+    """Have the two the same words, in the same order?
+
+    Case, spaces and punctuation are not compared, and a word typed without its accents is the word
+    with them. "avó" and "avô", with an accent each, are two words. Punctuation counts where it
+    changes what is asked: between two numbers ("5-6", "1.500"), in front of one ("-5"), a quotation
+    mark after one (5' and 5"), and after a negation ("no, open it" is not "no open it").
+
+    A text with no word in it is no question, and is the same as none."""
+    return _same_words(_asked(one), _asked(other))
+
+
+def _asked(question: Any) -> "list[str]":
+    """The words of a question, in lower case, and the punctuation that counts."""
+    found = list(_ASKED.finditer(unicodedata.normalize("NFC", _text(question)).lower()))
+    return ["".join(token[0].split()) for at, token in enumerate(found)
+            if not re.match(_QUIET, token[0])
+            or _counts(token, found[at - 1] if at else None, found[at + 1] if at + 1 < len(found) else None)]
+
+
+def _counts(mark: "re.Match[str]", before: "Optional[re.Match[str]]",
+            after: "Optional[re.Match[str]]") -> bool:
+    follows_a_number = before is not None and before[0].isdecimal()
+    if after is not None and after[0].isdecimal() and (follows_a_number or mark.end() == after.start()):
+        return True
+    if follows_a_number and mark[0][0] in "'\"":
+        return True
+    return before is not None and after is not None and _unaccented(before[0]) in _NEGATIONS
+
+
+def _same_words(mine: "Sequence[str]", theirs: "Sequence[str]") -> bool:
+    return bool(mine) and len(mine) == len(theirs) and all(map(_same_word, mine, theirs))
+
+
+def _same_word(one: str, other: str) -> bool:
+    return one == other or _unaccented(one) == other or one == _unaccented(other)
+
+
+def _unaccented(word: str) -> str:
+    """A word of the Latin alphabet without its accents. In another alphabet the same marks make
+    another letter, and the word stays as it is."""
+    plain = "".join(char for char in unicodedata.normalize("NFD", word) if not unicodedata.combining(char))
+    return plain if plain.isascii() else word
+
+
 @runtime_checkable
 class AnswerStore(Protocol):
     """Where the answers are. ``scope`` is an :attr:`AnswerScope.key`; an entry stored under one is
@@ -126,11 +183,12 @@ class AnswerStore(Protocol):
 
     async def lookup(self, scope: str, embedding: "Sequence[float]", *, text: str,
                      threshold: float) -> Optional[AnswerHit]:
-        """The best match at ``threshold`` or above, or ``None``."""
+        """The best match at ``threshold`` or above, or ``None``. ``text`` is there to look only among
+        the entries that ask the :func:`same_question`: a hit that does not is no hit."""
 
     async def put(self, scope: str, embedding: "Sequence[float]", *, text: str, response: str,
                   delivery: "Optional[Mapping[str, Any]]" = None) -> None:
-        """Record an answer. An identical question is refreshed in place."""
+        """Record an answer. The same question is refreshed in place."""
 
 
 def _cosine(a: "Sequence[float]", b: "Sequence[float]") -> float:
@@ -143,6 +201,7 @@ def _cosine(a: "Sequence[float]", b: "Sequence[float]") -> float:
 @dataclass
 class _Entry:
     text: str
+    words: "list[str]"
     embedding: "list[float]"
     response: str
     voice_gender: str = ""
@@ -169,9 +228,11 @@ class InMemoryAnswerStore:
 
     async def lookup(self, scope: str, embedding: "Sequence[float]", *, text: str,
                      threshold: float) -> Optional[AnswerHit]:
-        needle = text.strip().lower()
+        needle, words = text.strip().lower(), _asked(text)
         best: "Optional[AnswerHit]" = None
         for entry in self._by_scope.get(scope, ()):
+            if not _same_words(entry.words, words):
+                continue
             same = entry.text.strip().lower() == needle       # the same text is a certain match
             similarity = 1.0 if same else _cosine(embedding, entry.embedding)
             if similarity >= threshold and (best is None or similarity > best.similarity):
@@ -185,12 +246,12 @@ class InMemoryAnswerStore:
                   delivery: "Optional[Mapping[str, Any]]" = None) -> None:
         bucket = self._by_scope.pop(scope, [])
         self._by_scope[scope] = bucket
-        needle = text.strip().lower()
-        entry = next((e for e in bucket if e.text.strip().lower() == needle), None)
+        words = _asked(text)
+        entry = next((e for e in bucket if _same_words(e.words, words)), None)
         if entry is None:
-            entry = _Entry(text=text, embedding=[], response="")
+            entry = _Entry(text=text, words=words, embedding=[], response="")
             bucket.append(entry)
-        entry.embedding, entry.response = list(embedding), response
+        entry.text, entry.words, entry.embedding, entry.response = text, words, list(embedding), response
         if delivery:          # a refresh that brings none keeps the delivery already there
             entry.deliver_as(delivery)
         if len(bucket) > self._max:
@@ -322,8 +383,8 @@ class AnswerCache:
     ``embed`` turns a question into a vector. ``None`` from it means "not available", which is a
     miss that somebody else has already reported.
 
-    ``threshold`` is the cosine a stored question needs to be the same question: above 0 and up to 1,
-    or ``ValueError``. High: at 0.8 two questions about the same subject are one.
+    ``threshold`` is the cosine a stored question needs on top of the :func:`same_question`: above 0
+    and up to 1, or ``ValueError``.
 
     ``cacheable`` is the host's policy over the finished turn, on top of :func:`safe_to_store`. Only
     the literal ``True`` stores.
@@ -355,7 +416,7 @@ class AnswerCache:
             return None
         try:
             hit = await self._store.lookup(key, embedding, text=text, threshold=self._threshold)
-            return hit if hit is None or self._is_ours(hit, key) else None
+            return hit if hit is None or self._is_ours(hit, key, text) else None
         except Exception as exc:      # noqa: BLE001 - a cache may always answer "I do not have it"
             self._failed("lookup_store", exc)
             return None
@@ -410,10 +471,11 @@ class AnswerCache:
         return (awaiting_confirmation is False and context_dependent is False
                 and not depends_on_the_conversation(text))
 
-    def _is_ours(self, hit: AnswerHit, key: str) -> bool:
+    def _is_ours(self, hit: AnswerHit, key: str, text: str) -> bool:
         """The store is somebody else's code. What it returns has to be an answer, stored under this
         very scope, and as close as was asked. Above 1 it is no cosine: a distance, or a
-        percentage."""
+        percentage. The answer to another question is what a store that only compares vectors
+        returns every day: a miss, and no fault of anybody's."""
         if getattr(hit, "scope", None) != key:
             reason = "scope"
         elif not self._threshold <= hit.similarity <= 1 + _ROUNDING:     # NaN is neither
@@ -421,7 +483,7 @@ class AnswerCache:
         elif not isinstance(hit.response, str) or not hit.response.strip():
             reason = "empty"
         else:
-            return True
+            return same_question(hit.question, text)
         logger.warning("answer_cache_hit_refused reason=%s", reason)
         return False
 
