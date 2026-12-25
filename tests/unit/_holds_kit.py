@@ -7,6 +7,7 @@ import unicodedata
 from dataclasses import dataclass
 from types import SimpleNamespace
 
+from cogno_soma.holds.choice import ChoiceWords
 from cogno_soma.holds.decision import CANCEL, CHARGE, RECORD, REMOVE, HoldRules
 
 
@@ -61,6 +62,8 @@ FACTS = Facts()
 RULES = HoldRules(facts=FACTS, clock_spans=clock_spans, tokens=tokens, fold=fold, max_turns=3,
                   tool_kinds={"earn": RECORD, "erase": REMOVE, "unbook": CANCEL, "bill": CHARGE},
                   send_imperatives=("envie", "manda"), message_nouns=("mensagem", "aviso"))
+WORDS = ChoiceWords(tokens=tokens, fold=fold,
+                    ordinals={"1": 0, "primeira": 0, "2": 1, "segunda": 1, "second": 1, "terceira": 2})
 
 
 def call(tool, **arguments):

@@ -142,7 +142,10 @@ line carries").
 - `cogno_soma.errors`
 - `cogno_soma.holds`
 - `cogno_soma.holds._reading`
+- `cogno_soma.holds.carry`
+- `cogno_soma.holds.choice`
 - `cogno_soma.holds.clock`
+- `cogno_soma.holds.date_resume`
 - `cogno_soma.holds.decision`
 - `cogno_soma.holds.facts`
 - `cogno_soma.holds.immediacy`
