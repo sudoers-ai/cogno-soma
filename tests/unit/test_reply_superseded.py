@@ -61,14 +61,26 @@ def test_the_line_goes_the_listing_stays_and_the_original_comes_back():
     ([miss(), read("- all", tool="classes")], "Tem cerâmica?"),         # with no name
     ([miss(), hit(course=5), hit()], "Tem cerâmica?"),        # one between them cannot be read
     ([miss(""), hit()], "Tem cerâmica?"),                     # a miss of no name
-], ids=["both written", "neither", "alone", "before", "failed", "other tool", "missed again",
-        "no name", "odd argument", "blank"])
+    ([miss("Weaving"), hit()], "Tem cerâmica e tecelagem?"),
+    ([hit("Kilns"), miss("Weaving"), hit()], "Tem tecelagem, cerâmica, kilns?"),
+    ([miss("Weaving"), hit()], "Tem cerâmica? Tem tecelagem?"),
+    ([miss("Weaving"), hit()], "Cerâmica\ntecelagem"), ([miss("Weaving"), hit()], "tecelagem ou cerâmica"),
+    ([miss("Weaving"), hit()], "Quero cerâmica, tecelagem também"),
+], ids=["both written", "neither", "alone", "before", "failed", "other tool", "missed again", "no name",
+        "odd argument", "blank", "and", "commas", "two questions", "two lines", "or", "too"])
 def test_anything_else_is_told(calls, said):
     results = [call.result for call in calls]
     ctx = turn(*calls, said=said)
     assert scrub(ctx) == 0 and [call.result for call in calls] == results
     assert sp.SUPERSEDED_MISS_KEY not in ctx.metadata
     assert all(sp.superseded_original(call) is None for call in calls)
+
+
+@pytest.mark.parametrize("said", [
+    "Bom dia! Tem aula de cerâmica? Obrigada", "Oi, quando é a cerâmica e quanto custa?",
+    "Cerâmica, por favor.", "Hi, is there cerâmica today?"])
+def test_a_message_about_one_thing_is_answered(said):
+    assert scrub(turn(miss(), hit(), said=said)) == 1
 
 
 @pytest.mark.parametrize("calls", [

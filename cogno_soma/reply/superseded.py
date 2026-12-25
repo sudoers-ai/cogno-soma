@@ -10,7 +10,11 @@ artefact of the turn, a translation of what they wrote.
 
 1. the name that missed is NOT in the contact's own message;
 2. a LATER call of the same tool, this turn, succeeded and reports no miss;
-3. the name that call used IS in the contact's message.
+3. the name that call used IS in the contact's message;
+4. that name is all the message asks about. "Do you have pottery and weaving?" asks two things, and
+   an answer about one of them resolves no miss of the other. What the message says before or after
+   a comma, a question mark or an "and" has to be words that name nothing (:data:`_NAMES_NOTHING`).
+   Two names with nothing between them are not told apart.
 
 Anything else leaves the result as it was, and the miss is told. Only the line goes, never the
 listing under it.
@@ -24,6 +28,7 @@ original off the record.
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass
 from typing import Any, Callable, Optional, Sequence
 
@@ -39,6 +44,23 @@ SUPERSEDED_MISS_KEY = "superseded_miss_suppressed"
 
 # In the record's ``__dict__``, so that a model that serialises its declared fields never writes it.
 _ORIGINAL_STASH = "_superseded_original_result"
+
+
+# What separates two things a message asks about, in a folded text.
+_APART = re.compile(r"[,;:.?!\n&+/|()]|\b(?:e|y|and|ou|or|nem|nor|tambem|tambien|also|too|plus|mais|mas|alem|"
+                    r"besides|but|pero|depois|then)\b")
+# Words of a question that name nothing, folded: Portuguese, English and Spanish.
+_NAMES_NOTHING = frozenset(
+    "oi ola bom boa dia dias tarde tardes noite noches hi hello hey hola good morning afternoon evening "
+    "buenos buenas por favor pf pfv please thanks thank you obrigado obrigada gracias valeu tudo bem "
+    "quando qual quais que onde como quanto quantos quantas cuando cual donde cuanto when which what where "
+    "how much many who quem a o as os um uma the an el la los las un una de da do das dos em no na nos nas "
+    "of in on at for to para pra is are am was do does did can could i me my eu meu minha voce voces vc "
+    "tem ha tiene hay have has there it e sao esta estao custa custam costa cost costs price preco valor "
+    "precio aula aulas curso cursos turma turmas class classes course courses horario horarios schedule "
+    "hora horas time vaga vagas quero queria gostaria want would like know saber sobre about informacao "
+    "informacoes information vai ter comeca start starts begin begins hoje amanha today tomorrow semana week "
+    "mes month sim nao yes".split())
 
 
 @dataclass(frozen=True)
@@ -75,9 +97,15 @@ def restore_superseded_originals(ctx: Any, *, executions: Executions) -> int:
     return restored
 
 
+def _asks_only_about(said: str, name: str) -> bool:
+    """Is ``name`` the one thing the folded message asks about?"""
+    parts = _APART.split(said.replace(name, "\0"))
+    return all("\0" in part or set(re.findall(r"\w+", part)) <= _NAMES_NOTHING for part in parts)
+
+
 def _answered_the_contact(record: Any, argument: str, said: str, fold: Fold) -> "Optional[bool]":
-    """For a call with no miss: did it answer about a name the contact wrote? ``None`` for a
-    failed call or another name, which say nothing. ``False`` for a name that is not a text: the
+    """For a call with no miss: did it answer all the contact asked about? ``None`` for a failed
+    call, or another name, which say nothing. ``False`` for a name that is not a text: the
     call cannot be read, and what came after it does not count either."""
     if not bool(getattr(record, "ok", False)):
         return None
@@ -86,7 +114,7 @@ def _answered_the_contact(record: Any, argument: str, said: str, fold: Fold) -> 
     if name is not None and not isinstance(name, str):
         return False
     used = fold(name)
-    return True if used and used in said else None
+    return _asks_only_about(said, used) if used and used in said else None
 
 
 def _scrub(record: Any, line: str) -> bool:
