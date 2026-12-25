@@ -256,7 +256,8 @@ neither. What the guard reserves, and what stays yours, is in `docs/HOST_INTEGRA
 
 A held action is released by a yes that is the whole message or that names what is held, and by nothing
 else. A yes beside a refusal, a doubt, another name, another time or another amount releases nothing, and
-neither does a sentence whose yes belongs to another request ("ask Ana to confirm", "in a while"):
+neither does a sentence whose yes belongs to another request ("ask Ana to confirm", "in a while"). With several
+actions held, a plain yes releases all of them, so show every one before you ask:
 
 ```python
 import re

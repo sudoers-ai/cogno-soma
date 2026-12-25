@@ -45,16 +45,17 @@
     literal booleans. Beside a refusal or a doubt (a word or a mark), another name, another time or
     another amount, no yes releases. Neither does a sentence made of the words of a yes that is another
     request: "confirma com a Ana", "a Ana confirma", "manda para a Ana" over what is no send to her,
-    "manda por email", "ok, já já", "obrigada 🙏".
+    "manda por email", "ok, já já", "isso é da Ana", "obrigada 🙏". A name is the held one from its first
+    word: "a Ana" is not "Mãe da Ana". With several actions held, one plain yes releases all of them.
   - `immediacy` reads "now" over an action scheduled for later: it changes each call the message is about
     (the only one, the ones it names, "os dois", "todas"), and else it says to ask which.
   - `choice` reads the answer to "which of these did you mean?", and finds a name through the
     application's `search_name`; without one, only an exact name counts. A number is compared whole, and
-    a name that is also the place of another picks nobody.
+    a name that is also the place of another picks nobody. So does a label that is no option ("turma b").
   - `date_resume` and `carry` run a request one turn later. `nothing_held` is a yes with nothing to
     release, and `after_failure` keeps a confirmation question out of a turn whose action failed.
-    `reproposal` lets a yes release only what the contact has just read. `short_reply` records which rule
-    read a short message. What the application declares about its tools comes in as a `CallFacts`.
+    `reproposal` lets a yes release only what the contact has just read, with no other question beside it.
+    `short_reply` records which rule read a short message. What the application declares about its tools comes in as a `CallFacts`.
 
 - **`Hooks.of(hooks)` and `Hooks.chain(field, fn, *, first=False)`** — several behaviours on one
   hook point, without wrapping by hand the callable that is already there.

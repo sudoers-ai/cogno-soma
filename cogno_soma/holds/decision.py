@@ -845,6 +845,8 @@ def decide_hold(state: "Optional[Mapping[str, Any]]", text: str, *, rules: HoldR
     """:data:`HOLD_RELEASE`, :data:`HOLD_CARRY` or :data:`HOLD_DROP`, for this message over this
     session state (``awaiting_confirmation``, ``held`` and :data:`HELD_TURNS_KEY`). Pure; never raises.
 
+    With several calls held, one plain yes releases ALL of them: the proposal it answers has to show each one.
+
     The five facts are yours to know, and none has a default, because forgetting one would answer it:
 
     * ``fresh``: the hold is inside your clock;

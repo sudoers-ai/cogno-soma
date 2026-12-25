@@ -758,9 +758,28 @@ that has one, and never the description of a charge in its place. A charge that 
 has no such argument: leave it out of `object_args`. A channel ("email") is not one of the `message_nouns`
 unless every send goes by it.
 
+**What you leave undeclared asks, and what you declare wrongly releases.** Before you turn it on:
+
+- A tool that notifies a group and is declared nowhere (no `recipient_name`, no `object_args`) is SAFE: "manda
+  para a Turma A" asks again, and a plain "sim" is what releases it.
+- `email` or `mail` left among the `message_nouns` is UNSAFE when a send may go another way: "manda o email"
+  releases a message that goes by chat.
+- The description of a payment, or of its key, declared in `object_args` is UNSAFE: "manda para a Ana" then
+  releases a charge that only has "Ana" in its text, whoever pays it.
+
+**With several actions held, one plain "sim" releases ALL of them.** This is the design: the proposal the
+contact answered showed every one. So the proposal your "sim" answers MUST show every held action, each with
+whom it is for. Where one "sim" for several is not acceptable, hold ONE action at a time. "Manda a da Ana" with
+two of them held releases neither.
+
+**A name is the held one from its FIRST word.** "Manda para a Ana" over "Mãe da Ana" asks: Ana is somebody
+else. "A mãe" and "a mãe da Ana" confirm. So keep the name in the argument as people say it, with no title or
+code in front. A record is named by its description, so any word of "aula da Ana" says which one it is.
+
 **A sentence made of the words of a yes may be another request.** "Confirma com a Ana", "a Ana confirma",
-"manda por email", "ok, já já", "manda o certo" and "obrigada 🙏" are carried, and the proposal is shown
-again. So is a doubt you may think harmless ("vamos confirmar"): asking twice costs a message.
+"manda por email", "ok, já já", "manda o certo", "isso é da Ana", "e agora", "sim, 90%" and "obrigada 🙏" are
+carried, and the proposal is shown again. So is a doubt you may think harmless ("vamos confirmar"): asking
+twice costs a message.
 
 **A held row** is `{"tool": …, "arguments": {…}}`, with an empty mapping for a call that takes none. Any
 other row is never released, and a yes to it logs `hold_row_unreadable`.
@@ -780,7 +799,8 @@ Azul"), and that turn is not `reproposed`, or a plain "sim" after it would relea
 take `search_name(query, [(id, label), …], said="")` and read `.outcome` (`"sure"`, `"ask"`, `"none"`)
 and `.chosen.id`. Without one, only a name typed exactly as it was listed counts. Whatever your search answers, `choice.chosen`
 picks nobody when a word or a number of the message is not that name's, or is also the place of another
-one ("sim, a 2" over "Sala 2" and "Sala 1"): ask again.
+one ("sim, a 2" over "Sala 2" and "Sala 1"): ask again. So it does for a label no option has ("turma b" with
+only a "Turma A"), and for a no before the choice ("n é a 2").
 
 **Clocks.** The records of `choice` and `nothing_held` are read inside `ttl_s`. Zero, a negative number,
 infinity and NaN read nothing. `clock.NO_CLOCK` reads a record of any age, and is unsafe: a yes said
