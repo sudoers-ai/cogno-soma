@@ -10,7 +10,8 @@ says it of another day. So what goes takes along:
 * the answer to a question, and the question of an answer;
 * a yes or a no that has nothing else to say ("Sim! Custa R$ 95."), with the sentence that said what of;
 * a denial that does not say of when or of what ("Não abrimos.", "There is no class."), with the sentence
-  before it, with the last one that names a day, and with the one after it when that names a day;
+  before it, with the last one that names a day, and with the one after it when that names a day. Not one
+  that says what was done to something of the reader's ("Seu corte foi cancelado."): that is whole;
 * what a sentence that goes was TAKING BACK. "It opens on Friday. That day there is no class at 14h."
   says less without its second sentence than it did, and may say the opposite;
 * the items under a heading that denies them ("Cancelled on 5/10"), and that heading with its items.
@@ -137,6 +138,14 @@ _SHUT = re.compile(
     r"cancelad[oa]s?|cancell?ed|suspens[oa]s?|suspendid[oa]s?|suspended|adiad[oa]s?|postponed|called off|lotad[oa]s?|lotou|lotaram|esgotad[oa]s?|"
     r"esgotou|esgotaram|agotad[oa]s?|sold out|booked|(?:esta\w*|is|are|re|turmas?|salas?|aulas?|class(?:es)?)\s+(?:cheias?|cheios?|llen[oa]s?|"
     r"full|complet[oa]s?))\b")
+# What was done, and says it whole: "Seu corte foi cancelado", "Your class was booked". Of the reader's own thing
+# it is about no other sentence, and of any other ("A aula foi cancelada") it may still be about a day.
+_DONE = (r"(?:cancelad|desmarcad|remarcad|reagendad|agendad|marcad|reservad|adiad|suspens|enviad|mandad|registrad|anotad|confirmad|"
+         r"suspendid|anulad|aplazad|programad|reprogramad|apuntad)[oa]s?\b|"
+         r"(?:cancell?ed|booked|rebooked|postponed|suspended|scheduled|rescheduled|reserved|sent|registered|noted|confirmed)\b")
+_WAS = r"(?:foi|foram|fue|fueron|was|were|(?:ha|han|has|have)\s+(?:sido|been))\s+(?:(?:ja|ya|also|already|tambem|tambien)\s+)?"
+_AN_ACT_DONE = re.compile(rf"\w\W+{_WAS}(?:{_DONE})")
+_AN_ACT_ON_THEIRS = re.compile(rf"\b(?:seus?|suas?|teus?|tuas?|sus?|tus?|your)\s+(?:\w+\s+){{1,5}}?(?:(?:ja|ya)\s+)?(?:{_WAS}|(?:esta|estao|estan|is|are)\s+)(?:{_DONE})")
 
 
 def _head(passage: str) -> "list[str]":
@@ -243,9 +252,14 @@ def _speaks_of(parts: "list[str]", at: int) -> int:
 def _what_was_denied(parts: "list[str]", at: int) -> "set[int]":
     """The passages a denial at ``at`` may be about: the one before it, the last one before it that names
     a day, and the one after it when that names a day ("We are closed. 5/10 is a holiday.")."""
+    folded = plain(parts[at])
+    if _AN_ACT_ON_THEIRS.search(folded):
+        return set()
     before = at - 1
     while before > 0 and _exclaims(parts[before]):
         before -= 1
+    if _AN_ACT_DONE.search(folded) and not leans(parts[at]) and before >= 0 and not _names_a_day(parts[before]):
+        before = -1
     day = next((back for back in range(at - 1, max(-1, at - 1 - _FAR), -1) if _names_a_day(parts[back])), before)
     after = _next_that_says(parts, at)
     return {i for i in (before, day, after if _names_a_day(parts[after]) else before) if i >= 0}

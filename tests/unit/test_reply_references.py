@@ -142,6 +142,18 @@ class TestADenialWithNoDayOfItsOwnGoesWithTheDayItWasAbout:
         assert run(ctx)[1] == f"Oi, Bia! {no}\n\n{READS}"
 
 
+    @pytest.mark.parametrize("done", ["Seu corte foi cancelado.", "Sua aula de argila já foi adiada.", "Suas aulas estão suspensas.", "Your class was cancelled.", "Your place has been booked.",
+                                      "Your class is postponed.", "Su clase fue cancelada.", "Tus clases han sido suspendidas.", "O corte da Ana foi cancelado.", "The class was cancelled."])
+    def test_what_was_done_is_a_sentence_like_any_other(self, done):
+        theirs = done.split()[0] in ("Seu", "Sua", "Suas", "Your", "Su", "Tus")
+        for value, whole in (("O pacote custa $ 95.", True), ("Dia 5/10 é feriado.", theirs)):
+            for reply in (f"Oi! {value} {done} Traga argila.", f"Oi! {done} {value} Traga argila."):
+                left = f"{done} Traga argila." if whole else "Traga argila."
+                assert run(turn(read("x"), reply=reply, critique="$ 95 and 5/10 are wrong"))[1] == f"Oi! {left}\n\n{READS}", reply
+        for leaning in ("Foi cancelada.", "It was cancelled."):
+            assert run(turn(read("x"), reply=f"Oi! A aula custa $ 95. {leaning}", critique="$ 95?"))[1] == f"Oi!\n\n{READS}"
+
+
 class TestAHeadingThatDeniesItsItems:
     @pytest.mark.parametrize("heading", ["Não haverá aula em 5/10", "Canceladas em 5/10", "Closed on 5/10", "No class on 5/10", "Sin clase el 5/10"])
     def test_its_items_go_with_it(self, heading):
