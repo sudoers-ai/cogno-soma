@@ -30,6 +30,7 @@ This library follows the Cogno house rule: **libraries emit, the host configures
   - `cogno_soma.dialogue.satisfaction`: `closing_question_unread`.
   - `cogno_soma.dialogue.answer_cache`: `answer_cache_failed`, `answer_cache_scope_refused`,
     `answer_cache_hit_refused`.
+  - `cogno_soma.dialogue.consult`: `consult_undecided`.
 - **INFO** — one line, and it is rare: `scope_block_lifted`. The scope guard refused
   the turn and the turn went on anyway, which a host wants to count.
 - **DEBUG** — everything else, in four families:
@@ -81,6 +82,7 @@ line carries a traceback.
 | `cogno_soma.dialogue.answer_cache` | `answer_cache_failed` (`step=lookup_embed\|lookup_store\|store_embed\|store_store\|policy`, `error`) | WARNING | the embedder, the store or the host's policy raised, and it was a miss, or an answer not stored. With an `on_failure` hook the hook is told instead, and this line is about the hook that raised |
 | `cogno_soma.dialogue.answer_cache` | `answer_cache_scope_refused` | WARNING | a lookup or a store with a tenant, a persona or an audience missing; nothing was read or written |
 | `cogno_soma.dialogue.answer_cache` | `answer_cache_hit_refused` (`reason=scope\|similarity\|empty`) | WARNING | the store returned an answer of another scope, less close than was asked, or with no text; the turn runs |
+| `cogno_soma.dialogue.consult` | `consult_undecided` (`error`) | WARNING | the host's decision of whom to consult raised; nobody is consulted |
 
 `turn_blocked` is emitted from two places, the PII gate and the scope guard, with the same
 fields. It has one row.
