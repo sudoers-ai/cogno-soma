@@ -2,10 +2,10 @@
 
 This library follows the Cogno house rule: **libraries emit, the host configures.**
 
-- Three modules log — `cogno_soma.pipeline`, `cogno_soma.nets` and
-  `cogno_soma.degradations` — each taking its logger from `logging.getLogger(__name__)` and
-  emitting lazy `key=value` messages. The library installs **no** handlers/formatters and never
-  calls `basicConfig`.
+- These modules log: `cogno_soma.pipeline`, `cogno_soma.nets`, `cogno_soma.degradations` and, in
+  `cogno_soma.blocks`, the module `inventory`. Each takes its
+  logger from `logging.getLogger(__name__)` and emits lazy `key=value` messages. The library
+  installs **no** handlers/formatters and never calls `basicConfig`.
 - The host attaches its handler and sets the level per package, e.g.
   `logging.getLogger("cogno_soma").setLevel(logging.INFO)`.
 
@@ -24,13 +24,16 @@ This library follows the Cogno house rule: **libraries emit, the host configures
   - `cogno_soma.degradations`: `degradation_undeclared`, `degradation_record_failed`.
 - **INFO** — one line, and it is rare: `scope_block_lifted`. The scope guard refused
   the turn and the turn went on anyway, which a host wants to count.
-- **DEBUG** — everything else, in three families:
+- **DEBUG** — everything else, in four families:
   - how a turn ENDED when it did not simply complete: `turn_blocked`, `turn_exhausted`,
     `turn_handoff`, `turn_clarify`, `turn_stopped`;
   - what the correction loop DECIDED: `judge_skipped`, `judge_escalated`,
     `extra_pass_granted`;
   - bookkeeping that FAILED and was survived: `stage_stamp_failed`,
-    `attempt_prompt_failed`, `ego_pass_record_failed`.
+    `attempt_prompt_failed`, `ego_pass_record_failed`;
+  - a block of the context, or its record, that could not be made and was left out:
+    `context_block_unrecorded`, `context_block_record_failed`, `context_digests_failed`,
+    `context_section_failed`.
 
 An ordinary turn logs nothing: no gate fired, nobody stopped it, the judge that was asked
 approved at once, and the reply did not end the turn as a clarification.
@@ -64,6 +67,10 @@ line carries a traceback.
 | `cogno_soma.nets` | `suppression_carry_failed` | WARNING | folding a re-stepped turn's predecessor exemptions forward raised and was swallowed |
 | `cogno_soma.degradations` | `degradation_undeclared` (`name`) | WARNING | a degradation was recorded under a name the application's registry does not declare — kept, but flagged |
 | `cogno_soma.degradations` | `degradation_record_failed` (`name`) | WARNING | recording a degradation raised and was swallowed; a recorder must never cost a turn its reply |
+| `cogno_soma.blocks.inventory` | `context_block_unrecorded` (`known`, `carrier`) | DEBUG | a block went in with a slug outside the closed list, or on a key that is no carrier; it is in the context and not in the record |
+| `cogno_soma.blocks.inventory` | `context_block_record_failed` (`error`) | DEBUG | recording a block raised and was swallowed; the block is in the context |
+| `cogno_soma.blocks.inventory` | `context_digests_failed` (`error`) | DEBUG | the held calls could not be read; the turn has no digest |
+| `cogno_soma.blocks.inventory` | `context_section_failed` (`error`) | DEBUG | the trace section of the context could not be built; the trace goes without it |
 
 `turn_blocked` is emitted from two places, the PII gate and the scope guard, with the same
 fields. It has one row.
@@ -74,6 +81,10 @@ On a logger of their own. `cogno_soma.self_reads` writes on the logger it is han
 line carries").
 
 - `cogno_soma`
+- `cogno_soma.blocks`
+- `cogno_soma.blocks._block`
+- `cogno_soma.blocks._text`
+- `cogno_soma.blocks.split`
 - `cogno_soma.config`
 - `cogno_soma.contact_state`
 - `cogno_soma.errors`
@@ -96,6 +107,8 @@ No message formats user text, a prompt, a tool argument or gathered data.
   NAMES (`tools`) and a model name (`fast_model`).
 - `stop_reason` on `turn_stopped` is whatever the hook that stopped the turn passed as its
   reason. A host that puts free text there is logging it.
+- The lines of `cogno_soma.blocks` carry two booleans or `error`, the CLASS of an exception. A
+  block, a name, a link or a message is never in them.
 - Three DEBUG lines carry a traceback. It is the exception of soma's own bookkeeping, and
   it says what that exception says.
 - The nets/degradations WARNING lines carry only closed tokens: a net or exemption `name`, a

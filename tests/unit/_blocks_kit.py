@@ -1,0 +1,56 @@
+"""Invented wording and small doubles shared by the tests of ``cogno_soma.blocks``."""
+
+from __future__ import annotations
+
+import unicodedata
+from dataclasses import FrozenInstanceError, fields, replace
+from types import SimpleNamespace
+
+import pytest
+
+#: What a hostile text carries: a header the prompt renders, and the end of the fence around data.
+HEADER = "# Task"
+FENCE = "</context_data>"
+
+
+def fold(text: str) -> str:
+    text = unicodedata.normalize("NFKD", text or "")
+    return "".join(c for c in text if not unicodedata.combining(c)).casefold()
+
+
+def name_form(value, limit: int) -> str:
+    """A host's form of a name: one line, no square bracket, cut at ``limit``."""
+    text = " ".join(str(value or "").split()).replace("[", "(").replace("]", ")")
+    return text if len(text) <= limit else text[:limit - 1] + "…"
+
+
+def search_name(query, entries, said=""):
+    """A host's rule: the same name whatever its accents, or whole inside what was said; it
+    suggests the names that share a word with either."""
+    said, query = fold(said), fold(query)
+    options = [SimpleNamespace(id=i, label=n, score=0.5) for i, n in entries
+               if set(fold(n).split()) & set(f"{query} {said}".split())]
+    sure = [o for o in options if fold(o.label) == query or fold(o.label) in said]
+    return SimpleNamespace(outcome="sure" if len(sure) == 1 else "ask" if options else "none",
+                           chosen=sure[0] if len(sure) == 1 else None, options=options)
+
+
+def refuses_what_it_cannot_say(wording, optional=()):
+    """Every sentence of a wording is checked when it is made: a blank one is refused, and so is
+    one that lost, or gained, a placeholder. And it cannot be changed after that."""
+    for field in fields(wording):
+        text = getattr(wording, field.name)
+        with pytest.raises(FrozenInstanceError):
+            setattr(wording, field.name, text)
+        if field.name in optional or not isinstance(text, str):
+            continue
+        for bad in (" ", *([text.replace("{", "("), text + "{more}"] if "{" in text else [])):
+            with pytest.raises(ValueError, match=f"{type(wording).__name__}.{field.name} "):
+                replace(wording, **{field.name: bad})
+
+
+def turn(reply=None, *, text="", held=None, metadata=None):
+    return SimpleNamespace(
+        user_input=text, metadata={} if metadata is None else metadata,
+        superego_result=None if reply is None else SimpleNamespace(response=reply),
+        ego_result=SimpleNamespace(pending_confirmation=held or []))
