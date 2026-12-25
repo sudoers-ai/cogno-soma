@@ -17,6 +17,9 @@ something could not be confirmed.
 * **An enumeration goes whole.** "Cancelled:" and the hours under it are one statement: with one of
   the hours gone the others would say less than the truth, and with the first line gone they would
   say the opposite.
+* **What leaned on a withheld sentence goes with it.** "It is on Friday", "And the one at 16h", the
+  answer to a question: each would speak of something else once the one before is gone. So does a
+  sentence whose correction or condition is withheld ("..., but only for $ 95").
 * A rejection that cites no value (a matter of style, a rule) withholds nothing.
 
 **When the check cannot be made** (a reader that raises, more text than ``max_chars``), nothing says
@@ -38,7 +41,7 @@ from typing import Any, Iterable, Mapping, Optional
 
 from cogno_anima import metakeys as mk
 
-from cogno_soma.reply._passages import passages
+from cogno_soma.reply._passages import passages, with_what_goes
 from cogno_soma.reply.protocols import (Executions, RecordNet, count_net, judge_exhausted,
                                         positive_int)
 from cogno_soma.reply.provenance import ValueKey, ValueReader
@@ -233,9 +236,10 @@ def _screen(reply: str, critique: str, evidence: str,
         return bool(cited_addresses and cited_addresses & _addresses(sentence))
 
     parts = passages(reply)                    # what stays keeps the white space after it
-    gone = [contested(passage) for passage, _ in parts]
+    rejected = [contested(passage) for passage, _ in parts]
+    gone = with_what_goes([passage for passage, _ in parts], rejected)
     kept = "".join(passage + space for (passage, space), out in zip(parts, gone) if not out)
-    return kept.strip(), sum(gone)
+    return kept.strip(), sum(rejected)
 
 
 def withhold_rejected_claims(ctx: Any, spec: WithholdingSpec, *, already_replaced: bool,

@@ -33,9 +33,9 @@ NOTHING = {"outcome": "nothing_withheld", "withheld": 0}
 
 
 def test_the_contested_value_goes_and_the_rest_keeps_its_paragraphs():
-    ctx = turn(read("5/10"), reply="Hello!\n\nThe fee is $ 95. It is on 5/10.",
+    ctx = turn(read("5/10"), reply="Hello!\n\nThe fee is $ 95. Class is on 5/10.",
                critique="$ 95 is in no result")
-    assert run(ctx) == (True, f"Hello!\n\nIt is on 5/10.\n\n{READS}",
+    assert run(ctx) == (True, f"Hello!\n\nClass is on 5/10.\n\n{READS}",
                         {"outcome": "rejected_claim_withheld", "withheld": 1})
     assert wh.withheld_this_turn(ctx.metadata)
 
@@ -116,7 +116,7 @@ def test_a_total_of_what_was_read_stays_with_no_part_listed():
 def test_an_announcement_of_what_stays_stays_and_a_colon_inside_is_not_one():
     reply = "The fee is $ 95.\nSee below:\nThe class is on.\nHours: 9 to 5."
     assert run(turn(reply=reply, critique="$ 95?"))[1] == reply.partition("\n")[2]
-    assert run(turn(reply="It is $ 95.\nAnd then:", critique="$ 95?"))[1] == "And then:"
+    assert run(turn(reply="It is $ 95.\nAnd then:", critique="$ 95?"))[1] == NO_READS
 
 
 @pytest.mark.parametrize("listed", [
@@ -140,6 +140,35 @@ def test_a_list_nothing_contests_stays():
     reply = "The fee is $ 95.\n\nOpen:\n- 14h\n- 16h"
     assert run(turn(read("14h 16h"), reply=reply, critique="$ 95?"))[1] == (
         f"Open:\n- 14h\n- 16h\n\n{READS}")
+
+
+@pytest.mark.parametrize("before,contested,after", [
+    ("The kiln is on.", "The clay class costs $ 95.", "It is on Friday."),
+    ("O forno abre.", "A aula de argila custa $ 95.", "É na sexta."),
+    ("The kiln is on.", "The class at 14h is off.", "And so is the one of Friday."),
+    ("The kiln is on.", "No class at 14h.", "Nor on Friday."),
+    ("The kiln is on.", "The blue class costs $ 95.", "The other one is free."),
+    ("The kiln is on.", "Is the class $ 95?", "Bring clay."), ("The kiln is on.", "Is it $ 95?", "No!"),
+    ("O forno abre.", "A aula custa $ 95.", "Por isso traga argila."),
+    ("O forno abre.", "A aula custa $ 95.", "É na sexta. E é no forno. Tem vaga."),
+])
+def test_what_leaned_on_a_withheld_sentence_goes_with_it(before, contested, after):
+    ctx = turn(read("x"), reply=f"{before} {contested} {after} See you there.",
+               critique="$ 95 and 14h are in no result")
+    assert run(ctx)[1:] == (f"{before} See you there.\n\n{READS}",
+                            {"outcome": "rejected_claim_withheld", "withheld": 1})
+
+
+@pytest.mark.parametrize("before,contested", [
+    ("You can come on Friday.", "But only if you pay $ 95 first."),
+    ("Pode vir na sexta.", "Só se pagar $ 95 antes."), ("The class is on.", "Actually, it is $ 95 a day."),
+    ("A sala abre.", "Na verdade, só com $ 95."), ("Is there a class on Friday?", "Yes, for $ 95."),
+    ("Shall I book it?", "The class costs $ 95."), ("A aula abre. Mas só na sexta.", "Exceto com $ 95."),
+])
+def test_what_a_withheld_sentence_was_taking_back_goes_with_it(before, contested):
+    ctx = turn(read("x"), reply=f"Hello, Bia! {before} {contested} Bring the dry clay.", critique="$ 95?")
+    assert run(ctx)[1:] == (f"Hello, Bia! Bring the dry clay.\n\n{READS}",
+                            {"outcome": "rejected_claim_withheld", "withheld": 1})
 
 
 # -- a sentence goes whole or stays whole ------------------------------------------------------

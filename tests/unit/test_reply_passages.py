@@ -8,7 +8,7 @@ import time
 import pytest
 
 from cogno_soma.reply import withheld as wh
-from cogno_soma.reply._passages import is_marker, passages
+from cogno_soma.reply._passages import is_marker, leans, narrows, passages, with_what_goes
 from tests.unit._reply_fakes import read, turn
 from tests.unit.test_reply_withheld import READS, run
 
@@ -70,6 +70,29 @@ def test_a_long_text_is_read_once(text):
     start = time.process_time()
     cut(text)
     assert time.process_time() - start < 2
+
+
+@pytest.mark.parametrize("passage,leaning,narrowing", [
+    ("It is on.", True, False), ("«Ela vem.»", True, False), ("Tem vaga.", True, False),
+    ("But it is on.", True, True), ("Só na sexta.", True, True), ("Unless you pay.", True, True),
+    ("No, not today.", True, True), ("Não.", True, True), ("No class today.", False, False),
+    ("Não há aula.", False, False), ("Na verdade há aula.", False, True), ("Por isso venha.", True, False),
+    ("Por favor, venha.", False, False), ("The other one is on.", True, False),
+    ("The kiln is on the other side.", False, False), ("Clay for all.", False, False), ("...", False, False),
+    ("", False, False),
+], ids=str)
+def test_the_sentences_that_need_another(passage, leaning, narrowing):
+    assert (leans(passage), narrows(passage)) == (leaning, narrowing)
+
+
+def test_what_goes_with_what_goes():
+    def goes(*parts):
+        return with_what_goes([p.strip("!") for p in parts], [p.endswith("!") for p in parts])
+    assert goes("Clay.", "Kiln.!", "It is on.", "And so.", "Clay.") == [False, True, True, True, False]
+    assert goes("Clay.", "Kiln.", "But no.", "But yes.!", "Clay.") == [False, True, True, True, False]
+    assert goes("Clay.", "It is on.", "Clay.") == [False] * 3 and goes() == []
+    assert goes("Is it?", "Kiln.!", "Clay.") == [True, True, False]
+    assert goes("Is it?!", "Kiln.", "Clay.") == [True, True, False]
 
 
 # -- the property: what stays is whole sentences --------------------------------------------------
