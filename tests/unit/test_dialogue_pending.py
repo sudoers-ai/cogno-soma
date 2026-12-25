@@ -79,6 +79,8 @@ def test_a_state_that_is_none_asked_nothing():
 def test_a_catalog_that_asks_for_nothing_is_refused():
     with pytest.raises(ValueError, match="asked_by_tool"):
         PendingAsks({"notify": "  "}, max_asks=2)
+    with pytest.raises(ValueError, match="asked_by_tool"):
+        PendingAsks({"book": "the date", "notify": ""}, max_asks=2)
     with pytest.raises(ValueError, match="max_asks"):
         PendingAsks({}, max_asks=0)
 

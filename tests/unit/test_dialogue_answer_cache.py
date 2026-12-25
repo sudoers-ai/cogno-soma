@@ -241,6 +241,13 @@ def test_a_turn_that_did_nothing_may(ctx):
     assert safe_to_store(ctx, forbidden_keys=("sent",)) is True
 
 
+def test_one_of_the_forbidden_keys_is_enough_and_a_host_may_have_none():
+    promised = finished_turn(metadata={"promised": True, "sent": None})
+    assert safe_to_store(promised, forbidden_keys=("sent", "promised")) is False
+    assert safe_to_store(promised, forbidden_keys=("sent", "asked")) is True
+    assert safe_to_store(promised, forbidden_keys=()) is True
+
+
 @pytest.mark.parametrize("answer", [False, None, 1, "yes"], ids=repr)
 async def test_only_the_literal_true_of_the_policy_stores(answer):
     assert await cache(cacheable=lambda ctx: answer).store(ANA, "Opening hours", finished_turn()) is False
@@ -287,6 +294,18 @@ async def test_a_vector_of_another_size_or_with_no_length_matches_nothing():
     await store.put("s", [1.0, 1.0, 0.0], text="three", response="t")
     for vector in ([1.0], [1.0, 0.0], []):
         assert await store.lookup("s", vector, text="q", threshold=0.5) is None
+
+
+@pytest.mark.parametrize("asked, stored, cosine", [
+    ([3.0, 4.0], [4.0, 3.0], 0.96), ([30.0, 40.0], [0.4, 0.3], 0.96), ([0.03, 0.04], [0.04, 0.03], 0.96),
+    ([5.0, 0.0], [0.5, 0.0], 1.0), ([1.0, 1.0], [1.0, 0.0], 0.5 ** 0.5), ([2.0, 0.0], [-3.0, 0.0], None),
+    ([2.0, 0.0], [0.0, 9.0], None)], ids=str)
+async def test_how_long_a_vector_is_says_nothing_about_the_question(asked, stored, cosine):
+    store = InMemoryAnswerStore(max_per_scope=8, max_scopes=None)
+    await store.put("s", stored, text="stored", response="r")
+    hit = await store.lookup("s", asked, text="asked", threshold=0.7)
+    assert (hit.similarity if hit else None) == (None if cosine is None else pytest.approx(cosine))
+    assert await store.lookup("s", asked, text="asked", threshold=0.7072) is None or cosine >= 0.96
 
 
 async def test_a_question_is_the_same_whatever_its_case_and_its_edges():
