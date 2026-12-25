@@ -1,12 +1,16 @@
 """Where a reply may be CUT, for every rule of this package that takes a part of it out.
 
 A cut in the wrong place changes what is left. "No payment from Mrs. Lima was confirmed" cut at the
-title leaves "Lima was confirmed". So a boundary is only drawn where it is SURE, and everything
-between two boundaries is one PASSAGE, which stays or goes whole:
+title leaves "Lima was confirmed", and "Cancelled:" taken from over a list leaves the list. So a
+boundary is only drawn where it is SURE, and everything between two boundaries is one PASSAGE, which
+stays or goes whole:
 
 * the dot of a title, an abbreviation, an initial or a list number closes nothing, and neither does
   one with no capital after it, or inside quotes or brackets that are still open;
-* a line that ends with no final punctuation goes on in the next one.
+* a line that ends with no final punctuation goes on in the next one;
+* what follows a colon belongs to it: to the end of the line, or to the end of the paragraph when
+  the colon ends the line;
+* an enumeration is one passage, with what announces it.
 
 Two short sentences taken for one cost a sentence more than was needed. The other mistake costs the
 meaning of the reply.
@@ -38,6 +42,7 @@ _BEFORE_A_WORD = "\"'“‘«([*_~¿¡#`"
 _SMILEY = re.compile(r"[:;=]-?[()\[\]]+$")
 _RUN = re.compile(r"\S+|\s+")
 _LONGEST_WORD = 40
+_SHORT_ITEM = 5                # words
 
 
 def plain(text: str) -> str:
@@ -111,6 +116,22 @@ class _Marks:
         return self.depth > 0 or self.quoted
 
 
+def _numbered(line: str) -> bool:
+    """Does the line count its items: "1. Glazing 2. Kilns"?"""
+    items = [word for word in line.split() if is_marker(word) and word[0].isdigit()]
+    return any(word[:-1] == "1" for word in items) and any(word[:-1] == "2" for word in items)
+
+
+def _an_item(words: "list[str]", gaps: "list[str]", at: int) -> bool:
+    """Does the paragraph that starts at ``at`` read as one more item of a list: a few words, or no
+    sentence at all?"""
+    end = at
+    while end < len(gaps) and gaps[end].count("\n") < 2:
+        end += 1
+    last = words[min(end, len(words) - 1)].rstrip(_AFTER_A_STOP)
+    return end - at < _SHORT_ITEM or not last.endswith((".", "!", "?", "…"))
+
+
 def passages(text: str) -> "list[tuple[str, str]]":
     """``[(passage, the white space after it)]``. Joined, they are ``text``."""
     runs = _RUN.findall(text)
@@ -119,22 +140,45 @@ def passages(text: str) -> "list[tuple[str, str]]":
     if lead:
         out.append(("", lead))
     words, gaps = runs[0::2], runs[1::2]
+    lines = iter(text[len(lead):].split("\n"))
+    counted = _numbered(next(lines, ""))
     piece: "list[str]" = []
     marks = _Marks()
+    held = ""                          # "", or how far a colon or a list reaches: "line", "list"
+    bullets = False
     for i, word in enumerate(words):
         first = not piece
+        if first and is_marker(word):
+            held, bullets = "list", True
         piece.append(word)
         marks.read(word)
         if i >= len(gaps):
             break
         gap = gaps[i]
-        breaks = gap.count("\n")
         following = words[i + 1] if i + 1 < len(words) else ""
-        ends = (not following or breaks > 1 and word.rstrip(_AFTER_A_STOP)[-1:] not in ",;"
-                or not marks.open and _closes(word, following, first=first, new_line=breaks > 0))
+        breaks = gap.count("\n")
+        for _ in range(breaks):
+            counted = _numbered(next(lines, ""))
+        ends = True
+        if following:
+            colon = word.rstrip("*_~\"”»").endswith(":")
+            item = breaks > 0 and is_marker(following)
+            if colon and not held:
+                held = "line"
+            if breaks and held == "line":
+                held = "list" if colon else ""
+            if item:
+                held, bullets, ends = "list", True, False
+            elif breaks > 1:
+                # A list with no bullets goes on over the blank lines between its items.
+                ends = not (colon or word.rstrip(_AFTER_A_STOP)[-1:] in ",;" or (
+                    held == "list" and not bullets and _an_item(words, gaps, i + 1)))
+            else:
+                ends = not held and not marks.open and not (counted and not breaks) and _closes(
+                    word, following, first=first, new_line=breaks > 0)
         if ends:
             out.append(("".join(piece), gap))
-            piece, marks = [], _Marks()
+            piece, marks, held, bullets = [], _Marks(), "", False
         else:
             piece.append(gap)
     if piece:

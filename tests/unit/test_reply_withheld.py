@@ -117,12 +117,29 @@ def test_an_announcement_of_what_stays_stays_and_a_colon_inside_is_not_one():
     reply = "The fee is $ 95.\nSee below:\nThe class is on.\nHours: 9 to 5."
     assert run(turn(reply=reply, critique="$ 95?"))[1] == reply.partition("\n")[2]
     assert run(turn(reply="It is $ 95.\nAnd then:", critique="$ 95?"))[1] == "And then:"
-    assert wh.is_opening("In all: ") and not wh.is_opening("Hours: 9 to 5.")
 
 
-def test_only_one_announcement_goes():
-    ctx = turn(reply="Well.\nIn all:\n$ 95.", critique="$ 95?")
-    assert run(ctx)[1:] == ("Well.", {"outcome": "rejected_claim_withheld", "withheld": 1})
+@pytest.mark.parametrize("listed", [
+    "Cancelled: 14h, 16h.", "Cancelled:\n14h\n16h", "Cancelled:\n14h.\n16h.",
+    "Cancelled:\n- 14h\n- 16h", "Cancelled:\n\n- 14h.\n\n- 16h.", "Cancelled:\n\n14h.\n\n16h.",
+    "Cancelled:\n\n14h\n\n16h", "These are the cancelled ones.\n1. 14h.\n2. 16h.",
+    "The cancelled ones\n\u2022 16h\n\u2022 14h", "Cancelled: 1. 14h 2. 16h. Then none.",
+    "Cancelled: The one at 14h. The one at 16h.", "\u274c Cancelled:\n1\ufe0f\u20e3 14h.\n2\ufe0f\u20e3 16h.",
+    "**Cancelled:**\n*14h*\n*16h*", "These are off:\n1) 14h;\n2) 16h.",
+], ids=[str(n) for n in range(14)])
+def test_an_enumeration_goes_whole(listed):
+    after = "The kiln of the big room opens early on Friday."
+    for contested, other in (("14h", "16h"), ("16h", "14h")):
+        ctx = turn(read(f"off: {other}"), reply=f"Hello, Bia!\n\n{listed}\n\n{after}",
+                   critique=f"{contested} is in no result")
+        assert run(ctx)[1:] == (f"Hello, Bia!\n\n{after}\n\n{READS}",
+                                {"outcome": "rejected_claim_withheld", "withheld": 1})
+
+
+def test_a_list_nothing_contests_stays():
+    reply = "The fee is $ 95.\n\nOpen:\n- 14h\n- 16h"
+    assert run(turn(read("14h 16h"), reply=reply, critique="$ 95?"))[1] == (
+        f"Open:\n- 14h\n- 16h\n\n{READS}")
 
 
 # -- a sentence goes whole or stays whole ------------------------------------------------------

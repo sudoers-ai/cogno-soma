@@ -26,7 +26,10 @@ def cut(text):
     "See vol. 3 and fig. 2.", "Ask Xprt. Lima about it.", "Fale com o Zeb. Nunes amanhã.",
     "It opened. and closed.", "He said \"no. It is not\" twice.", "(No. It is not.)",
     "It costs 95. 20 people came.", "One line\nand another", "Olá, Bia,\n\nnão há aula.",
-    "2. Kilns are off.", "Well . Then", "It is ready… or not.", "«Não. Hoje não.»",
+    "2. Kilns are off.", "Off: The blue one. The red one.", "Off:\nBlue.\nRed.", "Off:\n\nBlue.\n\nRed.",
+    "We have 1. Clay 2. Glazes. All dry.", "These are off.\n- Blue.\n- Red.\n\n- Green.",
+    "Off:\n\nblue clay for the kiln\n\nThe red one of the big old room", "a) Blue. b) Red.\nc) Green.",
+    "Well . Then", "It is ready… or not.", "«Não. Hoje não.»",
 ], ids=str)
 def test_a_boundary_that_is_not_sure_is_not_one(text):
     assert cut(text) == [text]
@@ -44,6 +47,11 @@ def test_a_boundary_that_is_not_sure_is_not_one(text):
     ("One day.\n14h is full.", ["One day.", "14h is full."]),
     ("A heading\n\nThe class is on", ["A heading", "The class is on"]),
     ('An odd " mark\n\nOne. Two.', ['An odd " mark', "One.", "Two."]),
+    ("Off: Blue. Green.\nBring clay.", ["Off: Blue. Green.", "Bring clay."]),
+    ("Off:\n- Blue\n- Red\n\nBring clay.", ["Off:\n- Blue\n- Red", "Bring clay."]),
+    ("Off:\nBlue.\n\nNow bring the clay of the kiln.", ["Off:\nBlue.", "Now bring the clay of the kiln."]),
+    ("Hi. We have 1. Clay 2. Glazes.\nBring it.", ["Hi. We have 1. Clay 2. Glazes.", "Bring it."]),
+    ("Room 1. Bring clay.", ["Room 1.", "Bring clay."]),
     ("\n Hi.\n", ["", "Hi."]), ("", []), ("  ", [""]),
 ], ids=str)
 def test_a_boundary_that_is_sure(text, parts):

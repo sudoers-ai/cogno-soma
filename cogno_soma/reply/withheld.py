@@ -14,8 +14,9 @@ something could not be confirmed.
   then all the read ones. A part no read holds is never a part.
 * **A sentence goes whole or stays whole**, and it only ends where that is sure (``_passages``): the
   dot of a title, or a line that goes on in the next, ends none.
-* **An announcement goes with what it announces.** A sentence that ends in a colon, right before a
-  withheld one, is withheld too.
+* **An enumeration goes whole.** "Cancelled:" and the hours under it are one statement: with one of
+  the hours gone the others would say less than the truth, and with the first line gone they would
+  say the opposite.
 * A rejection that cites no value (a matter of style, a rule) withholds nothing.
 
 **When the check cannot be made** (a reader that raises, more text than ``max_chars``), nothing says
@@ -45,7 +46,7 @@ from cogno_soma.reply.provenance import ValueKey, ValueReader
 logger = logging.getLogger(__name__)
 
 __all__ = ["EXHAUSTION_RETENTION_KEY", "OUTCOME_NOTHING", "OUTCOME_UNCHECKED", "OUTCOME_WITHHELD",
-           "VALID_RETENTION_OUTCOMES", "WithholdingSpec", "is_opening",
+           "VALID_RETENTION_OUTCOMES", "WithholdingSpec",
            "retention_trace_section", "withheld_this_turn", "withhold_rejected_claims"]
 
 #: ``ctx.metadata``: ``{"outcome": <one of VALID_RETENTION_OUTCOMES>, "withheld": <count>}``.
@@ -212,15 +213,9 @@ def _addresses(text: str) -> "set[str]":
     return out
 
 
-def is_opening(sentence: str) -> bool:
-    """Does the sentence END in a colon, announcing the next one? A colon in the middle ("Hours:
-    9 to 5") does not count."""
-    return sentence.rstrip().endswith(":")
-
-
 def _screen(reply: str, critique: str, evidence: str,
             reader: ValueReader) -> "tuple[str, int]":
-    """``(what is left of the reply, how many sentences the check withheld)``."""
+    """``(what is left of the reply, how many passages the check withheld)``."""
     cited = reader.source_from_text("critique", critique, machine=True)
     read = reader.source_from_text("tool", evidence, machine=True)
     cited_addresses = _addresses(critique) - _addresses(evidence)
@@ -238,15 +233,9 @@ def _screen(reply: str, critique: str, evidence: str,
         return bool(cited_addresses and cited_addresses & _addresses(sentence))
 
     parts = passages(reply)                    # what stays keeps the white space after it
-    sentences = [sentence for sentence, _ in parts]
-    out = [contested(sentence) for sentence in sentences]
-    withheld = sum(out)
-    # One step back only, and it does not count: an announcement states no value.
-    opening = [not gone and is_opening(sentences[i]) and i + 1 < len(out) and out[i + 1]
-               for i, gone in enumerate(out)]
-    kept = "".join(s + sep for (s, sep), gone, opens in zip(parts, out, opening)
-                   if not gone and not opens)
-    return kept.strip(), withheld
+    gone = [contested(passage) for passage, _ in parts]
+    kept = "".join(passage + space for (passage, space), out in zip(parts, gone) if not out)
+    return kept.strip(), sum(gone)
 
 
 def withhold_rejected_claims(ctx: Any, spec: WithholdingSpec, *, already_replaced: bool,
