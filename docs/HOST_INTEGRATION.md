@@ -56,6 +56,46 @@ before the current turn. Both are exported from `cogno_soma` and are the default
 whether its row is still in the window — never a copy of the numbers, and never the old private
 `_DEFAULT_BURST_GAP_SECONDS` (kept as an alias, so nothing breaks).
 
+**Asking the saved state a question.** `cogno_soma.session_state` reads and rewrites that dict
+without a runner, so the host does not index its shape by hand. `state` is always what `.state`
+returned, not the larger record you may keep it inside.
+
+| function | answer | nothing readable |
+|---|---|---|
+| `transcript_rows(state)` | `[(user text, reply, epoch seconds)]`, oldest first; a damaged row keeps its place as empty texts | `[]` |
+| `contact_lines(state)` | what the contact wrote, never a reply, blanks left out | `()` |
+| `last_reply(state)` | the reply of the last exchange (`""` when that turn said nothing) | `None` |
+| `turn_number(state)` | the number of the last turn | `None`; with `strict=True`, only where there is no counter |
+| `id_state(state)` | what the ID left for the next turn, as a deep copy | `{}` |
+| `replace_last_reply(state, said, shipped)` | IN PLACE: the last reply becomes what the contact read, only when it equals `said`; says whether it did | `False` |
+| `without_conversation(state)` | a copy with no transcript and no rewrites; the carry and the counter stay | `None` |
+| `with_conversation(state, earlier)` | a copy with the lines of `earlier` in front, cut to the window | `None` |
+| `append_exchange(state, user, reply, at)` | `(copy with one more exchange, its turn number)`, for words delivered outside of a turn (`user=""`) | raises |
+
+The two that cut use `CONTEXT_WINDOW_EXCHANGES`. A runner built with another `max_history` has
+another window.
+
+`None` from `turn_number` covers two cases: a state with no counter, and a counter that is there and
+is no count (a text, a negative number). `turn_number(state, strict=True)` tells them apart. It
+returns `None` for the first and raises `ValueError` on the second.
+
+**Not every hand-written read is one of these.** Three kinds keep code of their own, because the
+accessor would answer something else:
+
+- **A read that makes the number of the NEXT turn out of a counter it converts**, in the form
+  `int(raw or 0) + 1`. It takes the text `"5"` for five, where `turn_number` says `None`, and
+  `(turn_number(state) or 0) + 1` is then 1: the session starts again, and so does everything
+  numbered by turn. Keep the conversion, or read with `strict=True` and decide what an unreadable
+  counter means to you.
+- **A read of the state a turn has JUST produced**, where a missing counter is a defect. Index it
+  (`state["turn_number"]`), so that it fails there and is not saved as "no turns yet".
+- **A write on another part of the conversation**: one that empties only the reply of the last
+  exchange, one that empties the transcript and keeps the rewrites, or one that joins two versions
+  of the SAME turn. `without_conversation` takes out both lists, and `with_conversation` puts the
+  lines of an EARLIER state in front.
+
+A read that compares the last reply with a text, or measures it, writes `last_reply(state) or ""`.
+
 **The context has two authors, and `run(split_context=True)` hands it over by PROVENANCE.** The
 runner composes a `[SOURCES]` instruction (this library's own text) and up to four layers other
 people wrote: `[RECENT CONVERSATION]`, `[EARLIER CONTEXT]`, `[MEMORIES]`, `[KNOWLEDGE GRAPH]`.
@@ -117,6 +157,23 @@ what a model reads on every turn, so switch it on a measurement
 Fire order: `before_turn` → NOUMENO → `after_noumeno` → NER → `after_ner` → ID → `after_id` →
 gates → EGO⇄SUPEREGO (`after_ego_attempt` per pass, `on_rollback` per retry, `on_commit` on
 approval) → `after_ego` → voice → `after_superego` → `after_turn`.
+
+**Several behaviours on one point.** Each field holds ONE callable. To add a behaviour beside the
+one already armed, link it:
+
+```python
+cfg.hooks = Hooks.of(cfg.hooks).chain("after_id", lift_the_scope)
+```
+
+- `Hooks.of(None)` is an empty `Hooks`, and `chain` returns a copy, so a config built earlier
+  keeps the chain it was built with.
+- The link already there runs first and `fn` after it. `first=True` inverts that.
+- The chain is a plain function: two plain links have both run when the call returns. It hands
+  back an awaitable only when a link does, and an awaitable link is finished before the next one
+  starts.
+- An exception goes through, `StopPipeline` included: the links after it do not run. A name that
+  is not a hook point is a `ValueError`.
+- To REPLACE what is armed on a point, use `dataclasses.replace(cfg.hooks, after_id=fn)`.
 
 ```python
 raise StopPipeline(reason="pii_blocked", response=refusal, blocked=True)
@@ -457,7 +514,143 @@ Three limits:
 
 `tests/unit/test_a_stop_inside_the_executor_is_recorded.py`.
 
-## 7. What stays yours
+## 7. The rules around a turn
+
+Modules beside the pipeline, imported by their path. Nothing in the pipeline calls them.
+
+### 7.1 `contact_state` — the contact's own normal
+
+A small dict per contact, moved one step after each turn the contact spoke in, and handed to the
+next turn as `mk.CONTACT_STATE`, which the voice of `cogno-anima` reads:
+
+```python
+from cogno_soma.contact_state import update_baseline
+
+ctx = await sess.run(text, metadata={mk.CONTACT_STATE: baseline} if baseline else None)
+baseline = update_baseline(baseline, ctx.intent.sentiment if ctx.intent else "", text)
+save_baseline(contact_id, baseline)
+```
+
+- Not on a turn the agent opens: the text is yours, and it says nothing about the contact.
+- The voice ignores the state for the contact's first turns (`vocab.CONTACT_STATE_MIN_TURNS`).
+- `alpha` (default `DEFAULT_ALPHA`, 0.2) is how much one turn weighs. It has to be in (0, 1]. The
+  function does not check it, so check it where you read your configuration, and use one value for
+  the deployment: it is part of what the stored numbers mean.
+- A state that cannot be read restarts from this turn.
+
+### 7.2 `repeated_question` — the same question, twice in a row
+
+```python
+from cogno_engram.lexical import STOPWORDS, tokens      # or your own pair
+from cogno_soma.repeated_question import drop_repeated_question
+from cogno_soma.session_state import last_reply
+
+shorter, dropped = drop_repeated_question(reply, last_reply(state_before_the_turn) or "",
+                                          tokens=tokens, stopwords=STOPWORDS)
+if dropped and shorter:
+    reply = shorter
+```
+
+- Run it on the finished reply, after the voice, against the state as the turn FOUND it.
+- An empty `shorter` means the reply was only that question. Send the original.
+- Leave a reply that holds a proposal alone: its question is the one the contact's "yes" answers.
+- A reply that repeats the previous one as a WHOLE is another defect, and this rule does not
+  repair it.
+- When you ship the shorter text, `replace_last_reply(new_state, reply, shorter)` keeps the
+  transcript to what the contact read.
+
+### 7.3 `judge_shadow` — measuring a policy before turning it on
+
+Could a turn that only read, and read cleanly, be answered without waiting for the judge? Two
+booleans beside the stored turn say how often, and which of those turns would have been judged
+afterwards:
+
+```python
+from cogno_soma.judge_shadow import shadow_fields, turn_sample_key
+
+key = turn_sample_key(scope, session_id, stored_turn, session_uuid=my_session_uuid)
+record.update(shadow_fields(ctx.metadata.get(mk.JUDGE_ATTEMPTS), key))
+```
+
+- `would_skip` is `True` when attempt 1 was judged by the `readonly` branch, `False` for any other
+  branch, and ABSENT when the ledger names none.
+- `sampled` rides only beside `would_skip=True`. It is a digest of the stored coordinate
+  (`JUDGE_SAMPLE_RATE`, 20%; `rate=` for another), so an auditor gets it again from the row.
+- `session_uuid` has to leave a stored id alone, so the live id and the row's build the same key.
+- Pass `None` for the key while the turn's number is not final: `sampled` is then left out.
+- Nothing here changes the turn. The judge runs exactly as before.
+
+### 7.4 `self_reads` — reading the missing fact before the gate decides
+
+A gate refuses a held write whose fact was not read this turn (is the item on the shelf?).
+Asking the contact "may I check now?" costs a turn the agent can save by checking. Arm it on
+`after_ego`, ahead of the gate:
+
+```python
+from cogno_soma.self_reads import SelfReadProbe, SelfReadSkip, SelfReadSpec, run_self_read
+
+def trigger():
+    for call in held_calls(ctx):
+        if call.tool != "order":
+            yield SelfReadSkip("not_an_order")
+        else:
+            yield SelfReadProbe(read_args={"shelf": call.arguments["shelf"]}, want=call.arguments["item"])
+
+spec = SelfReadSpec(event="stock_check", trace_key="_stock_check", skipped="skipped",
+                    armed="armed", stop_outcome="sold_out", failed="failed", tool="read_stock",
+                    scoped=False, trigger=trigger, classify=lambda want, out: want in out,
+                    stop_phrase=sold_out_text)
+await run_self_read(ctx, spec, open_dispatcher=open_turn_access,
+                    scope=lambda opened: scoped_to(contact, opened), log=logger)
+```
+
+- **One read per run.** The first `SelfReadProbe` ends it, whatever it finds.
+- `open_dispatcher` is an async callable that returns the context manager. Give it the access the
+  executor had this turn, never a wider one. It is not called when there is nothing to read.
+- `scope` is applied when `spec.scoped`. It is required, so a scoped read cannot run unscoped by
+  omission.
+- **Armed**: the read is in `ctx.turn_executions` and the turn goes on. **Not supported**:
+  `StopPipeline` ends the turn with your `stop_phrase`. **Failed**: nothing changes, and your gate
+  refuses as it would have.
+- Keep the trigger as strict as the gate it saves. A wider one adds a read to turns that did not
+  need it.
+- The line it writes is yours: your `event`, your logger (`LOGGING.md`).
+
+### 7.5 `session_ids` — who chooses the key of a conversation
+
+The state of §2 is saved under one key. If a request can choose it, a request can load another
+tenant's conversation.
+
+```python
+from cogno_soma.session_ids import SessionIds
+
+ids = SessionIds(namespaces={"support", "cron"}, issued_prefix="visitor-")
+
+sid, reason = ids.for_actor("support", tenant_id, operator, body.session_id)  # a panel
+sid = ids.for_identity("cron", tenant_id, contact_id)                         # a scheduled task
+
+asked = body.session_id                                                       # a public page
+resumed = ids.has_issued_shape(asked) and saved_by(tenant_id, asked)
+sid = asked if resumed else ids.issue()
+```
+
+Three layers, and each one holds without the others:
+
+1. **The route makes the id.** `for_actor` takes from the request a suffix or an id the host gave
+   it, and nothing else. `reason` is `None` or one of `REJECT_REASONS`.
+2. **An issued id is resumed only on the host's own record.** `has_issued_shape` says that the host
+   could have made it. `saved_by` is yours: stamp the tenant on the state when you save it, and
+   read that stamp. `ids.reject_reason(asked, tenant_id)` names why a value was not resumed.
+3. **The turn refuses a foreign id**, whatever route it came through, before it loads the state:
+   `ids.claimed_tenant(sid) not in (None, tenant_id)`.
+
+Declare every namespace you make ids under. One that is missing raises when you make an id, because
+its ids would be read as those of a tenant with that name. A tenant id that is empty, has a colon or
+is the name of a namespace raises too, because two conversations would share one id. Refuse such a
+name where you create tenants: the ids a channel writes by itself do not go through here. Do not log
+a refused id: it may be a contact's address.
+
+## 8. What stays yours
 
 Persona selection, model-ladder/escalation, RBAC, metering/billing, the real
 DB/MCP execution behind the dispatcher, retrieval, the human handoff, semantic

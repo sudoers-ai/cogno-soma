@@ -70,12 +70,21 @@ fields. It has one row.
 
 ## Modules that log nothing
 
+On a logger of their own. `cogno_soma.self_reads` writes on the logger it is handed (see "What a
+line carries").
+
 - `cogno_soma`
 - `cogno_soma.config`
+- `cogno_soma.contact_state`
 - `cogno_soma.errors`
 - `cogno_soma.hooks`
+- `cogno_soma.judge_shadow`
 - `cogno_soma.opening`
+- `cogno_soma.repeated_question`
+- `cogno_soma.self_reads`
 - `cogno_soma.session`
+- `cogno_soma.session_ids`
+- `cogno_soma.session_state`
 - `cogno_soma.stages`
 - `cogno_soma.trace_cuts`
 
@@ -95,5 +104,9 @@ No message formats user text, a prompt, a tool argument or gathered data.
   caller's event, not soma's): every `key=value` field on it is first put through a closed
   alphabet (letters, digits, `_ . : -`, ≤ 64 chars) and anything else becomes `<redacted:TYPE>`,
   so a sentence, a path or a secret passed as a field never reaches the log.
+- `run_self_read` writes INFO lines on the caller's own `event` and logger, absent from the table
+  for the same reason: `event=%s outcome=%s`, with `reason=` on a skip and `error=` on a failure.
+  The outcomes and the reasons are the caller's tokens. `error` is the CLASS of the exception, or
+  `not_ok`, never what the tool or the exception said.
 
 Per-turn telemetry (tokens, latency) lives on `ctx`'s `StageMetrics`, not in logs.

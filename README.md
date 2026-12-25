@@ -17,9 +17,11 @@ end-to-end. `cogno-soma` is that glue, promoted to a shippable, infra-agnostic l
 the control flow, the EGO⇄SUPEREGO correction loop, the PII/scope/handoff gates, an
 **interception seam** (`Hooks` / `StopPipeline`) and **atomicity** callbacks.
 
-It is the keystone that imports the stages and wires them — and *only* that. The
-host still injects the backends, the tool dispatcher and the persona's prompts;
-soma never touches a DB, an MCP client, billing, or a persona store.
+It is the keystone that imports the stages and wires them. Since the release after 0.1.7 its
+charter is wider: beside the orchestrator it also owns the **rules around a turn** that every
+host would otherwise write again ([below](#the-rules-around-a-turn)), as modules the host calls
+when it wants them. The host still injects the backends, the tool dispatcher and the persona's
+prompts; soma never touches a DB, an MCP client, billing, or a persona store.
 
 ```
 NOUMENO → NER → ID → [PII gate] → [scope gate] → EGO ⇄ SUPEREGO(judge) → SUPEREGO(voice)
@@ -109,6 +111,12 @@ before the turn. Both are exported from `cogno_soma` and are the defaults of
 `SessionRunner(max_history=, burst_gap_seconds=)`, so a host that writes rows into the
 transcript itself reads them instead of copying the numbers (#56; `docs/HOST_INTEGRATION.md` §2).
 
+Between turns, `cogno_soma.session_state` answers questions about that saved dict without a runner
+(`transcript_rows`, `contact_lines`, `last_reply`, `turn_number`, `id_state`) and makes the few
+writes a host needs on it (`replace_last_reply`, `append_exchange`, `without_conversation` /
+`with_conversation`). A missing or damaged state reads as "nothing there"
+(`docs/HOST_INTEGRATION.md` §2).
+
 `run(..., split_context=True)` hands the composed context over by PROVENANCE, on two carriers.
 `ego_context` keeps the `[SOURCES]` instruction (this library's own text). `ego_context_untrusted`
 gets the layers other people wrote: the conversation, the earlier-session summary, the memories and
@@ -145,6 +153,9 @@ cfg = TurnConfig(..., hooks=Hooks(
 ))
 ```
 
+A point holds one callable. `Hooks.of(cfg.hooks).chain("after_id", fn)` links another one behind
+it (`first=True`: ahead of it) and returns a copy; the rules are in `docs/HOST_INTEGRATION.md` §3.
+
 Fire order: `before_turn` → NOUMENO → `after_noumeno` → NER → `after_ner` → ID →
 `after_id` → gates → EGO⇄SUPEREGO (`after_ego_attempt` after each executor pass and before
 its judgement, `on_rollback` per retry, `on_commit` on approval) → `after_ego` → voice →
@@ -178,6 +189,24 @@ row (`PREJUDGED_TEXT_SHA`; the ledger row says `skipped: prejudged_replay`; #55)
   that bought it says which, `extra_pass` = `action_owed` | `read_owed` | `held_message_rejected` |
   `conversational_rejected` (`cogno_soma.EXTRA_PASSES`). No declaration, no read pass
   (`docs/HOST_INTEGRATION.md` §4.3).
+
+## The rules around a turn
+
+What a host does before a turn, after it or at one of its hooks, that is not a stage and not a
+product decision either. Each rule is a module you import by its path, and nothing in the pipeline
+calls it: a host that does not want one does not import it. What belongs to the application comes in as
+a parameter. None of them reads the environment, a store or a clock, and only `self_reads` does
+any I/O, through the dispatcher you open for it.
+
+| module | the rule | what you bring |
+|---|---|---|
+| `cogno_soma.contact_state` | the contact's emotional neutral, a moving average per contact, so the voice reads a turn as a delta against that contact's own normal | where the state is kept; `alpha`, if not 0.2 |
+| `cogno_soma.repeated_question` | a question the agent already asked in its previous reply is dropped from this one | the tokenizer and the stop words your deployment ranks text with |
+| `cogno_soma.judge_shadow` | what a "do not judge a clean read before replying" policy would have done to this turn, recorded beside it; the judge runs as before | the function that names the session as your store does |
+| `cogno_soma.self_reads` | a held write is about to be refused because its fact was not read this turn: read it now, once, and let the gate decide on the read | how to open the turn's own dispatcher, how to narrow it to the contact, and what to read |
+| `cogno_soma.session_ids` | the id of a session is made by the host and never chosen by a request: how each id is made, which tenant one declares, why a request's value was not used | your namespaces, declared once |
+
+How to wire each one: `docs/HOST_INTEGRATION.md` §7.
 
 ## The turn the agent opens
 

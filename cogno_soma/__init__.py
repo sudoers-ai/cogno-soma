@@ -6,6 +6,10 @@ loop, the PII/scope/handoff gates, an interception seam (:class:`Hooks` /
 :class:`StopPipeline`) and atomicity callbacks. The host injects backends, the
 dispatcher and the persona's prompt strings; soma never touches a DB, an MCP
 client, billing or a persona store.
+
+Beside the orchestrator live the RULES AROUND A TURN, modules a host imports by
+path when it wants one and the pipeline never calls: ``contact_state``,
+``repeated_question``, ``judge_shadow``, ``self_reads`` and ``session_ids``.
 """
 
 from cogno_soma.config import TurnConfig
@@ -31,6 +35,9 @@ from cogno_soma.session import (CARRIER_CONTEXT, CARRIER_CONTEXT_DATA, CONTEXT_C
                                 CONTEXT_LAYER_SLUGS, CONTEXT_LAYERS_KEY,
                                 CONTEXT_WINDOW_EXCHANGES, CONTEXT_WINDOW_GAP_SECONDS,
                                 SessionRunner)
+from cogno_soma.session_state import (append_exchange, contact_lines, id_state, last_reply,
+                                      replace_last_reply, transcript_rows, turn_number,
+                                      with_conversation, without_conversation)
 from cogno_soma.stages import EgoStageProtocol, IDStageProtocol, SuperegoStageProtocol
 from cogno_soma.trace_cuts import (CUT_MARK, CUT_MARK_RE, TOOL_RESULT_CHARS,
                                    ToolResultLimitFn, cut_dropped, cut_with_mark,
@@ -45,6 +52,18 @@ __all__ = [
     # be a second definition of a contract it does not own.
     "CONTEXT_WINDOW_GAP_SECONDS",
     "CONTEXT_WINDOW_EXCHANGES",
+    # The questions a host asks the plain dict `SessionRunner.state` exports, and the few writes
+    # it makes on it between turns. The shape is the runner's; a host that indexes it by hand
+    # keeps one more copy of it per question.
+    "transcript_rows",
+    "contact_lines",
+    "last_reply",
+    "turn_number",
+    "id_state",
+    "replace_last_reply",
+    "without_conversation",
+    "with_conversation",
+    "append_exchange",
     "TurnConfig",
     "Hooks",
     "HookFn",

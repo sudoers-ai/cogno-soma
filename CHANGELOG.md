@@ -1,5 +1,46 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **`Hooks.of(hooks)` and `Hooks.chain(field, fn, *, first=False)`** — several behaviours on one
+  hook point, without wrapping by hand the callable that is already there.
+  - `chain` returns a COPY: a config that kept the old object keeps the old chain.
+  - The link already there runs first; `first=True` inverts it.
+  - A plain function stays plain: the chain hands back an awaitable only when a link does, so
+    plain links have all run when the call returns.
+  - `StopPipeline` goes through, and the links after it do not run. A name that is not a hook
+    point is a `ValueError`.
+- **`cogno_soma.session_state`** — accessors over the plain dict `SessionRunner.state` exports,
+  for a host that has a question for it between turns, or a row to write.
+  - Readers `transcript_rows`, `contact_lines`, `last_reply`, `turn_number` and `id_state`. A
+    missing, empty or damaged state reads as "nothing there"; none of them raises.
+    `turn_number(state, strict=True)` tells a counter that is absent (`None`) from one that cannot
+    be read (`ValueError`).
+  - Writers `replace_last_reply` (in place), `without_conversation`, `with_conversation` and
+    `append_exchange` (copies). `append_exchange` raises on a state it cannot read: saving over it
+    would start a new session on top of a damaged one.
+- **The rules around a turn: the charter of the library is wider.** Beside the orchestrator it now
+  owns the rules a host would otherwise write again around a turn. Each one is a
+  module imported by its path, nothing in the pipeline calls it, and what belongs to the
+  application is a parameter. An existing host changes nothing.
+  - `cogno_soma.contact_state`: `update_baseline`, `valence_of`, `arousal_of`, `DEFAULT_ALPHA`.
+    The contact's emotional neutral, the state the voice reads as `mk.CONTACT_STATE`.
+  - `cogno_soma.repeated_question`: `drop_repeated_question`, `tidy_after_cut`,
+    `QUESTION_SEGMENT`. The question of the previous reply, asked again in this one, is dropped.
+    The tokenizer and the stop words are required parameters.
+  - `cogno_soma.judge_shadow`: `shadow_fields`, `would_skip`, `judge_sampled`, `turn_sample_key`,
+    `JUDGE_SAMPLE_RATE`. What skipping the synchronous judge on a clean read would have done,
+    from the turn's own ledger. It records and changes nothing.
+  - `cogno_soma.self_reads`: `run_self_read`, `SelfReadSpec`, `SelfReadProbe`, `SelfReadSkip`. One
+    skeleton for an `after_ego` hook that reads the fact a held write is missing. `scope` is
+    required, so that a scoped read cannot run unscoped by omission.
+  - `cogno_soma.session_ids`: `SessionIds`, `REJECT_REASONS`, `SUFFIX_RE`. The ids a host makes for
+    its sessions, the tenant an id declares, and what a request may bring. The namespaces are a
+    required field, and one that was not declared makes no id. Neither does a tenant id that is
+    empty, has a colon or is the name of a namespace (`ValueError`).
+
 ## 0.1.7 — 2026-12-22 — one more executor pass for a rejected conversational turn
 
 ### Added
