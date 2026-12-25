@@ -606,7 +606,8 @@ def _said_short(text: str, name: "list[str]", names: "Collection[str]", rules: H
 #: between the two, "a Ana Reis pode enviar" may have her do it.
 _THEN_GO_RE = re.compile(rf"{_WHOLE}[^\S\n]*[.,;:!\n\u2026\u2013\u2014-][\s.,;:!\u2026\u2013\u2014-]*pode\s+([^\W\d_]+)"
                          r"(?:\W+(?:por\s+favor|obrigad[oa]))?\W*$", re.IGNORECASE)
-_EDGES_RE = re.compile(r"^\W+|\W+$")
+#: The marks written against the name, on either side: the "." of "Ana Reis. Confirmo".
+_GLUED_RE = re.compile(rf"(?<={_WHOLE})[^\w\s]+|[^\w\s]+(?={_WHOLE})")
 
 
 def _without_the_go_ahead(said: str, kind: str, rules: HoldRules, *, to_somebody: bool) -> str:
@@ -620,11 +621,9 @@ def _without_the_go_ahead(said: str, kind: str, rules: HoldRules, *, to_somebody
 
 
 def _words_said(text: str, rules: HoldRules) -> "list[str]":
-    """The words of ``text``, :data:`_WHOLE` being one. The marks beside it go out with it: a tokenizer that
-    splits at the spaces would read a "." alone as a word."""
-    if _WHOLE not in text:
-        return split(text, rules.tokens)
-    pieces = [split(_EDGES_RE.sub("", piece), rules.tokens) for piece in text.split(_WHOLE)]
+    """The words of ``text``, :data:`_WHOLE` being one. The marks written against it go out with it: a tokenizer
+    that splits at the spaces would read a "." left alone as a word."""
+    pieces = [split(piece, rules.tokens) for piece in _GLUED_RE.sub("", text).split(_WHOLE)]
     return pieces[0] + [w for piece in pieces[1:] for w in (_WHOLE, *piece)]
 
 

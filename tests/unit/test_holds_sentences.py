@@ -285,7 +285,8 @@ class TestTheWholeNameAndThenTheGoAhead:
         assert [(text, kind) for kind, held in KINDS.items() for text in NAMED[kind] if not releases(text, held, rules=spaces)] == []
         for text in ("sim, Ana Reis. Confirmo", "sim, Ana Reis, obrigada", "Sim! Ana Reis!", "sim, para a Ana Reis, por favor", "sim, Ana Reis. Pode enviar"):
             assert releases(text, KINDS["tell"], rules=spaces), text
-        assert not releases("sim, Ana Reis. Bia", KINDS["tell"], rules=spaces)
+        for text in ("sim, Ana Reis. Bia", "sim, Ana Reis 👍 .", "sim - Ana Reis"):
+            assert not releases(text, KINDS["tell"], rules=spaces), text
 
 
 class TestAShortWordOfAnAnswer:
