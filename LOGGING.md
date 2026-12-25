@@ -29,7 +29,7 @@ This library follows the Cogno house rule: **libraries emit, the host configures
   - `cogno_soma.dialogue.checklist`: `checklist_request_unread`.
   - `cogno_soma.dialogue.satisfaction`: `closing_question_unread`.
   - `cogno_soma.dialogue.answer_cache`: `answer_cache_failed`, `answer_cache_scope_refused`,
-    `answer_cache_hold_unknown`, `answer_cache_context_unknown`, `answer_cache_hit_refused`.
+    `answer_cache_fact_unknown`, `answer_cache_hit_refused`.
   - `cogno_soma.dialogue.consult`: `consult_undecided`.
   - `cogno_soma.dialogue.continuation`: `scope_override_failed`.
 - **INFO** — two lines, and both are rare: `scope_block_lifted` and `scope_block_overridden`.
@@ -78,10 +78,9 @@ line carries a traceback.
 | `cogno_soma.degradations` | `degradation_record_failed` (`name`) | WARNING | recording a degradation raised and was swallowed; a recorder must never cost a turn its reply |
 | `cogno_soma.dialogue.checklist` | `checklist_request_unread` (`error`) | WARNING | the host's predicate "does this message ask for somebody else?" raised; the message closed no item |
 | `cogno_soma.dialogue.satisfaction` | `closing_question_unread` (`error`) | WARNING | deciding whether to ask the closing question raised; the reply went out without it |
-| `cogno_soma.dialogue.answer_cache` | `answer_cache_failed` (`step=lookup\|store\|policy\|clock`, `error`) | WARNING | the store, or the host's policy or clock raised, and it was a miss, or an answer not stored. With an `on_failure` hook the hook is told instead, and this line is about the hook that raised |
+| `cogno_soma.dialogue.answer_cache` | `answer_cache_failed` (`step=lookup\|store\|policy\|clock\|stamp`, `error`) | WARNING | the store, the host's policy or clock, or the state a hit is stamped in raised, and it was a miss, or an answer not stored. With an `on_failure` hook the hook is told instead, and this line is about the hook that raised |
 | `cogno_soma.dialogue.answer_cache` | `answer_cache_scope_refused` (`part=tenant_id\|persona_id\|role\|contact_id\|room\|knowledge_version\|scope`) | WARNING | a lookup or a store with that part of the scope missing (the first, when several are), or with something that is no scope; nothing was read or written |
-| `cogno_soma.dialogue.answer_cache` | `answer_cache_hold_unknown` | WARNING | the caller did not say whether a proposal waits for the contact's "yes"; it is taken that one does, and nothing was read or written |
-| `cogno_soma.dialogue.answer_cache` | `answer_cache_context_unknown` | WARNING | the caller did not say whether the message depends on what came before it; it is taken that it does, and nothing was read or written |
+| `cogno_soma.dialogue.answer_cache` | `answer_cache_fact_unknown` (`fact=awaiting_confirmation\|context_dependent\|attached_or_quoted\|agent_sent\|state`) | WARNING | the caller left out that fact about the message, or gave something of another type (for `state`, also a stamp that is no instant); nothing was read or written. One line per fact |
 | `cogno_soma.dialogue.answer_cache` | `answer_cache_hit_refused` (`reason=scope\|question\|empty\|stored_at`) | WARNING | the store returned an answer of another scope, to another question, with no text, or that does not say when it was stored; the turn runs. An answer that has expired is an ordinary miss and has no line |
 | `cogno_soma.dialogue.consult` | `consult_undecided` (`error`) | WARNING | the host's decision of whom to consult raised; nobody is consulted |
 | `cogno_soma.dialogue.pending` | `pending_ask_unread` (`error`) | DEBUG | the turn's tool records could not be read; nothing is carried to the next turn |
@@ -144,7 +143,7 @@ No message formats user text, a prompt, a tool argument or gathered data.
   caller's event, not soma's): every `key=value` field on it is first put through a closed
   alphabet (letters, digits, `_ . : -`, ≤ 64 chars) and anything else becomes `<redacted:TYPE>`,
   so a sentence, a path or a secret passed as a field never reaches the log.
-- The lines of `cogno_soma.dialogue` carry closed tokens (`step`, `reason`, `part`) and `error`, the CLASS
+- The lines of `cogno_soma.dialogue` carry closed tokens (`step`, `reason`, `part`, `fact`) and `error`, the CLASS
   of an exception. Never what it said, a question, a reply, a scope or a name.
 - `run_self_read` writes INFO lines on the caller's own `event` and logger, absent from the table
   for the same reason: `event=%s outcome=%s`, with `reason=` on a skip and `error=` on a failure.

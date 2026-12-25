@@ -20,11 +20,14 @@ drops everything of one company.
 one" and "how much is that?" are answers to, or questions about, what came just before, and the reply
 to one of them is no reply to the next (:func:`depends_on_the_conversation`). They are never stored
 and never answered from here. Words do not tell the rest: "is there a discount?" is a whole question
-about the subject of the last one. So the caller has to say that a message does not depend on what came
-before it, and one it says nothing about is not used. The first message of a visit is the only one it
-can be sure of (:mod:`cogno_soma.dialogue.visit`), once the session is loaded. While a proposal waits for
-the contact's "yes" the cache is out of the conversation altogether, and a caller that does not say
-whether one waits is taken to have one.
+about the subject of the last one, or about the offer the agent sent in the morning, or about the photo
+it is written under. So the caller has to say five things about a message, and one it says nothing about
+is not used (:class:`AnswerCache`). The first message of a visit is the only one it can be sure of
+(:mod:`cogno_soma.dialogue.visit`), once the session is loaded.
+
+**What a hit leaves behind.** A stamp in the session's state, :data:`SERVED_AT_KEY`, because no turn ran
+and nothing else would say that the agent has just spoken. While the visit lasts, the message after it is
+a message about that reply, and is not answered from here.
 
 **When it is the same question.** When it is the same text (:func:`question_key`). The case of the first
 letter, how much space there is between two words and the "?" and "." at the end say nothing, and those
@@ -54,7 +57,8 @@ import logging
 import re
 import unicodedata
 from dataclasses import dataclass, fields, replace
-from typing import Any, Callable, Collection, Mapping, Optional, Protocol, runtime_checkable
+from typing import (Any, Callable, Collection, Mapping, MutableMapping, Optional, Protocol,
+                    runtime_checkable)
 
 from cogno_anima.security.detector import US_PATTERNS, default_detector
 from cogno_anima.types import PipelineContext, committed_this_turn
@@ -63,14 +67,17 @@ from cogno_soma.dialogue._reading import (positive_int, positive_seconds, requir
                                           text as _text)
 from cogno_soma.dialogue.checklist import BARE_ACKS
 
-__all__ = ["FAILURE_STEPS", "AnswerCache", "AnswerHit", "AnswerScope", "AnswerStore",
+__all__ = ["FAILURE_STEPS", "SERVED_AT_KEY", "AnswerCache", "AnswerHit", "AnswerScope", "AnswerStore",
            "InMemoryAnswerStore", "depends_on_the_conversation", "has_personal_data", "question_key",
            "safe_to_store", "speaks_of_a_moment"]
 
 logger = logging.getLogger(__name__)
 
 #: The steps an ``on_failure`` hook is told about, a closed alphabet.
-FAILURE_STEPS: "tuple[str, ...]" = ("lookup", "store", "policy", "clock")
+FAILURE_STEPS: "tuple[str, ...]" = ("lookup", "store", "policy", "clock", "stamp")
+
+#: The key of the session's state under which a hit leaves the time (epoch seconds) it was served.
+SERVED_AT_KEY = "answer_cache_served_at"
 
 _LONGEST_QUESTION = 500      # characters: nobody types more than that twice, and every rule here reads it
 
@@ -407,16 +414,29 @@ def _called_only(ctx: PipelineContext, listed: "frozenset[str]") -> bool:
 class AnswerCache:
     """The cache a host asks before a turn (:meth:`lookup`) and after it (:meth:`store`).
 
-    Both take two facts about the conversation, and both have to be the literal ``False`` for the cache
-    to be used at all. One that is no boolean, or was left out, is reported by a WARNING.
-    ``awaiting_confirmation`` is whether a proposal waits for the contact's "yes", when the message came
-    in or now. ``context_dependent`` is whether this message is an answer to, or about, what came before
-    it. :func:`depends_on_the_conversation` keeps a message out whatever the caller says, and so do
+    Both take five facts about the message, as they were when it came in. One that was left out, or is of
+    another type, is reported by a WARNING, and the cache is not used:
+
+    * ``awaiting_confirmation``: does a proposal wait for the contact's "yes", then or now? Only the
+      literal ``False`` goes on.
+    * ``context_dependent``: is the message an answer to, or about, what came before it? The same.
+    * ``attached_or_quoted``: does it carry more than its text: a photo, an audio, a file, the message it
+      replies to or forwards? The same.
+    * ``agent_sent``: what the agent sent in this conversation before the message, as a collection: a
+      reply, a campaign, a reminder, whoever wrote it. How far back is the caller's to decide. Only an
+      empty one goes on.
+    * ``state``: the session's state, a mapping the host SAVES after a hit as it does after a turn. A hit
+      writes :data:`SERVED_AT_KEY` in it, and one that carries the stamp of less than ``visit_s`` seconds
+      ago is of a conversation this cache has spoken in.
+
+    :func:`depends_on_the_conversation` keeps a message out whatever the caller says, and so do
     :func:`speaks_of_a_moment`, :func:`has_personal_data` and a length of more than 500 characters.
+
+    ``visit_s`` is how long a visit lasts, the ``ttl`` of :func:`cogno_soma.dialogue.visit.new_visit`.
 
     ``max_age_s`` is how many seconds an answer lives, by ``clock``, which gives the time in epoch
     seconds (``time.time``). An answer that comes from later than now has no age and is not served.
-    ``ValueError`` for an age that is no finite number above zero.
+    ``ValueError`` for an age or a visit that is no finite number above zero.
 
     ``cacheable`` is the host's policy over the finished turn, on top of :func:`safe_to_store`, which
     gets ``forbidden_keys`` and ``cacheable_tools``. Only the literal ``True`` stores.
@@ -424,41 +444,57 @@ class AnswerCache:
     ``on_failure(step, exception)`` takes over the record of a failure, with a step of
     :data:`FAILURE_STEPS`. Without it, a WARNING says the step and the class of the exception."""
 
-    def __init__(self, store: AnswerStore, *, max_age_s: float, clock: "Callable[[], float]",
+    def __init__(self, store: AnswerStore, *, max_age_s: float, visit_s: float, clock: "Callable[[], float]",
                  cacheable: "Callable[[PipelineContext], bool]", forbidden_keys: "Collection[str]",
                  cacheable_tools: "Collection[str]" = (),
                  on_failure: "Optional[Callable[[str, Exception], None]]" = None) -> None:
         self._store = store
         self._max_age, self._clock = positive_seconds(max_age_s, "max_age_s"), clock
+        self._visit = positive_seconds(visit_s, "visit_s")
         self._cacheable = cacheable
         self._forbidden = required_names(forbidden_keys, "forbidden_keys")
         self._tools = required_names(cacheable_tools, "cacheable_tools")
         self._on_failure = on_failure
 
     async def lookup(self, scope: AnswerScope, text: str, *, awaiting_confirmation: Any = None,
-                     context_dependent: Any = None) -> Optional[AnswerHit]:
+                     context_dependent: Any = None, attached_or_quoted: Any = None, agent_sent: Any = None,
+                     state: "Optional[MutableMapping[str, Any]]" = None) -> Optional[AnswerHit]:
         """The stored answer to this question for this scope, or ``None``. Never raises because the
-        store did."""
+        store did. A hit is stamped in ``state``, and one that cannot be is no hit."""
         key = self._key_of(scope)
-        if key is None or not self._stands_alone(text, awaiting_confirmation, context_dependent):
+        if key is None or not self._stands_alone(text, state, agent_sent, {
+                "awaiting_confirmation": awaiting_confirmation, "context_dependent": context_dependent,
+                "attached_or_quoted": attached_or_quoted}) or state is None:
             return None
-        question = question_key(text)
+        question, step = question_key(text), "lookup"
         try:
             hit = await self._store.lookup(key, question)
-            return hit if hit is None or self._is_ours(hit, key, question) else None
+            now = self._now() if hit is not None else 0.0
+            if hit is None or not self._is_ours(hit, key, question, now):
+                return None
+            step = "stamp"
+            state[SERVED_AT_KEY] = now
+            return hit
         except Exception as exc:      # noqa: BLE001 - a cache may always answer "I do not have it"
-            self._failed("lookup", exc)
+            self._failed(step, exc)
             return None
 
     async def store(self, scope: AnswerScope, text: str, ctx: PipelineContext, *,
                     awaiting_confirmation: Any = None, context_dependent: Any = None,
+                    attached_or_quoted: Any = None, agent_sent: Any = None,
+                    state: "Optional[MutableMapping[str, Any]]" = None,
                     delivery: "Optional[Mapping[str, Any]]" = None) -> bool:
         """Record the reply of a finished turn, if it may be said again. Says whether it did.
+
+        The facts are those of the message the turn answered: the reply itself is not in ``agent_sent``,
+        and ``state`` is the one the turn began with.
 
         ``delivery`` is how the persona delivers it: ``voice_gender``, ``text_only``,
         ``language``."""
         key = self._key_of(scope)
-        if key is None or not self._stands_alone(text, awaiting_confirmation, context_dependent):
+        if key is None or not self._stands_alone(text, state, agent_sent, {
+                "awaiting_confirmation": awaiting_confirmation, "context_dependent": context_dependent,
+                "attached_or_quoted": attached_or_quoted}):
             return False
         now = self._now()
         reply = self._storable_reply(ctx) if now else ""
@@ -503,18 +539,25 @@ class AnswerCache:
             logger.warning("answer_cache_scope_refused part=%s", scope.missing)
         return scope.key
 
-    @staticmethod
-    def _stands_alone(text: Any, awaiting_confirmation: Any, context_dependent: Any) -> bool:
-        """Is this a message on its own, about nobody, where nothing waits for a "yes"?"""
-        if not isinstance(awaiting_confirmation, bool):
-            logger.warning("answer_cache_hold_unknown")
-        if not isinstance(context_dependent, bool):
-            logger.warning("answer_cache_context_unknown")
-        return (awaiting_confirmation is False and context_dependent is False
+    def _stands_alone(self, text: Any, state: Any, agent_sent: Any, claims: "Mapping[str, Any]") -> bool:
+        """Is this a message on its own, about nobody, and the first word in its conversation? What the
+        caller left out is said once, whatever else keeps the message out."""
+        kept = isinstance(state, MutableMapping)
+        stamped = kept and SERVED_AT_KEY in state
+        served = seconds(state[SERVED_AT_KEY]) if stamped else 0.0
+        unknown = [claim for claim, value in claims.items() if not isinstance(value, bool)]
+        if isinstance(agent_sent, (str, bytes)) or not isinstance(agent_sent, Collection):
+            unknown.append("agent_sent")
+        if not kept or (stamped and not served):
+            unknown.append("state")
+        for fact in unknown:
+            logger.warning("answer_cache_fact_unknown fact=%s", fact)
+        return (not unknown and not any(claims.values()) and len(agent_sent) == 0
+                and (not stamped or self._now() - served >= self._visit)
                 and len(_text(text)) <= _LONGEST_QUESTION and not speaks_of_a_moment(text)
                 and not depends_on_the_conversation(text) and not has_personal_data(text))
 
-    def _is_ours(self, hit: AnswerHit, key: str, question: str) -> bool:
+    def _is_ours(self, hit: AnswerHit, key: str, question: str, now: float) -> bool:
         """The store is somebody else's code. What it returns has to be an answer, stored under this
         very scope and this very question. An answer that has expired is a miss and no fault of
         anybody's."""
@@ -527,7 +570,7 @@ class AnswerCache:
         elif not seconds(hit.stored_at):
             reason = "stored_at"
         else:
-            return 0 <= self._now() - hit.stored_at < self._max_age
+            return 0 <= now - hit.stored_at < self._max_age
         logger.warning("answer_cache_hit_refused reason=%s", reason)
         return False
 

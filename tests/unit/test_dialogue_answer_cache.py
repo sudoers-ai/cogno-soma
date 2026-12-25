@@ -6,12 +6,13 @@ import itertools
 import logging
 import random
 from dataclasses import replace
+from types import MappingProxyType
 
 import pytest
 
 from cogno_anima.types import ToolExecution
-from cogno_soma.dialogue.answer_cache import (FAILURE_STEPS, AnswerCache, AnswerHit, AnswerScope,
-                                              AnswerStore, InMemoryAnswerStore,
+from cogno_soma.dialogue.answer_cache import (FAILURE_STEPS, SERVED_AT_KEY, AnswerCache, AnswerHit,
+                                              AnswerScope, AnswerStore, InMemoryAnswerStore,
                                               depends_on_the_conversation, has_personal_data,
                                               question_key, safe_to_store, speaks_of_a_moment)
 from tests.conftest import FakeNER
@@ -30,17 +31,21 @@ PRICES = ToolExecution(tool="price_list", ok=True, args={}, result="50")
 AGENDA = ToolExecution(tool="my_lessons", ok=True, args={}, result="Tuesday at ten")
 
 
-FREE = {"awaiting_confirmation": False, "context_dependent": False}
+def free(**changes):
+    """What is true of a message of text alone, the first of a visit, in a conversation where nobody has
+    spoken and nothing waits. Every message has a state of its own."""
+    return {"awaiting_confirmation": False, "context_dependent": False, "attached_or_quoted": False,
+            "agent_sent": (), "state": {}, **changes}
 
 
 class Free(AnswerCache):
-    """A cache asked at the start of a visit in which nothing waits, which is what most tests are about."""
+    """A cache whose messages are all like that, which is what most tests are about."""
 
     async def lookup(self, *given, **facts):
-        return await super().lookup(*given, **{**FREE, **facts})
+        return await super().lookup(*given, **free(**facts))
 
     async def store(self, *given, **facts):
-        return await super().store(*given, **{**FREE, **facts})
+        return await super().store(*given, **free(**facts))
 
 
 NOW, HOUR = 1_900_000_000.0, 3600
@@ -59,7 +64,7 @@ def shelf(*, max_per_scope=8, max_scopes=None):
 
 def cache(store=None, *, kind=Free, **changes):
     kwargs = {"cacheable": lambda ctx: True, "forbidden_keys": ("sent",), "max_age_s": HOUR,
-              "clock": lambda: NOW, **changes}
+              "visit_s": HOUR / 6, "clock": lambda: NOW, **changes}
     return kind(store or shelf(), **kwargs)
 
 
@@ -218,16 +223,17 @@ async def test_without_the_time_nothing_is_stored_and_nothing_is_young_enough(un
     assert (await cache(held).lookup(ANA, "opening hours")).response == "Nine."
 
 
+@pytest.mark.parametrize("limit", ["max_age_s", "visit_s"])
 @pytest.mark.parametrize("age", [0, -1, NAN, INF, True, None, "60"], ids=repr)
-def test_an_age_that_is_no_length_of_time_is_refused(age):
-    with pytest.raises(ValueError, match="max_age_s"):
-        cache(max_age_s=age)
+def test_an_age_that_is_no_length_of_time_is_refused(age, limit):
+    with pytest.raises(ValueError, match=limit):
+        cache(**{limit: age})
 
 
-def test_the_age_and_the_clock_are_required():
-    for left_out in ("max_age_s", "clock"):
+def test_the_age_the_visit_and_the_clock_are_required():
+    for left_out in ("max_age_s", "visit_s", "clock"):
         given = {"cacheable": lambda ctx: True, "forbidden_keys": (), "max_age_s": HOUR,
-                 "clock": lambda: NOW}
+                 "visit_s": HOUR, "clock": lambda: NOW}
         del given[left_out]
         with pytest.raises(TypeError, match=left_out):
             AnswerCache(shelf(), **given)
@@ -316,29 +322,67 @@ def test_accents_decomposed_and_long_messages_read_the_same():
     assert depends_on_the_conversation("sim " * 50_000 + "matrícula") is False
 
 
-HOLD, CONTEXT = "answer_cache_hold_unknown", "answer_cache_context_unknown"
+CLAIMS = ("awaiting_confirmation", "context_dependent", "attached_or_quoted")
+UNREAD = [*[({claim: unread}, [claim]) for claim in CLAIMS for unread in (None, 0, "false")],
+          *[({"agent_sent": unread}, ["agent_sent"]) for unread in (None, False, 0, "", b"", itertools.count())],
+          *[({"state": unread}, ["state"]) for unread in (None, (), "", 7, MappingProxyType({}))],
+          *[({"state": {SERVED_AT_KEY: unread}}, ["state"]) for unread in (None, 0, -1, "now", NAN, INF, True)]]
+SAID = [*[({claim: True}, []) for claim in CLAIMS],
+        *[({"agent_sent": sent}, []) for sent in (["We have a new course!"], [""], {"campaign": 1}, (None,))]]
 
 
-@pytest.mark.parametrize("facts, told", [
-    ({}, [HOLD, CONTEXT]), ({"context_dependent": False}, [HOLD]),
-    ({"awaiting_confirmation": False}, [CONTEXT]),
-    *[({**FREE, "awaiting_confirmation": unread}, [HOLD]) for unread in (None, 0)],
-    *[({**FREE, "context_dependent": unread}, [CONTEXT]) for unread in (None, 0, "false")],
-    ({**FREE, "awaiting_confirmation": True}, []), ({**FREE, "context_dependent": True}, [])], ids=repr)
-async def test_a_message_nobody_spoke_for_is_not_stored_and_not_answered(facts, told, caplog):
+@pytest.mark.parametrize("facts, told", UNREAD + SAID, ids=repr)
+async def test_a_message_that_is_no_first_word_or_that_nobody_spoke_for_is_not_used(facts, told, caplog):
     held = shelf()
     await cache(held).store(ANA, "opening hours", finished_turn("Nine."))
     mine = cache(held, kind=AnswerCache)
     with caplog.at_level(logging.DEBUG, logger="cogno_soma"):
-        assert await mine.lookup(ANA, "opening hours", **facts) is None
-        assert await mine.store(ANA, "opening hours", finished_turn("Ten."), **facts) is False
-    assert [(r.levelname, r.getMessage()) for r in caplog.records] == [("WARNING", line) for line in told] * 2
-    assert (await mine.lookup(ANA, "opening hours", **FREE)).response == "Nine."
+        assert await mine.lookup(ANA, "opening hours", **free(**facts)) is None
+        assert await mine.store(ANA, "opening hours", finished_turn("Ten."), **free(**facts)) is False
+    assert [(r.levelname, r.getMessage()) for r in caplog.records] == [
+        ("WARNING", f"answer_cache_fact_unknown fact={fact}") for fact in told] * 2
+    assert (await mine.lookup(ANA, "opening hours", **free())).response == "Nine."
+
+
+async def test_every_fact_has_to_be_there(caplog):
+    mine = cache(kind=AnswerCache)
+    assert await mine.store(ANA, "opening hours", finished_turn("Nine."), **free()) is True
+    for left_out in free():
+        facts = free()
+        del facts[left_out]
+        with caplog.at_level(logging.DEBUG, logger="cogno_soma"):
+            assert await mine.lookup(ANA, "opening hours", **facts) is None
+            assert await mine.store(ANA, "opening hours", finished_turn("Ten."), **facts) is False
+        assert [r.getMessage() for r in caplog.records] == [f"answer_cache_fact_unknown fact={left_out}"] * 2
+        caplog.clear()
+    assert await mine.lookup(ANA, "opening hours") is None
+    assert [r.getMessage() for r in caplog.records] == [
+        f"answer_cache_fact_unknown fact={fact}" for fact in free()]
+
+
+async def test_the_message_after_a_hit_is_about_the_reply_the_hit_gave():
+    clock = Clock()
+    mine, session = cache(kind=AnswerCache, clock=clock, max_age_s=9 * HOUR, visit_s=HOUR), {"turn": 3}
+    for asked, reply in (("quanto custa a aula de barro?", "Fifty."), ("tem desconto?", "Five off a pot.")):
+        assert await mine.store(ANA, asked, finished_turn(reply), **free()) is True
+    assert await mine.lookup(ANA, "tem estacionamento?", **free(state=session)) is None
+    assert session == {"turn": 3}                                                    # a miss leaves nothing
+    assert (await mine.lookup(ANA, "quanto custa a aula de barro?", **free(state=session))).response == "Fifty."
+    assert session == {"turn": 3, SERVED_AT_KEY: NOW}
+    # The host saved the state, no turn ran, and it takes the next message for the first of a visit.
+    for later in (0, 1, HOUR - 1, -1, -9 * HOUR):
+        clock.now = NOW + later
+        assert await mine.lookup(ANA, "tem desconto?", **free(state=session)) is None
+        assert await mine.store(ANA, "tem desconto?", finished_turn("Ten off a class."),
+                                **free(state=session)) is False
+    clock.now = NOW + HOUR
+    assert (await mine.lookup(ANA, "tem desconto?", **free(state=session))).response == "Five off a pot."
+    assert session[SERVED_AT_KEY] == NOW + HOUR
 
 
 async def test_how_much_is_it_is_not_answered_with_the_price_of_the_last_subject():
     mine = cache(kind=AnswerCache)
-    first = {"awaiting_confirmation": False}
+    first = {name: value for name, value in free().items() if name != "context_dependent"}
     for asked in ("quanto custa?", "quanto custa a consulta?", "qual o valor da matrícula?", "tem desconto?"):
         assert await mine.store(ANA, asked, finished_turn("Fifty."), **first) is False
         assert await mine.lookup(ANA, asked, **first) is None
@@ -664,6 +708,11 @@ class Down:
     put = invalidate = lookup
 
 
+class Shut(dict):
+    def __setitem__(self, key, value):
+        raise PermissionError("ana")
+
+
 def broken_clock():
     raise TimeoutError("ana")
 
@@ -674,14 +723,16 @@ def broken_policy(ctx):
 
 FAILURES = [({"store": Down()}, "lookup", "OSError"), ({"store": Down()}, "store", "OSError"),
             ({"cacheable": broken_policy}, "policy", "KeyError"),
-            ({"clock": broken_clock}, "clock", "TimeoutError")]
+            ({"clock": broken_clock}, "clock", "TimeoutError"), ({}, "stamp", "PermissionError")]
 
 
 @pytest.mark.parametrize("changes, step, error", FAILURES, ids=[step for _c, step, _e in FAILURES])
 async def test_a_failure_is_a_miss_and_never_the_turn(changes, step, error, caplog):
     async def use(mine):
-        if step == "lookup":
-            return await mine.lookup(ANA, "when do you open")
+        if step in ("lookup", "stamp"):
+            if step == "stamp":
+                await mine.store(ANA, "when do you open", finished_turn())
+            return await mine.lookup(ANA, "when do you open", state=Shut())
         return await mine.store(ANA, "when do you open", finished_turn())
 
     seen = []
