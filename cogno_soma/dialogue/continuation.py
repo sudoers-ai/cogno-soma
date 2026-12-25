@@ -104,7 +104,7 @@ _COMPLAINT = re.compile(
 # A "why" and a question about a state are not, until something ties them to the agent.
 _WHY = re.compile(r"\b(por\s*que|porque|porq|pq)\b")
 _STATUS = re.compile(
-    r"\b(?:foi (?:enviad|mandad|aprovad)[oa]s?|ja (?:enviou|mandou)|chegou a enviar?"
+    rf"\b(?:foi (?:enviad|mandad|aprovad)[oa]s?|ja (?:enviou|mandou)|chegou a envi{_AR}"
     r"|(?:enviou|mandou) mesmo)\b")
 
 
