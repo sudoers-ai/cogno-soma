@@ -3,7 +3,8 @@
 This library follows the Cogno house rule: **libraries emit, the host configures.**
 
 - The modules that log are the ones with a row in the table below: `cogno_soma.pipeline`,
-  `cogno_soma.nets`, `cogno_soma.degradations` and modules of `cogno_soma.dialogue`. Each takes
+  `cogno_soma.nets`, `cogno_soma.degradations` and modules of `cogno_soma.blocks` and
+  `cogno_soma.dialogue`. Each takes
   its logger from `logging.getLogger(__name__)` and emits lazy `key=value` messages. The library
   installs **no** handlers/formatters and never calls `basicConfig`.
 - The host attaches its handler and sets the level per package, e.g.
@@ -14,8 +15,8 @@ This library follows the Cogno house rule: **libraries emit, the host configures
 - **ERROR** — never emitted. soma propagates stage/backend exceptions to the host;
   `SessionRunner` raises `SomaError` for a missing dispatcher. The host decides how
   to surface failures.
-- **WARNING** — two families. The first is the recording machinery's fail-soft paths, in two
-  modules (the pattern of
+- **WARNING** — two families. The first is a question of `cogno_soma.blocks` that is not asked, a stored state it cannot
+  read, and the recording machinery's fail-soft paths, in two modules (the pattern of
   sync/homeo's own exception sections: a primitive that sits off the hot path but must leave a
   mark when it is not doing its job). The stages emit their own warnings (e.g. the SUPEREGO judge
   rejection) and soma does not duplicate those; what soma emits is the recorders catching an
@@ -23,6 +24,11 @@ This library follows the Cogno house rule: **libraries emit, the host configures
   - `cogno_soma.nets`: `net_undeclared`, `net_record_failed`, `net_carry_failed`,
     `suppression_undeclared`, `suppression_record_failed`, `suppression_carry_failed`.
   - `cogno_soma.degradations`: `degradation_undeclared`, `degradation_record_failed`.
+  - `cogno_soma.blocks.discipline`: `name_question_failed`, `name_question_stamp_failed`. The
+    question is not asked and the reply is the one the voice wrote.
+  - `cogno_soma.blocks`, a stored state that is there and cannot be read, and is read as empty:
+    `name_question_state_damaged`, `link_ask_state_damaged`, `requester_turns_damaged`,
+    `arc_state_damaged`.
 
   The second is a rule of `cogno_soma.dialogue` that could not be decided, or a store's answer it
   did not accept. The rule took its safe side, and the line says that it did:
@@ -35,7 +41,7 @@ This library follows the Cogno house rule: **libraries emit, the host configures
   - `cogno_soma.dialogue.continuation`: `scope_override_failed`.
 - **INFO** — two lines, and both are rare: `scope_block_lifted` and `scope_block_overridden`.
   The scope guard refused the turn and the turn went on anyway, which a host wants to count.
-- **DEBUG** — everything else, in four families:
+- **DEBUG** — everything else, in five families:
   - how a turn ENDED when it did not simply complete: `turn_blocked`, `turn_exhausted`,
     `turn_handoff`, `turn_clarify`, `turn_stopped`;
   - what the correction loop DECIDED: `judge_skipped`, `judge_escalated`,
@@ -43,7 +49,11 @@ This library follows the Cogno house rule: **libraries emit, the host configures
   - bookkeeping that FAILED and was survived: `stage_stamp_failed`,
     `attempt_prompt_failed`, `ego_pass_record_failed`;
   - a record of the previous turn that could not be read, and counts as nothing:
-    `pending_ask_unread`, `previous_exchange_unread`.
+    `pending_ask_unread`, `previous_exchange_unread`;
+  - a block of the context, or its record, that could not be made and was left out:
+    `context_block_unrecorded`, `context_block_record_failed`, `context_digests_failed`,
+    `context_section_failed`, `original_block_failed`, `name_question_unreadable`,
+    `name_question_choice_failed`, `link_ask_unreadable`.
 
 An ordinary turn logs nothing: no gate fired, nobody stopped it, the judge that was asked
 approved at once, and the reply did not end the turn as a clarification.
@@ -90,6 +100,20 @@ line carries a traceback.
 | `cogno_soma.dialogue.pending` | `previous_exchange_unread` (`error`) | DEBUG | the previous exchange could not be read; the message is no continuation |
 | `cogno_soma.dialogue.continuation` | `scope_block_overridden` (`reason=team_continuation\|admin_private\|system_action_question`) | INFO | the scope guard blocked, a rule the host armed lifted the block, and the turn goes on |
 | `cogno_soma.dialogue.continuation` | `scope_override_failed` (`error`) | WARNING | looking for a rule that lifts the block, or recording it, raised; the guard's verdict stands |
+| `cogno_soma.blocks.inventory` | `context_block_unrecorded` (`known`, `carrier`) | DEBUG | a block went in with a slug outside the closed list, or on a key that is no carrier; it is in the context and not in the record |
+| `cogno_soma.blocks.inventory` | `context_block_record_failed` (`error`) | DEBUG | recording a block raised and was swallowed; the block is in the context |
+| `cogno_soma.blocks.inventory` | `context_digests_failed` (`error`) | DEBUG | the held calls could not be read; the turn has no digest |
+| `cogno_soma.blocks.inventory` | `context_section_failed` (`error`) | DEBUG | the trace section of the context could not be built; the trace goes without it |
+| `cogno_soma.blocks.original` | `original_block_failed` (`error`) | DEBUG | the templates on offer could not be read; the turn has no such block |
+| `cogno_soma.blocks.discipline` | `name_question_unreadable` (`error`) | DEBUG | the executions of the turn could not be read; no question is asked |
+| `cogno_soma.blocks.discipline` | `name_question_failed` (`error`) | WARNING | the question could not be built; none is asked |
+| `cogno_soma.blocks.discipline` | `name_question_stamp_failed` (`error`) | WARNING | the question could not be recorded on the turn; none is asked |
+| `cogno_soma.blocks.discipline` | `name_question_state_damaged` (`found`) | WARNING | the names the last question offered do not read back whole; none is offered |
+| `cogno_soma.blocks.discipline` | `name_question_choice_failed` (`error`) | DEBUG | the contact's pick could not be read; none is taken |
+| `cogno_soma.blocks.waived` | `link_ask_unreadable` (`error`) | DEBUG | the turn could not be read; it leaves no pending ask |
+| `cogno_soma.blocks.waived` | `link_ask_state_damaged` (`found`) | WARNING | the stored ask for a link has no moment, or no text; there is no pending ask |
+| `cogno_soma.blocks.waived` | `requester_turns_damaged` (`found`) | WARNING | the transcript is there and is not one; no turn of the contact is read |
+| `cogno_soma.blocks.arc` | `arc_state_damaged` (`part`, `found`) | WARNING | a part of the stored state of an arc is not what it should be; that part starts again |
 
 `turn_blocked` is emitted from two places, the PII gate and the scope guard, with the same
 fields. It has one row.
