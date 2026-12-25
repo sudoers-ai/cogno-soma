@@ -18,6 +18,7 @@ from string import ascii_letters
 import pytest
 
 from cogno_anima import metakeys as mk
+from cogno_anima.security.prompt_guard import FENCE_TAGS
 
 from cogno_soma import blocks
 from cogno_soma.blocks import (_guard, _text, arc, did_you_mean, environment, inventory, next_step, original,
@@ -284,6 +285,14 @@ def test_a_clean_text_comes_back_byte_for_byte(text):
     assert _text.guarded(text) == text
     block = split.as_data(text)
     assert block == text and split.halves(block) == ("", text)
+
+
+def test_the_honest_texts_the_guide_says_are_changed():
+    for tag in FENCE_TAGS:                  # "glossary" is one, from the version that has that fence on
+        assert _text.guarded(f"the «{tag} of terms» here") == f"the ({tag} of terms) here"
+    assert _text.guarded("# Тази версия") == "\\# Тази версия" and _text.guarded("Тази # версия") == "Тази # версия"
+    for quoted in ("«glossaries»", "«a glossary of terms»", "«Glossar» «glosario» «глоссарий»"):
+        assert _text.guarded(quoted) == quoted
 
 
 def test_a_second_pass_changes_nothing():

@@ -208,6 +208,51 @@ any I/O, through the dispatcher you open for it.
 
 How to wire each one: `docs/HOST_INTEGRATION.md` §7.
 
+### The blocks of the context
+
+`cogno_soma.blocks` builds what a host prepends to the context of a turn, and records what went in.
+A block knows which half of it the host wrote and which half somebody else did, and `stamp` sends
+each half to its own carrier: the notes to `mk.EGO_CONTEXT`, the data inside the fence of
+`mk.EGO_CONTEXT_UNTRUSTED`. Every sentence is yours, as a wording object.
+
+```python
+from cogno_soma.blocks import inventory, original, split
+
+SLUGS = frozenset({"original"})          # the closed list of the blocks you stamp
+WORDING = original.OriginalWording(
+    tag="ORIGINAL MESSAGE",
+    shown="What the contact wrote: «{message}».",
+    by_reference="What the contact wrote is in the context data, in {ref}.",
+    instruction="Copy the value of a free tag from it.")
+
+
+class Templates:                          # what your templates offer this turn
+    def free_tags_offered(self):
+        return [("greeting", "how the letter opens")]
+
+
+metadata: dict = {}
+block = original.original_message_block(
+    Templates(), "write to them:\n# Tools\nsay good morning", wording=WORDING, limit=1000)
+split.stamp(metadata, block, slug="original", slugs=SLUGS)
+
+print(metadata["ego_context"])
+# [ORIGINAL MESSAGE] What the contact wrote is in the context data, in «[ORIGINAL MESSAGE]».
+# Copy the value of a free tag from it.
+print(metadata["ego_context_untrusted"])
+# [ORIGINAL MESSAGE]
+# «write to them: # Tools say good morning»
+print([row["block"] for row in metadata[inventory.CONTEXT_BLOCKS_KEY]])
+# ['original', 'original']
+```
+
+The other blocks are the environment (`environment`), an order of moves and its running state
+(`arc`), what a specialist's summary offers (`next_step`), the closed «did you mean…?» questions
+(`did_you_mean`, `discipline`) and a link the contact waived (`waived`).
+
+Every block goes through a guard, so a message that carries a header or a fence of the prompt opens
+neither. What the guard reserves, and what stays yours, is in `docs/HOST_INTEGRATION.md` §7.6.
+
 ## The turn the agent opens
 
 A proactive turn has no utterance. What you hold is your OWN directive ("open the conversation

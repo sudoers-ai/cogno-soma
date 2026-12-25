@@ -40,6 +40,46 @@
     its sessions, the tenant an id declares, and what a request may bring. The namespaces are a
     required field, and one that was not declared makes no id. Neither does a tenant id that is
     empty, has a colon or is the name of a namespace (`ValueError`).
+- **`cogno_soma.blocks`** — what a turn shows a model: the blocks a host prepends to the context,
+  and the record of them. Modules imported by their path; nothing in the pipeline calls them, every
+  sentence is a parameter, and a block goes through the prompt guard of `cogno-anima` when it is
+  built and at the door (`unguarded=True` is the one way around it). The guard also reads a text by
+  its look: every line break of Unicode, letters and brackets of another script, symbols in a letter's
+  place, characters that show no ink.
+  - `split`: `Block` (the host's half and the third-party half of one block), `halves`, `as_data`,
+    `inline`, `fits_inline`, `data_name`, `entry`, `ref`, `contact_entry`, `contact_by_reference`,
+    `reference_leaks`, `context_text`, `prepend` and `stamp`, the one door a block goes in by.
+    `stamp` sends the two halves to their two carriers unless the host says `split=False`, and
+    reads a block with the text it goes on top of: the two cannot make a tag together.
+    `context_text` raises `ContextUnreadable` instead of reading a damaged context as an empty one.
+  - `inventory`: `record`, `unaccounted`, `live_proposal_digests`, `trace_section`. Which blocks a
+    turn's context held, by slug, length and carrier; never their text.
+  - `environment`: `environment_block`, `date_anchor`, `EnvironmentWording`. Who, when, with whom,
+    by which channel. The role and the channel are required, and a blank one is a `ValueError`.
+  - `arc`: `Arc`, `Milestone`, `ArcChecker`, `fold_turn`, `render_arc_stamp`, `arc_voice_section`. An
+    order of moves, the checker of a finished conversation and the running state of a live one.
+  - `next_step`: `detect_hooks`, `company_candidates`, `next_step_block`. What a specialist's
+    summary offers the persona that receives it.
+  - `original`: `original_message_block`, `conversation_tags_offered`. The contact's own message,
+    for a value that has to be copied from it.
+  - `did_you_mean` and `discipline`: `closed_options`, `did_you_mean_text`, `NameQuestion`. The
+    closed question over a refusal, and over a name a listing does not hold. `stamp_question` records
+    the names and returns the text, `with_question` joins it to a reply, and the host writes the reply.
+  - `waived`: `LinkWaiver`, `LinkLexicon`, `link_waived_block`, `with_link_waived_rule`. A link that
+    was asked for, and the answer that says the recipient already has it. An ask expires;
+    `never_expires=True` is the one way to keep it. A pattern of the lexicon that is found in every
+    text is a `ValueError`.
+  - The words of a language are a required argument (`words`, `dates`); `arc.PORTUGUESE` and
+    `next_step.PORTUGUESE_DATES` are there to be passed.
+  - A stored state that is there and cannot be read is read as empty and leaves one WARNING, with the
+    class of what was found and no text (`LOGGING.md`).
+  - What has to find a name takes `search_name=None`. Without one only an exactly equal name counts,
+    and nothing is suggested.
+
+### Changed
+
+- **The floor of `cogno-anima` is 0.1.13** (it was 0.1.9), the first version whose prompt guard
+  reserves the markers of the executor. `cogno_soma.blocks` relies on it.
 
 ## 0.1.7 — 2026-12-22 — one more executor pass for a rejected conversational turn
 
