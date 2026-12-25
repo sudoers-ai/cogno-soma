@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 from types import SimpleNamespace
 
 import pytest
@@ -92,12 +93,73 @@ def test_a_request_never_reaches_the_search():
     assert search.asked == []
 
 
-@pytest.mark.parametrize("text, names, ordinal", [
-    ("a 2", ["Sala A", "Sala B"], "Sala B"), ("a segunda", ["Turma Segunda", "Runo"], "Runo"),
-    ("2", ["Runo", "Ola", "Loja 2"], "Ola")], ids=repr)
-def test_with_no_search_a_word_of_a_name_is_in_doubt(text, names, ordinal):
-    assert pick(text, names) == ""
-    assert pick(text, names, search_name=names_search({})) == ordinal
+@pytest.mark.parametrize("text, names", [
+    ("a 2", ["Sala A", "Sala B"]), ("a 2", ["Sala 2", "Sala 1"]), ("a segunda", ["Turma Segunda", "Runo"]),
+    ("2", ["Runo", "Ola", "Loja 2"])], ids=repr)
+def test_a_word_of_a_name_is_in_doubt(text, names):
+    assert pick(text, names) == "" == pick(text, names, search_name=names_search({}))
+    assert c.asks_again(text, names, **KW)
+
+
+@pytest.mark.parametrize("text, names, by_name", [
+    ("a 2", ["Sala 2", "Sala 1"], "Sala 2"), ("2", ["2", "Runo"], "2"),
+    ("a segunda", ["Turma Segunda", "Runo"], "Turma Segunda"), ("1 2", ["Runo", "Sala 1 2"], "Sala 1 2")],
+    ids=repr)
+def test_a_name_and_a_place_that_disagree_pick_nobody(text, names, by_name):
+    search = names_search({text: by_name})
+    assert pick(text, names, search_name=search) == "" and search.asked
+    assert c.asks_again(text, names, search_name=search, **KW)
+    assert pick("sim " + by_name, names, search_name=names_search({"sim " + by_name: by_name})) == by_name
+
+
+@pytest.mark.parametrize("text, names, by_name", [
+    ("a 2", ["Sala 1", "Sala 2"], "Sala 2"), ("a segunda", ["Runo", "Turma Segunda"], "Turma Segunda"),
+    ("a terceira", ["Turma Terceira", "Runo"], "Turma Terceira")], ids=repr)
+def test_a_name_and_a_place_that_agree_pick_it(text, names, by_name):
+    """The last list has no third place, so only the name is said."""
+    assert pick(text, names, search_name=names_search({text: by_name})) == by_name
+
+
+def by_words(query, entries, *, said=""):
+    """A host's search: the one entry with the most words of the message. A tie is in doubt."""
+    typed = set(tokens(query))
+    score = {i: len(typed & set(tokens(label))) for i, label in entries}
+    best = [i for i in score if score[i] == max(score.values())]
+    if not max(score.values()):
+        return SimpleNamespace(outcome="none", chosen=None)
+    if len(best) > 1:
+        return SimpleNamespace(outcome="ask", chosen=None)
+    return SimpleNamespace(outcome="sure", chosen=SimpleNamespace(id=best[0]))
+
+
+def test_no_answer_picks_one_name_against_another():
+    """Every list of two or three hard names, every short answer, three searches: a pick is never the
+    name of one option and the place of another."""
+    pool = ["Sala 1", "Sala 2", "Sala 3", "Sala A", "Turma Segunda", "Turma Terceira", "2", "O Clube", "Runo"]
+    place = {"1": 0, "primeira": 0, "2": 1, "segunda": 1, "terceira": 2}
+    answers = [f"{lead}{word}" for lead in ("", "a ", "é a ") for word in place]
+    seen = picked = 0
+    for names in (list(p) for k in (2, 3) for p in itertools.permutations(pool, k)):
+        for text in answers:
+            typed = set(tokens(text))
+            at = place[tokens(text)[-1]]
+            named = {n for n in names if typed & set(tokens(n))}
+            for search in (None, names_search({}), by_words):
+                got = pick(text, names, search_name=search)
+                seen += 1
+                picked += bool(got)
+                assert got in ("", *names[at:at + 1], *(named if at >= len(names) else ())), (text, names)
+                assert got in ("", text) or not named - {got}, (text, names, got)
+                assert got or named or at >= len(names), (text, names)
+                assert c.asks_again(text, names, search_name=search, **KW) is not bool(got)
+    assert seen == 25920 and picked > 5000
+
+
+def test_a_name_that_is_not_listed_picks_nobody():
+    for names in itertools.permutations(["Sala 1", "Sala 2", "Runo"]):
+        for text in ("a Sala 3", "Sala", "Brim", "a Brim", "4", "a 4"):
+            for search in (None, names_search({}), by_words):
+                assert pick(text, list(names), search_name=search) == "", (text, names)
 
 
 def test_a_negation_that_is_also_a_name_is_a_negation():

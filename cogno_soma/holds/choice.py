@@ -19,6 +19,9 @@ CLOSED list of names the question showed. No proposal, no call, no tool.
 an ordinal, a number, an affirmative or a filler of one or two letters. One word outside that may be
 asking for something else, and running the old request would throw it away.
 
+**A name and a place that disagree pick nobody.** "a 2" over "Sala 2" and "Sala 1" is the first by its
+name and the second by its place, so it is asked again.
+
 A record is read for at most :data:`MAX_TURNS` turns inside the caller's clock, and one that cannot be
 read is no record.
 """
@@ -157,11 +160,12 @@ def chosen(text: str, names: "Sequence[str]", *, words: ChoiceWords, max_names: 
            min_names: int = 2, search_name: "Optional[SearchName]" = None) -> str:
     """The ONE listed name this message picks, or ``""``. Never raises.
 
-    First by name, with your ``search_name`` (:class:`~cogno_soma.holds.facts.SearchName`). A search in
-    doubt picks nobody. When no name is found, by an ordinal, if the message is just the ordinal: "a
-    segunda" picks, "manda na segunda" is a weekday and does not. With ``search_name=None`` only a name
-    typed exactly as it was listed is found, and a message with any other word of a listed name picks
-    nobody: "a 2" over "Sala A" and "Sala B" may be either. ``min_names=1`` accepts a list of one."""
+    First by name, with your ``search_name`` (:class:`~cogno_soma.holds.facts.SearchName`); with
+    ``None``, only a name typed exactly as it was listed is found. A search in doubt picks nobody, and
+    so does a name the message puts in another's place. When no name is found, by an ordinal, if the
+    message is just the ordinal: "a segunda" picks, "manda na segunda" is a weekday and does not. Any
+    word of a listed name in it picks nobody then: "a 2" over "Sala A" and "Sala B" may be either.
+    ``min_names=1`` accepts a list of one."""
     try:
         listed = closed_names(list(names or ()), max_names=max_names, min_names=min_names)
         said = str(text or "")
@@ -169,14 +173,15 @@ def chosen(text: str, names: "Sequence[str]", *, words: ChoiceWords, max_names: 
             return ""
         outcome, name = found_by_name(said, [(n, n) for n in listed], query=said,
                                       search_name=search_name)
-        if outcome != NOT_FOUND:
-            return name
         typed = typed_words(said, words.tokens)
-        if search_name is None and words._read(listed).intersection(typed):
-            return ""
-        places = {words.ordinals[m] for m in words._ordinal_re.findall(words.fold(said))}
         bare = all(w in words.ordinals or (len(w) <= 2 and w.isalpha()) for w in typed)
-        if len(places) == 1 and bare and max(places) < len(listed):
+        places = ({words.ordinals[m] for m in words._ordinal_re.findall(words.fold(said))}
+                  if bare else set())
+        if outcome != NOT_FOUND:
+            return "" if any(listed[p] != name for p in places if p < len(listed)) else name
+        if words._read(listed).intersection(typed):
+            return ""
+        if len(places) == 1 and max(places) < len(listed):
             return listed[places.pop()]
     except Exception:      # noqa: BLE001 — an answer nobody can read picks nobody
         pass
