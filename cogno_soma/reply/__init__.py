@@ -17,6 +17,7 @@ module                 the rule
 ``source_line``        a reply that read ONE document says which
 ``read_failure``       "I could not read it" over reads that all came back leaves the reply
 ``pii_send``           a request to send that was stopped for its personal data is recognised
+``dictated``           a held message goes out in the words its author dictated
 ``entity_focus``       which record of the application the conversation is about
 =====================  ===========================================================================
 """

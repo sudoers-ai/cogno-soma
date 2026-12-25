@@ -160,6 +160,8 @@ line carries a traceback.
 | `cogno_soma.reply.read_failure` | `false_read_failure_opening` | WARNING | an opening that denied a read which came back was taken off the reply |
 | `cogno_soma.reply.read_failure` | `read_failure_unreadable` (`error`) | DEBUG | the turn could not be read; the reply stays |
 | `cogno_soma.reply.pii_send` | `pii_send_unreadable` (`error`) | DEBUG | the turn could not be read as a request to send |
+| `cogno_soma.reply.dictated` | `dictated_restore_failed` (`error`) | WARNING | the held calls could not be compared with the dictated text |
+| `cogno_soma.reply.dictated` | `dictated_translation_failed` (`error`) | WARNING | the held calls could not be compared with the literal text of the request |
 | `cogno_soma.reply.protocols` | `net_counter_failed` (`error`) | WARNING | the application's counter raised after a rule changed the reply; the change stands |
 
 `turn_blocked` is emitted from two places, the PII gate and the scope guard, with the same
@@ -202,6 +204,7 @@ line carries").
 - `cogno_soma.opening`
 - `cogno_soma.repeated_question`
 - `cogno_soma.reply`
+- `cogno_soma.reply._dictation_words`
 - `cogno_soma.reply.entity_focus`
 - `cogno_soma.self_reads`
 - `cogno_soma.session`
