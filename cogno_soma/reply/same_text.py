@@ -124,7 +124,7 @@ def _for_somebody_else(text: str, held: str, sent_to: "list[tuple[str, str]]", g
         for at in range(j1, j2):
             word = diff.author[at].strip(_EDGE)
             folded = rules.folded(word)
-            if not folded or folded in kept | destination | _EVERYBODY | _PARTICLES | _COURTESY:
+            if folded in kept | destination | _EVERYBODY | _PARTICLES | _COURTESY:
                 continue
             # The first word of all may be the reader's name, and a sentence opens with a capital. After
             # a full stop it is a name when a comma or the end follows it: "Aviso: Ana, ...", "... Ana".

@@ -70,6 +70,7 @@ def test_the_numbers_of_a_list_are_no_values():
     assert without_numbering("Room 12. Then 95.") == "Room 12. Then 95."
     assert without_numbering("It is\n95.") == "It is\n95." and without_numbering("1. a\n3. b\n2. c") == "a\n3. b\nc"
     assert without_numbering("2. b\n1.\n1. a\n2. b") == "2. b\n1.\na\nb"
+    assert without_numbering("x 1. b\n- 2 c\n1. a b\n\n2. c d") == "x 1. b\n- 2 c\na b\n\nc d"
 
 
 @pytest.mark.parametrize("text", ["a" * 200_000 + "-.", ". " * 50_000, "\n" * 100_000, "1. " * 40_000,
@@ -132,7 +133,7 @@ def test_what_is_left_is_whole_sentences_and_no_negation_is_lost():
 
 
 @pytest.mark.parametrize("text,count", [
-    ("O forno é novo. 5/10 é feriado.", 2), ("Come today. 14h is free.", 2), ("Fica no unid. 5 agora.", 1), ("Veja o loc. 5 agora.", 1),
+    ("O forno é novo. 5/10 é feriado.", 2), ("Come today. 14h is free.", 2), ("Fica no unid. 5 agora.", 1), ("Fica em http://a.b/x. 5 vagas.", 1), ("É na rua. 5 vagas.", 2), ("É no nu. 5 vagas.", 1), ("São 1.250. 20 vieram.", 1), ("Veja o loc. 5 agora.", 1),
     ("São 95. 20 vieram.", 1), ("Custa dez. Traga argila.", 2), ("It costs ten. Bring clay.", 2), ("We are sold out. Bring clay.", 2),
     ("Sim. Traga argila.", 2), ("Fale com a Ana. Traga argila.", 2), ("Fale com o Igor. Traga argila.", 1),
     ("Fale com o Xisto. Traga argila.", 2), ("Fica na bldg. Azul agora. Traga argila.", 2),

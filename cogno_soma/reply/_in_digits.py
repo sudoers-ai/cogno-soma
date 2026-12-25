@@ -270,7 +270,7 @@ def _minutes_to(m: "re.Match[str]") -> str:
     """"Quinze para as duas", "a quarter to two" and "las dos menos cuarto" are 1:45."""
     hour = int(m["h"] or m["las"])
     minutes = 15 if m["quarter"] or m["cuarto"] else int(m["m"] or m["less"])
-    english = m["h"] and not m["quarter"] and " to " in m.group(0)                      # "from 5 to 10"
+    english = not m["quarter"] and " to " in m.group(0)                                 # "from 5 to 10"
     if english or not 1 <= hour <= 24:
         return m.group(0)
     return f"{'las ' if m['las'] else ''}{hour - 1}:{60 - minutes}"

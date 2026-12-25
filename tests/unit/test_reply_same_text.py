@@ -118,6 +118,17 @@ class TestTheNameOfSomebodyElseDoesNotGoOut:
                 assert restore([held], sources=[(sent, "p-1", "")], where=lambda t, a: a["person"]) == [], (sent, going)
                 assert held.arguments["message"] == wrote
 
+    @pytest.mark.parametrize("sent,wrote,going,restored", [
+        ("Recado da oficina. Ana, %s", "Recado da oficina. Gente, %s", "Bia", False),     # the held text calls everybody
+        ("%s Ana", "%s", "Bia", False), ("%s Ana.", "%s Equipe.", "Bia", False), ("%s *Ana*", "%s Equipe", "Bia", False),
+        ("%s Tragam argila.", "%s Levem argila.", "Bia", True), ("Está seco. Tragam, %s", "Está seco. Traga, %s", "Bia", True),
+        ("%s Tragam argila.", "%s Traga argila.", "+00 0000", True), ("%s Tragam bem cedo.", "%s Tragam cedo.", "+00 0000", True),
+        ("%s Tragam argila.", "%s Levem argila.", "+00 0000", False), ("%s Falem com Ana hoje.", "%s Falem hoje.", "Bia", False),
+    ], ids=[str(n) for n in range(10)])
+    def test_a_name_the_held_text_left_out_or_a_word_changed(self, sent, wrote, going, restored):
+        held = call(wrote % DRIFT[9:], tool="tell_person", person=going)
+        assert bool(restore([held], sources=[(sent % FOR, "p-1", "")], where=lambda t, a: a["person"])) is restored
+
     @pytest.mark.parametrize("text", ["%s Obrigado!", "%s Abraços", "Aviso: %s", "%s Thanks!", "%s Tragam argila.", "%s\nGracias."])
     def test_a_courtesy_is_no_name(self, text):
         for wrote in ((text % DRIFT[9:]), (text % DRIFT[9:]).replace("logo", "bem")):
