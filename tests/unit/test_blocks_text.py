@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, replace
+from pathlib import Path
 
 import pytest
+from cogno_anima.security import prompt_guard
 
 from cogno_soma.blocks import _text
 from cogno_soma.blocks.split import Block
@@ -41,6 +44,16 @@ def test_the_guard_reads_the_three_texts_of_a_block_and_keeps_its_type():
     assert _text.guarded(dirty) == f"x\n\\{kit.HEADER}\ny (/context_data)"
     again = _text.guarded(block)
     assert (str(again), again.notes, again.data) == (str(block), block.notes, block.data)
+
+
+def test_a_marker_of_the_executor_does_not_go_through_and_the_floor_is_a_guard_that_stops_it():
+    """The guard of ``cogno-anima`` reserves the executor's markers since 0.1.13. A lower floor
+    would install a version that lets a value write one."""
+    for marker in prompt_guard.reserved_markers():
+        assert _text.guarded(f"a {marker} b") == f"a ({marker[1:-1]}) b"
+    project = Path(__file__).parents[2] / "pyproject.toml"
+    floor = re.search(r'"cogno-anima>=([\d.]+),', project.read_text(encoding="utf-8"))
+    assert floor and tuple(map(int, floor.group(1).split("."))) >= (0, 1, 13)
 
 
 def test_clean_text_comes_back_as_it_was():

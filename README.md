@@ -47,7 +47,7 @@ pip install cogno-soma          # pulls cogno-anima + cogno-synapse
 ```
 
 > On 2026-11-06 PyPI has this tree's release (`cogno-soma` 0.1.5) and `cogno-anima` 0.1.14,
-> which satisfies `cogno-anima>=0.1.9` (`pyproject.toml`). The chain CI tests is the git one, at
+> which satisfies `cogno-anima>=0.1.13` (`pyproject.toml`). The chain CI tests is the git one, at
 > the SHAs it pins (`cogno-homeo`, then `cogno-synapse`, then `cogno-engram`, then
 > `cogno-anima`; see `.github/workflows/ci.yml`), and `cogno-engram` on PyPI (0.1.1, July) is
 > older than that pin. `cogno-engram` is in the chain because the anima's "did you mean…?"
