@@ -511,6 +511,33 @@ def test_the_addresses_of_a_text(text, found):
     assert wh._addresses(text) == found
 
 
+class TestAnHourAndADateAreOneValueHoweverTheyAreWritten:
+    """"14:30h", "14:30:00" and the time of an ISO date are 14:30, in the reply and in the read."""
+
+    HOURS = ["14:30h", "14:30 h", "14:30hs", "14h30", "14h30min", "14:30", "14:30:00", "2:30 p.m.", "14.30h", "14 h 30 min"]
+    DATES = ["2031-10-05", "05/10/2031", "5 de outubro de 2031", "October 5, 2031", "5 de octubre de 2031", "2031-10-05T14:30:00Z",
+             "2031-10-05T14:30:00.000-03:00", "2031-10-05 14:30", "5.10.2031", "20311005T143000Z"]
+    SAID = ["A turma é {}", "The class is at {}", "La clase es a las {}"]
+
+    @pytest.mark.parametrize("found", [*HOURS, *DATES[5:8], DATES[9], '{"start": "2031-10-05T14:30:00Z", "n": 3}'])
+    def test_a_true_hour_stays(self, found):
+        for hour, said, cited in itertools.product(self.HOURS, self.SAID, ["14:30", "14:30h", "2031-10-05T14:30:00Z"]):
+            reply = f"Oi! {said.format(hour)}. Traga argila."
+            assert run(turn(read(found), reply=reply, critique=f"{cited} is wrong")) == (False, reply, NOTHING), (hour, cited)
+
+    @pytest.mark.parametrize("found", DATES)
+    def test_a_true_date_stays(self, found):
+        for day, said, cited in itertools.product(self.DATES[:5] + ["5/10"], self.SAID, ["5/10/2031", "2031-10-05T09:00:00Z"]):
+            reply = f"Oi! {said.format(day)}. Traga argila."
+            assert run(turn(read(found), reply=reply, critique=f"{cited} is wrong")) == (False, reply, NOTHING), (day, cited)
+
+    @pytest.mark.parametrize("found", ["15:30h", "2031-10-06T14:00:00Z", "30 h", "14 days", "2031-10-05T09:00:00-14:30", "x"])
+    def test_a_false_one_goes(self, found):
+        for hour, said, cited in itertools.product(self.HOURS, self.SAID, ["14:30", "14:30h", "2031-10-05T14:30:00Z"]):
+            ctx = turn(read(found), reply=f"Oi! {said.format(hour)}, sim. Traga argila.", critique=f"{cited} is wrong")
+            assert run(ctx)[1] == f"Oi! Traga argila.\n\n{READS}", (hour, cited)
+
+
 class TestALinkIsALinkWhereverItIs:
     """Between quotes, in brackets, in JSON, in emphasis, and with or without its scheme."""
 

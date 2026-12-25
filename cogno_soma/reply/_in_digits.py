@@ -102,6 +102,19 @@ _DAY_MONTH = re.compile(
 _MONTH_DAY = re.compile(
     rf"\b({_MONTH})\s+(?:the\s+)?(\d{{1,2}})(?:st|nd|rd|th)?(?![\d:/%h]|[.,]\d){_YEAR}", re.IGNORECASE)
 _DOTTED_DATE = re.compile(r"(?<![\d./-])(\d{1,2})([.-])(\d{1,2})\2(\d{4})(?![\d./-])")
+# "2031-10-05T14:30:00.000-03:00": what a machine writes. The seconds and the zone are no hour.
+_STAMP = re.compile(
+    r"(?<![\d.])(?<!\d-)(\d{4})([-/])(\d{2})\2(\d{2})(?:(T|\s)(\d{2}:\d{2})(?!\d)(?::\d{2}(?:[.,]\d{1,9})?"
+    r"(?:\s?Z\b|\s?[+-]\d{2}:?\d{2}(?!\d))?|(?<=T\d\d:\d\d)(?:Z\b|[+-]\d{2}:?\d{2}(?!\d)))?|(?!\d|[/-]\d{1,2}(?!\d)))",
+    re.IGNORECASE)
+_SHORT_STAMP = re.compile(r"(?<![\w.,-])(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(?:\d{2})?(?:Z|[+-]\d{4})?(?!\w)", re.IGNORECASE)
+# "14:30h", "14:30:00", "14h30min", "14 h 30 min" and "14.30h" are 14:30, and "14hs" is 14h.
+_CLOCK_AND_UNIT = re.compile(
+    r"(?<![\d.,:$€])(?<![$€]\s)([01]?\d|2[0-4])(?:"
+    r":([0-5]\d)(?!\d)(?::[0-5]\d(?!\d)(?:[.,]\d+)?)?(?:\s?(?:hs|hrs?|horas?|hours?|h)\b)?"
+    r"|h([0-5]\d)(?!\d)(?:\s?m(?:in(?:uto|ute)?s?)?\b)?|\s?h\s?([0-5]\d)\s?m(?:in(?:uto|ute)?s?)?\b"
+    r"|\.([0-5]\d)\s?(?:hs|hrs?|horas|h)\b)", re.IGNORECASE)
+_HOURS = re.compile(r"(?<![\d.,:])(\d{1,2})\s?hs\b", re.IGNORECASE)
 _CENTS = re.compile(
     r"(?<!\d)(\d+)\s+(reais|real|d[oó]lares|d[oó]lar|dollars?|euros?)\s+(?:e|and|y|con)\s+(\d{1,2})\s+"
     r"(?:centavos?|cents?|c[eé]ntimos?)\b", re.IGNORECASE)
@@ -233,6 +246,10 @@ def _at_an_hour(m: "re.Match[str]") -> str:
     return m.group(0) if hour > 24 or minute > 59 else f"{m[1]} {hour}:{minute:02d}"
 
 
+def _stamp(m: "re.Match[str]") -> str:
+    return f"{int(m[4])}/{int(m[3])}/{m[1]}" + (f" {m[6]}" if m[6] else "")
+
+
 def _percent(m: "re.Match[str]") -> str:
     """"twelve percent", and not "it goes for (por) a hundred and twenty (cento e vinte)"."""
     if not (m[1].isdigit() or plain(m[1]) in _NUMBER_WORDS) or (m[3] and plain(m[3]) in _NUMBER_WORDS):
@@ -253,7 +270,9 @@ def visible(text: str) -> str:
 
 def in_digits(text: str) -> str:
     """``text`` with its numbers, dates and hours in digits: ``95``, ``5/10/2031``, ``14:30``."""
-    text = visible(text)
+    text = _STAMP.sub(_stamp, visible(text))
+    text = _SHORT_STAMP.sub(lambda m: f"{int(m[3])}/{int(m[2])}/{m[1]} {m[4]}:{m[5]}", text)
+    text = _HOURS.sub(r"\1h", _CLOCK_AND_UNIT.sub(lambda m: f"{m[1]}:{m[2] or m[3] or m[4] or m[5]}", text))
     text = _SCALED.sub(_scaled, _PERCENT.sub(_percent, text))
     text = _DOZEN.sub(lambda m: "6" if m["half"] else "12", text)
     text = _HALF_HOUR.sub("30 min", text)
