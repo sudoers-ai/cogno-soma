@@ -9,6 +9,7 @@ says it of another day. So what goes takes along:
   the one right before;
 * the answer to a question, and the question of an answer;
 * a yes or a no that has nothing else to say ("Sim! Custa R$ 95."), with the sentence that said what of;
+* what a no with nothing else to say refused ("Abrimos na sexta. Não! Custa R$ 95."), when the no goes;
 * a denial that does not say of when or of what ("Não abrimos.", "There is no class."), with the sentence
   before it, with the last one that names a day, and with the one after it when that names a day. Not one
   that says what was done to something of the reader's ("Seu corte foi cancelado."): that is whole;
@@ -64,6 +65,9 @@ _A_YES_OR_A_NO = re.compile(
     r"efectivamente|confirmado|confirmed|ok|okay|true|isso|eso)\W*(?:[,.!;:]|$)"
     r"|(?:claro que (?:sim|si|nao|no)|com certeza|sem duvida|isso (?:mesmo|ai)|eso mismo|por supuesto|desde luego|of course|"
     r"that\W?s (?:right|correct|true)|e isso|(?:es)?ta certo|de jeito nenhum|de forma alguma|de ninguna manera|not at all|(?:tem|temos|pode|ha|e|da|abre|abrimos) sim)\b)")
+# The ones that refuse. What they refused is the sentence before them, unless that one only greets.
+_A_NO = re.compile(r"^\W*(?:nao|no|nope|negativo|claro que (?:nao|no)|de jeito nenhum|de forma alguma|de ninguna manera|not at all)\b")
+_GREETS = re.compile(r"^\W*(?:oi|ola|hello|hi|hey|hola|dear|(?:bom|boa|good|buen[oa]s?)\s+(?:dias?|tardes?|noites?|noches?|morning|afternoon|evening))\b")
 
 # What points back from anywhere in a sentence. The demonstratives of what is near ("this week") point
 # at now, and are left out.
@@ -249,6 +253,15 @@ def _speaks_of(parts: "list[str]", at: int) -> int:
     return back
 
 
+def _what_was_refused(parts: "list[str]", at: int) -> int:
+    """The passage a bare no at ``at`` refuses, or ``at`` when nothing before it says anything."""
+    for back in range(at - 1, max(-1, at - 1 - _FAR), -1):
+        if _names_a_value(parts[back]) or not _exclaims(parts[back]):
+            greets = len(parts[back].split()) < SHORT_ITEM and _GREETS.match(plain(parts[back])) and not _names_a_value(parts[back])
+            return at if greets else back
+    return at
+
+
 def _what_was_denied(parts: "list[str]", at: int) -> "set[int]":
     """The passages a denial at ``at`` may be about: the one before it, the last one before it that names
     a day, and the one after it when that names a day ("We are closed. 5/10 is a holiday.")."""
@@ -284,6 +297,7 @@ def with_what_goes(parts: "list[str]", gone: "list[bool]") -> "list[bool]":
     question = [asks(part) for part in parts]
     explained = {i: _next_that_says(parts, i) for i, part in enumerate(parts)
                  if _only_answers(part) and not (i and question[i - 1])}
+    refused = {i: _what_was_refused(parts, i) for i in explained if _A_NO.match(plain(parts[i]))}
     takes_back = [narrows(part) and i not in explained for i, part in enumerate(parts)]
     undoes = [i in needs and i not in explained and denies(part) and not _exclaims(parts[needs[i]]) for i, part in enumerate(parts)]
     before: "list[bool]" = []
@@ -293,6 +307,8 @@ def with_what_goes(parts: "list[str]", gone: "list[bool]") -> "list[bool]":
             out[i] = out[i] or i in needs and out[needs[i]] or out[i - 1] and question[i - 1]
         for i, after in explained.items():
             out[i] = out[i] or out[after]
+        for i, what in refused.items():
+            out[what] = out[what] or out[i]
         for i, about in denied.items():
             out[i] = out[i] or any(out[j] for j in about)
         for i in range(len(parts) - 1, 0, -1):

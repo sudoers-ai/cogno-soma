@@ -84,14 +84,23 @@ class TestASentenceThatRefersBackSharesTheFateOfWhatItRefersTo:
 class TestAYesWithNothingElseToSayGoesWithWhatItAgreedTo:
     YES = ["Sim!", "Sim.", "Claro!", "Com certeza!", "Isso mesmo!", "Exatamente, Bia!", "Não!", "Yes!", "Of course!", "Sure.", "That's right!", "Temos sim!", "Nope.", "Aham!", "Tá certo!", "Sim, é esse o valor!", "De jeito nenhum!", "Not at all!",
            "¡Sí!", "Claro que sí.", "¡Por supuesto!", "Correcto."]
+    NO = ["Não!", "Nope.", "De jeito nenhum!", "Not at all!", "No!", "Não, Bia!"]
     SAID = ["Custa $ 95.", "A aula é às 14h.", "It costs $ 95.", "The class is at 14h.", "Cuesta $ 95.", "La clase es a las 14h."]
 
     @pytest.mark.parametrize("yes", YES)
     def test_it_does_not_stay_to_agree_with_something_else(self, yes):
-        for said, before, after in itertools.product(self.SAID, ("", "Oi, Bia! ", "Olá, Bia. ", "O forno é novo. "), ("", "Traga argila.")):
+        kiln = [] if yes in self.NO else ["O forno é novo. "]
+        for said, before, after in itertools.product(self.SAID, ("", "Oi, Bia! ", "Olá, Bia. ", *kiln), ("", "Traga argila.")):
             for between in ("", "Que bom! "):
                 ctx = turn(read("x"), reply=f"{before}{yes} {between}{said} {after}", critique="$ 95 and 14h are wrong")
                 assert run(ctx)[1] == (f"{before}{between}{after}".strip() + f"\n\n{READS}").strip(), (said, before, after)
+
+    @pytest.mark.parametrize("no", NO)
+    def test_a_no_takes_what_it_refused_with_it(self, no):
+        for said in ("Abrimos na sexta-feira.", "Abrimos na sexta!", "O forno é novo.", "We open on Friday.", "Tem vaga."):
+            for hello, between in itertools.product(("Oi, Bia!", "Olá, Bia.", "Bom dia, Bia."), ("", "Que bom! ")):
+                ctx = turn(read("sexta, Friday"), reply=f"{hello} {said} {between}{no} O pacote custa $ 95. Traga argila.", critique="$ 95?")
+                assert run(ctx)[1] == f"{hello} {between}Traga argila.\n\n{READS}", (said, hello)
 
     @pytest.mark.parametrize("yes", YES)
     def test_it_stays_with_what_it_agrees_to(self, yes):
