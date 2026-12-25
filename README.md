@@ -204,6 +204,7 @@ any I/O, through the dispatcher you open for it.
 | `cogno_soma.repeated_question` | a question the agent already asked in its previous reply is dropped from this one | the tokenizer and the stop words your deployment ranks text with |
 | `cogno_soma.judge_shadow` | what a "do not judge a clean read before replying" policy would have done to this turn, recorded beside it; the judge runs as before | the function that names the session as your store does |
 | `cogno_soma.self_reads` | a held write is about to be refused because its fact was not read this turn: read it now, once, and let the gate decide on the read | how to open the turn's own dispatcher, how to narrow it to the contact, and what to read |
+| `cogno_soma.session_ids` | the id of a session is made by the host and never chosen by a request: how each id is made, which tenant one declares, why a request's value was not used | your namespaces, declared once |
 
 How to wire each one: `docs/HOST_INTEGRATION.md` §7.
 

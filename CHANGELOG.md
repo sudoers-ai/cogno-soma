@@ -36,6 +36,10 @@
   - `cogno_soma.self_reads`: `run_self_read`, `SelfReadSpec`, `SelfReadProbe`, `SelfReadSkip`. One
     skeleton for an `after_ego` hook that reads the fact a held write is missing. `scope` is
     required, so that a scoped read cannot run unscoped by omission.
+  - `cogno_soma.session_ids`: `SessionIds`, `REJECT_REASONS`, `SUFFIX_RE`. The ids a host makes for
+    its sessions, the tenant an id declares, and what a request may bring. The namespaces are a
+    required field, and one that was not declared makes no id. Neither does a tenant id that is
+    empty, has a colon or is the name of a namespace (`ValueError`).
 
 ## 0.1.7 — 2026-12-22 — one more executor pass for a rejected conversational turn
 

@@ -83,6 +83,7 @@ line carries").
 - `cogno_soma.repeated_question`
 - `cogno_soma.self_reads`
 - `cogno_soma.session`
+- `cogno_soma.session_ids`
 - `cogno_soma.session_state`
 - `cogno_soma.stages`
 - `cogno_soma.trace_cuts`

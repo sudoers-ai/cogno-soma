@@ -616,6 +616,40 @@ await run_self_read(ctx, spec, open_dispatcher=open_turn_access,
   need it.
 - The line it writes is yours: your `event`, your logger (`LOGGING.md`).
 
+### 7.5 `session_ids` — who chooses the key of a conversation
+
+The state of §2 is saved under one key. If a request can choose it, a request can load another
+tenant's conversation.
+
+```python
+from cogno_soma.session_ids import SessionIds
+
+ids = SessionIds(namespaces={"support", "cron"}, issued_prefix="visitor-")
+
+sid, reason = ids.for_actor("support", tenant_id, operator, body.session_id)  # a panel
+sid = ids.for_identity("cron", tenant_id, contact_id)                         # a scheduled task
+
+asked = body.session_id                                                       # a public page
+resumed = ids.has_issued_shape(asked) and saved_by(tenant_id, asked)
+sid = asked if resumed else ids.issue()
+```
+
+Three layers, and each one holds without the others:
+
+1. **The route makes the id.** `for_actor` takes from the request a suffix or an id the host gave
+   it, and nothing else. `reason` is `None` or one of `REJECT_REASONS`.
+2. **An issued id is resumed only on the host's own record.** `has_issued_shape` says that the host
+   could have made it. `saved_by` is yours: stamp the tenant on the state when you save it, and
+   read that stamp. `ids.reject_reason(asked, tenant_id)` names why a value was not resumed.
+3. **The turn refuses a foreign id**, whatever route it came through, before it loads the state:
+   `ids.claimed_tenant(sid) not in (None, tenant_id)`.
+
+Declare every namespace you make ids under. One that is missing raises when you make an id, because
+its ids would be read as those of a tenant with that name. A tenant id that is empty, has a colon or
+is the name of a namespace raises too, because two conversations would share one id. Refuse such a
+name where you create tenants: the ids a channel writes by itself do not go through here. Do not log
+a refused id: it may be a contact's address.
+
 ## 8. What stays yours
 
 Persona selection, model-ladder/escalation, RBAC, metering/billing, the real
