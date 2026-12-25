@@ -150,6 +150,10 @@ line carries a traceback.
 | `cogno_soma.reply.provenance` | `provenance_declare_failed` (`error`) | WARNING | a declared source could not be read, and grounds nothing on this turn |
 | `cogno_soma.reply.withheld` | `rejected_claim_withheld` (`withheld`) | WARNING | sentences the judge contested and no read confirms were taken out of the reply; `withheld` is how many |
 | `cogno_soma.reply.withheld` | `withheld_check_failed` (`error`) | WARNING | a contested reply could not be checked; the note goes out in its place, unless the application chose to ship it |
+| `cogno_soma.reply.superseded` | `superseded_miss_suppressed` (`count`) | INFO | the misses that a later call resolved, taken out of what the voice reads |
+| `cogno_soma.reply.superseded` | `superseded_turn_unreadable` (`error`) | DEBUG | the turn's calls could not be read; nothing is taken out |
+| `cogno_soma.reply.superseded` | `superseded_record_unreadable` (`error`) | DEBUG | one call could not be read; it stays as it was |
+| `cogno_soma.reply.superseded` | `superseded_restore_failed` (`error`) | DEBUG | the original results could not be put back |
 | `cogno_soma.reply.protocols` | `net_counter_failed` (`error`) | WARNING | the application's counter raised after a rule changed the reply; the change stands |
 
 `turn_blocked` is emitted from two places, the PII gate and the scope guard, with the same
