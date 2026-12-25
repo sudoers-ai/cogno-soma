@@ -589,9 +589,11 @@ class AnswerCache:
     * ``context_dependent``: is the message an answer to, or about, what came before it? The same.
     * ``attached_or_quoted``: does it carry more than its text: a photo, an audio, a file, the message it
       replies to or forwards? The same.
-    * ``agent_sent``: what the agent sent in this conversation before the message, as a collection: a
-      reply, a campaign, a reminder, whoever wrote it. How far back is the caller's to decide. Only an
-      empty one goes on.
+    * ``agent_sent``: what the agent sent on its own in this conversation before the message, as a
+      collection: a campaign, a reminder, a notice, whoever wrote it. How far back is the caller's to
+      decide. Only an empty one goes on. What answered the contact is not in it, neither the reply of a
+      turn nor a hit: with them in it nothing is ever served. The visit already keeps the cache away
+      from the message after a reply.
     * ``state``: the session's state, a mapping the host SAVES after a hit as it does after a turn. A hit
       writes :data:`SERVED_AT_KEY` in it, and one that carries the stamp of less than ``visit_s`` seconds
       ago is of a conversation this cache has spoken in.
@@ -656,8 +658,8 @@ class AnswerCache:
                     delivery: "Optional[Mapping[str, Any]]" = None) -> bool:
         """Record the reply of a finished turn, if it may be said again. Says whether it did.
 
-        The facts are those of the message the turn answered: the reply itself is not in ``agent_sent``,
-        and ``state`` is the one the turn began with.
+        The facts are those of the message the turn answered: what was sent while it ran is not in
+        ``agent_sent``, and ``state`` is the one the turn began with.
 
         ``delivery`` is how the persona delivers it: ``voice_gender`` and ``language``, texts, and
         ``text_only``, a bool. A part nobody knows is left out. Anything else in it, and nothing is stored:

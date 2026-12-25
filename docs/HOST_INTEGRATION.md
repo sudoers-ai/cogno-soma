@@ -762,8 +762,10 @@ cache = AnswerCache(InMemoryAnswerStore(max_per_scope=256, max_scopes=10_000), m
 scope = AnswerScope(tenant_id=tenant, persona_id=persona, role=role, contact_id=contact, room=f"private/{channel}",
                     knowledge_version=f"{knowledge.revision}/{permissions.revision}/{contact_card.revision}/{language}"
                                       f"/{local_date}/{'open' if shop.is_open else 'closed'}")
+# What the agent said on its own: a campaign, a reminder, a notice. An answer is none, a stored one included.
+unasked = [sent for sent in sent_since_yesterday if not sent.is_answer]
 facts = dict(awaiting_confirmation=proposal_is_held, context_dependent=not new_visit(state, now, ttl=VISIT),
-             attached_or_quoted=message.has_media or message.is_reply, agent_sent=sent_since_yesterday, state=state)
+             attached_or_quoted=message.has_media or message.is_reply, agent_sent=unasked, state=state)
 hit = await cache.lookup(scope, text, **facts)
 if hit is not None:                                   # the hit has stamped `state`
     state, _ = append_exchange(state, text, hit.response, at=now)
@@ -815,8 +817,10 @@ inside it.
   alone ("yes", "2", "how much is that one?") and what only greets or thanks ("hi", "bom dia, Ana").
 - `attached_or_quoted`: whether the message carries a photo, an audio, a file or another message.
   "How much is it?" under a photo is about the photo.
-- `agent_sent`: what the agent sent in the conversation before the message, a campaign and a
-  reminder too. Only an empty collection goes on.
+- `agent_sent`: what the agent sent ON ITS OWN before the message: a campaign, a reminder, a
+  notice. Only an empty collection goes on. Leave out what answered the contact, a turn's reply or a
+  hit. The cache cannot tell the two apart. With the replies in it, every contact who has already
+  asked something was sent something, so nothing is ever served, and no line in the log says so.
 - `state`: the state of the session, a `dict` (`{}` for a new contact), which you SAVE after a hit.
   A hit writes `SERVED_AT_KEY` in it: no turn ran, and the next message is about the reply the
   contact has just read. Put the exchange in the transcript as well, or the next turn does not know

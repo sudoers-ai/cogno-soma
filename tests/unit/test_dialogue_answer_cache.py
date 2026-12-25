@@ -5,8 +5,11 @@ from __future__ import annotations
 import itertools
 import logging
 import random
+import re
+import textwrap
 from dataclasses import replace
-from types import MappingProxyType
+from pathlib import Path
+from types import MappingProxyType, SimpleNamespace
 
 import pytest
 
@@ -15,6 +18,8 @@ from cogno_soma.dialogue.answer_cache import (FAILURE_STEPS, SERVED_AT_KEY, Answ
                                               AnswerScope, AnswerStore, InMemoryAnswerStore,
                                               depends_on_the_conversation, has_personal_data,
                                               question_key, safe_to_store, speaks_of_a_moment)
+from cogno_soma.dialogue.visit import VISIT_AT_KEY, new_visit
+from cogno_soma.session_state import append_exchange
 from tests.conftest import FakeNER
 from tests.unit._dialogue import INF, NAN, finished_turn
 
@@ -421,6 +426,67 @@ async def test_how_much_is_it_is_not_answered_with_the_price_of_the_last_subject
     for asked in ("quanto custa?", "quanto custa a consulta?", "qual o valor da matrícula?", "tem desconto?"):
         assert await mine.store(ANA, asked, finished_turn("Fifty."), **first) is False
         assert await mine.lookup(ANA, asked, **first) is None
+
+
+class Shop:
+    """A host that is wired with the block of the guide, whatever the block says, and nothing else."""
+
+    def __init__(self):
+        guide = (Path(__file__).parents[2] / "docs" / "HOST_INTEGRATION.md").read_text(encoding="utf-8")
+        block = re.search(r"^```python\n(cache = AnswerCache\(.*?)^```$", guide, re.MULTILINE | re.DOTALL).group(1)
+        once, turn = block.split("# When the turn begins", 1)
+        self.ran, self.saved, self.sent = [], {}, []
+        self.names = {
+            "AnswerCache": AnswerCache, "AnswerScope": AnswerScope, "InMemoryAnswerStore": InMemoryAnswerStore,
+            "new_visit": new_visit, "append_exchange": append_exchange, "VISIT_AT_KEY": VISIT_AT_KEY,
+            "VISIT": 4 * HOUR, "time": SimpleNamespace(time=lambda: self.now), "my_policy": lambda ctx: True,
+            "tenant": "acme", "persona": "shop", "role": "guest", "contact": "ana", "channel": "chat",
+            "language": "en", "local_date": "2030-03-17", "shop": SimpleNamespace(is_open=True),
+            **{part: SimpleNamespace(revision="1") for part in ("knowledge", "permissions", "contact_card")},
+            "proposal_is_held": False, "message": SimpleNamespace(has_media=False, is_reply=False),
+            "answers_in_text": True, "session": self, "save": self.save}
+        exec(once, self.names)
+        exec("async def turn(text, now, state, sent_since_yesterday):\n" + textwrap.indent("#" + turn, "    "),
+             self.names)
+
+    def save(self, state):
+        self.saved = state
+
+    async def run(self, text, *_):
+        self.ran.append(text)
+        ctx = finished_turn("Fifty.")
+        ctx.user_input = text
+        self.saved, _ = append_exchange(self.saved, text, "Fifty.", at=self.now)
+        self.saved[VISIT_AT_KEY] = self.now
+        return ctx
+
+    async def says(self, text, *, at):
+        """The contact writes, and the reply goes out: it is in what was sent, like everything else."""
+        self.now = NOW + at
+        reply = await self.names["turn"](text, self.now, self.saved, list(self.sent))
+        self.sends("Fifty.", is_answer=True)
+        return reply
+
+    def sends(self, text, *, is_answer=False):
+        self.sent.append(SimpleNamespace(text=text, is_answer=is_answer))
+
+
+async def test_the_block_of_the_guide_serves_the_second_visit():
+    shop = Shop()
+    assert await shop.says("How much is a pot?", at=0) is None
+    assert await shop.says("How much is a pot?", at=60) is None                         # the same visit
+    assert shop.ran == ["How much is a pot?"] * 2
+    assert await shop.says("How much is a pot?", at=5 * HOUR) == "Fifty."
+    assert await shop.says("How much is a pot?", at=10 * HOUR) == "Fifty."               # a hit is no send
+    assert len(shop.ran) == 2 and shop.saved["turn_number"] == 4
+
+
+async def test_the_block_of_the_guide_does_not_answer_after_a_campaign():
+    shop = Shop()
+    await shop.says("Is there a discount?", at=0)
+    shop.sends("We have a new course!")
+    assert await shop.says("Is there a discount?", at=5 * HOUR) is None
+    assert shop.ran == ["Is there a discount?"] * 2
 
 
 # ── which turns leave an answer ────────────────────────────────────────────────────────────
