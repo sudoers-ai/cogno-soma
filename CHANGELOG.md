@@ -33,6 +33,9 @@
   - `cogno_soma.judge_shadow`: `shadow_fields`, `would_skip`, `judge_sampled`, `turn_sample_key`,
     `JUDGE_SAMPLE_RATE`. What skipping the synchronous judge on a clean read would have done,
     from the turn's own ledger. It records and changes nothing.
+  - `cogno_soma.self_reads`: `run_self_read`, `SelfReadSpec`, `SelfReadProbe`, `SelfReadSkip`. One
+    skeleton for an `after_ego` hook that reads the fact a held write is missing. `scope` is
+    required, so that a scoped read cannot run unscoped by omission.
 
 ## 0.1.7 — 2026-12-22 — one more executor pass for a rejected conversational turn
 

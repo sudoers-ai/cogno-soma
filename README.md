@@ -195,13 +195,15 @@ row (`PREJUDGED_TEXT_SHA`; the ledger row says `skipped: prejudged_replay`; #55)
 What a turn needs before it starts, or after it ends, that is not a stage and not a product
 decision either. Each rule is a module you import by its path, and nothing in the pipeline calls
 it: a host that does not want one does not import it. What belongs to the application comes in as
-a parameter. None of them reads the environment, a store or a clock.
+a parameter. None of them reads the environment, a store or a clock, and only `self_reads` does
+any I/O, through the dispatcher you open for it.
 
 | module | the rule | what you bring |
 |---|---|---|
 | `cogno_soma.contact_state` | the contact's emotional neutral, a moving average per contact, so the voice reads a turn as a delta against that contact's own normal | where the state is kept; `alpha`, if not 0.2 |
 | `cogno_soma.repeated_question` | a question the agent already asked in its previous reply is dropped from this one | the tokenizer and the stop words your deployment ranks text with |
 | `cogno_soma.judge_shadow` | what a "do not judge a clean read before replying" policy would have done to this turn, recorded beside it; the judge runs as before | the function that names the session as your store does |
+| `cogno_soma.self_reads` | a held write is about to be refused because its fact was not read this turn: read it now, once, and let the gate decide on the read | how to open the turn's own dispatcher, how to narrow it to the contact, and what to read |
 
 How to wire each one: `docs/HOST_INTEGRATION.md` §7.
 

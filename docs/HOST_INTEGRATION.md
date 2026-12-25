@@ -580,6 +580,42 @@ record.update(shadow_fields(ctx.metadata.get(mk.JUDGE_ATTEMPTS), key))
 - Pass `None` for the key while the turn's number is not final: `sampled` is then left out.
 - Nothing here changes the turn. The judge runs exactly as before.
 
+### 7.4 `self_reads` — reading the missing fact before the gate decides
+
+A gate refuses a held write whose fact was not read this turn (is the item on the shelf?).
+Asking the contact "may I check now?" costs a turn the agent can save by checking. Arm it on
+`after_ego`, ahead of the gate:
+
+```python
+from cogno_soma.self_reads import SelfReadProbe, SelfReadSkip, SelfReadSpec, run_self_read
+
+def trigger():
+    for call in held_calls(ctx):
+        if call.tool != "order":
+            yield SelfReadSkip("not_an_order")
+        else:
+            yield SelfReadProbe(read_args={"shelf": call.arguments["shelf"]}, want=call.arguments["item"])
+
+spec = SelfReadSpec(event="stock_check", trace_key="_stock_check", skipped="skipped",
+                    armed="armed", stop_outcome="sold_out", failed="failed", tool="read_stock",
+                    scoped=False, trigger=trigger, classify=lambda want, out: want in out,
+                    stop_phrase=sold_out_text)
+await run_self_read(ctx, spec, open_dispatcher=open_turn_access,
+                    scope=lambda opened: scoped_to(contact, opened), log=logger)
+```
+
+- **One read per run.** The first `SelfReadProbe` ends it, whatever it finds.
+- `open_dispatcher` is an async callable that returns the context manager. Give it the access the
+  executor had this turn, never a wider one. It is not called when there is nothing to read.
+- `scope` is applied when `spec.scoped`. It is required, so a scoped read cannot run unscoped by
+  omission.
+- **Armed**: the read is in `ctx.turn_executions` and the turn goes on. **Not supported**:
+  `StopPipeline` ends the turn with your `stop_phrase`. **Failed**: nothing changes, and your gate
+  refuses as it would have.
+- Keep the trigger as strict as the gate it saves. A wider one adds a read to turns that did not
+  need it.
+- The line it writes is yours: your `event`, your logger (`LOGGING.md`).
+
 ## 8. What stays yours
 
 Persona selection, model-ladder/escalation, RBAC, metering/billing, the real

@@ -9,7 +9,7 @@ client, billing or a persona store.
 
 Beside the orchestrator live the RULES AROUND A TURN, pure modules a host imports
 by path when it wants one and the pipeline never calls: ``contact_state``,
-``repeated_question`` and ``judge_shadow``.
+``repeated_question``, ``judge_shadow`` and ``self_reads``.
 """
 
 from cogno_soma.config import TurnConfig
