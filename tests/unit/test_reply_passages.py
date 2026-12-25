@@ -1,0 +1,91 @@
+"""Where a reply may be cut: only where a sentence surely ends."""
+
+from __future__ import annotations
+
+import itertools
+import time
+
+import pytest
+
+from cogno_soma.reply import withheld as wh
+from cogno_soma.reply._passages import is_marker, passages
+from tests.unit._reply_fakes import read, turn
+from tests.unit.test_reply_withheld import READS, run
+
+
+def cut(text):
+    parts = passages(text)
+    assert "".join(passage + space for passage, space in parts) == text
+    return [passage for passage, _ in parts]
+
+
+@pytest.mark.parametrize("text", [
+    "No fee of Mrs. Lima was paid.", "O Prof. Rui não vem.", "Fale com a Sra.\nLima hoje.",
+    "Ask J. R. Alves about it.", "It opens at 7 p.m. On Friday it does not.",
+    "Bring clay, e.g. Red clay.", "Na R. das Flores, n. 5.", "It is $ 1.200,00 now.",
+    "See vol. 3 and fig. 2.", "Ask Xprt. Lima about it.", "Fale com o Zeb. Nunes amanhã.",
+    "It opened. and closed.", "He said \"no. It is not\" twice.", "(No. It is not.)",
+    "It costs 95. 20 people came.", "One line\nand another", "Olá, Bia,\n\nnão há aula.",
+    "2. Kilns are off.", "Well . Then", "It is ready… or not.", "«Não. Hoje não.»",
+], ids=str)
+def test_a_boundary_that_is_not_sure_is_not_one(text):
+    assert cut(text) == [text]
+
+
+@pytest.mark.parametrize("text,parts", [
+    ("Hi! It is on. Is it? Yes… Bye.", ["Hi!", "It is on.", "Is it?", "Yes…", "Bye."]),
+    ("It is $ 95. Bring clay.", ["It is $ 95.", "Bring clay."]),
+    ("It costs 95€. Bring clay.", ["It costs 95€.", "Bring clay."]),
+    ("See http://example.com/a. Bye.", ["See http://example.com/a.", "Bye."]),
+    ("Write to info@example.com. Bye.", ["Write to info@example.com.", "Bye."]),
+    ("**Hi.** *Bring clay.*", ["**Hi.**", "*Bring clay.*"]),
+    ("Oi! 😊 Traga argila.", ["Oi!", "😊 Traga argila."]),
+    ("Is it :( Now it is. Bye.", ["Is it :( Now it is.", "Bye."]),
+    ("One day.\n14h is full.", ["One day.", "14h is full."]),
+    ("A heading\n\nThe class is on", ["A heading", "The class is on"]),
+    ('An odd " mark\n\nOne. Two.', ['An odd " mark', "One.", "Two."]),
+    ("\n Hi.\n", ["", "Hi."]), ("", []), ("  ", [""]),
+], ids=str)
+def test_a_boundary_that_is_sure(text, parts):
+    assert cut(text) == parts
+
+
+def test_the_marks_of_a_list():
+    assert [w for w in ("-", "•", "2.", "12)", "b)", "(b)", "1\ufe0f\u20e3", "20", "123.", "ab)", "x")
+            if is_marker(w)] == ["-", "•", "2.", "12)", "b)", "(b)", "1\ufe0f\u20e3"]
+
+
+@pytest.mark.parametrize("text", ["a" * 200_000 + "-.", ". " * 50_000, "\n" * 100_000, "1. " * 40_000,
+                                  "(" * 100_000, ":(" * 50_000, ".!" * 90_000, " " * 200_000],
+                         ids=[str(n) for n in range(8)])
+def test_a_long_text_is_read_once(text):
+    start = time.process_time()
+    cut(text)
+    assert time.process_time() - start < 2
+
+
+# -- the property: what stays is whole sentences --------------------------------------------------
+
+WHO = ("Mrs. Lima", "Dr. Rui Alves", "a Sra. Nunes", "o Prof. Zeca", "J. R. Alves", "Cap. Vera", "Bia",
+       "Eng. Ivo", "Srta. Lia", "Exmo. Sr. Caio")
+WHEN = ("at 10 a.m. sharp", "p. ex. em maio", "on 5/10", "for $ 1.200,00", "às 14:30", "no. 7",
+        "n. 12, bl. 3", "approx. 3 days")
+NEGATED = ("No payment from {who} {when} was confirmed{value}.",
+           "Nenhum pagamento de {who} {when} foi confirmado{value}.",
+           "The class of {who} {when} was not opened{value}!",
+           "{who} nunca veio {when}{value}.", "Seguimos sem resposta de {who} {when}{value}.")
+
+
+def test_what_is_left_is_whole_sentences_and_no_negation_is_lost():
+    count = 0
+    for who, when, form, place in itertools.product(WHO, WHEN, NEGATED, range(3)):
+        sentences = [form.format(who=who, when=when, value=""), "Tragam argila de casa.",
+                     form.format(who="Mrs. Prado", when="hoje", value="")]
+        sentences[place] = form.format(who=who, when=when, value=" ($ 95)")
+        sentences = [s[0].upper() + s[1:] for s in sentences]
+        ctx = turn(read("x"), reply=" ".join(sentences), critique="$ 95 is in no result")
+        changed, reply, stamp = run(ctx)
+        left = " ".join(s for n, s in enumerate(sentences) if n != place)
+        assert changed and stamp["withheld"] == 1 and reply == f"{left}\n\n{READS}"
+        count += 1
+    assert count == 1200 and wh.withheld_this_turn(ctx.metadata)

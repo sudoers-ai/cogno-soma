@@ -56,6 +56,16 @@ def test_the_opening_is_split_off_or_there_is_none():
     assert split_opening(REST) == ("", REST) and split_opening(None) == ("", "")
 
 
+@pytest.mark.parametrize("opening,cut", [
+    ("I couldn't read the overview of Mrs. Lima. ", True),
+    ("Não consegui ler o panorama do Prof. Rui.\n", True),
+    ("I couldn't read the overview\nof the classes. ", False),          # it goes on in the next line
+    ("Não consegui ler o panorama:\n- aulas\n\n", False),
+])
+def test_the_opening_is_a_whole_sentence_or_it_is_not_cut(opening, cut):
+    assert split_opening(opening + REST) == ((opening, REST) if cut else ("", opening + REST))
+
+
 def test_only_a_literal_rejection_is_an_exhausted_judge():
     assert judge_exhausted({mk.JUDGE_VERDICT: {"approved": False}}) is True
     for meta in (None, "x", {}, {mk.JUDGE_VERDICT: "no"}, {mk.JUDGE_VERDICT: {"approved": 0}}):

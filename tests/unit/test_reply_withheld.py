@@ -121,8 +121,24 @@ def test_an_announcement_of_what_stays_stays_and_a_colon_inside_is_not_one():
 
 
 def test_only_one_announcement_goes():
-    ctx = turn(reply="Well:\nIn all:\n$ 95.", critique="$ 95?")
-    assert run(ctx)[1:] == ("Well:", {"outcome": "rejected_claim_withheld", "withheld": 1})
+    ctx = turn(reply="Well.\nIn all:\n$ 95.", critique="$ 95?")
+    assert run(ctx)[1:] == ("Well.", {"outcome": "rejected_claim_withheld", "withheld": 1})
+
+
+# -- a sentence goes whole or stays whole ------------------------------------------------------
+
+@pytest.mark.parametrize("sentence", [
+    "No payment of $ 95 from Mrs. Lima was confirmed.",
+    "Nenhum pagamento de $ 95 da Sra. Lima foi confirmado.",
+    "The class of $ 95 with Dr. Rui Alves was not opened, e.g. on Friday.",
+    "Dona Bia nunca pagou os $ 95 ao Prof. Nunes, p. ex. em maio.",
+    "No payment of\n$ 95 was confirmed.", "Nada consta sobre os $ 95 de J. R. Alves.",
+    'She said "I never paid. It was $ 95" yesterday.', "(There was no class. It was $ 95.)",
+])
+def test_no_part_of_a_contested_sentence_is_left(sentence):
+    ctx = turn(read("x"), reply=f"Hello! {sentence} Bring the dry pieces.", critique="$ 95?")
+    assert run(ctx)[1:] == (f"Hello! Bring the dry pieces.\n\n{READS}",
+                            {"outcome": "rejected_claim_withheld", "withheld": 1})
 
 
 @pytest.mark.parametrize("parts,target,derived", [

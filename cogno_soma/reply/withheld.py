@@ -12,6 +12,8 @@ something could not be confirmed.
 * **A total stays when the arithmetic comes out**: when it is the sum or the product of values a
   read returned. The values the reply itself lists are tried first (those that are also in a read),
   then all the read ones. A part no read holds is never a part.
+* **A sentence goes whole or stays whole**, and it only ends where that is sure (``_passages``): the
+  dot of a title, or a line that goes on in the next, ends none.
 * **An announcement goes with what it announces.** A sentence that ends in a colon, right before a
   withheld one, is withheld too.
 * A rejection that cites no value (a matter of style, a rule) withholds nothing.
@@ -35,6 +37,7 @@ from typing import Any, Iterable, Mapping, Optional
 
 from cogno_anima import metakeys as mk
 
+from cogno_soma.reply._passages import passages
 from cogno_soma.reply.protocols import (Executions, RecordNet, count_net, judge_exhausted,
                                         positive_int)
 from cogno_soma.reply.provenance import ValueKey, ValueReader
@@ -53,9 +56,6 @@ OUTCOME_NOTHING = "nothing_withheld"
 #: The reply could not be checked, and the whole of it was withheld.
 OUTCOME_UNCHECKED = "unchecked_reply_withheld"
 VALID_RETENTION_OUTCOMES = (OUTCOME_WITHHELD, OUTCOME_NOTHING, OUTCOME_UNCHECKED)
-
-# Where a sentence ends. The separator is captured, so that what stays keeps its paragraphs.
-_SENTENCE_SPLIT = re.compile(r"((?<=[.!?…])[ \t]+|\n+)")
 
 _URL = re.compile(r"\bhttps?://[^\s)>\]]+", re.IGNORECASE)
 _LOCAL_PART = re.compile(r"[\w.+-]")
@@ -237,14 +237,14 @@ def _screen(reply: str, critique: str, evidence: str,
                 return True
         return bool(cited_addresses and cited_addresses & _addresses(sentence))
 
-    pieces = _SENTENCE_SPLIT.split(reply)
-    sentences, separators = pieces[0::2], [*pieces[1::2], ""]
+    parts = passages(reply)                    # what stays keeps the white space after it
+    sentences = [sentence for sentence, _ in parts]
     out = [contested(sentence) for sentence in sentences]
     withheld = sum(out)
     # One step back only, and it does not count: an announcement states no value.
     opening = [not gone and is_opening(sentences[i]) and i + 1 < len(out) and out[i + 1]
                for i, gone in enumerate(out)]
-    kept = "".join(s + sep for s, sep, gone, opens in zip(sentences, separators, out, opening)
+    kept = "".join(s + sep for (s, sep), gone, opens in zip(parts, out, opening)
                    if not gone and not opens)
     return kept.strip(), withheld
 

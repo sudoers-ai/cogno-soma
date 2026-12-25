@@ -1,0 +1,142 @@
+"""Where a reply may be CUT, for every rule of this package that takes a part of it out.
+
+A cut in the wrong place changes what is left. "No payment from Mrs. Lima was confirmed" cut at the
+title leaves "Lima was confirmed". So a boundary is only drawn where it is SURE, and everything
+between two boundaries is one PASSAGE, which stays or goes whole:
+
+* the dot of a title, an abbreviation, an initial or a list number closes nothing, and neither does
+  one with no capital after it, or inside quotes or brackets that are still open;
+* a line that ends with no final punctuation goes on in the next one.
+
+Two short sentences taken for one cost a sentence more than was needed. The other mistake costs the
+meaning of the reply.
+
+The words are LANGUAGE data, in Portuguese, English and Spanish, lower case and without accents.
+"""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+
+# Before a dot, none of these ends a sentence.
+_ABBREVIATIONS = frozenset(
+    "sr sra srs sras srta srtas sto sta dr dra drs dras prof profa profs mr mrs ms mx messrs st rev "
+    "fr pe ir eng enga arq adv exmo exma ilmo ilma cel cap capt col ten maj sgt cb gal gen gov pres "
+    "pref ver dep sen min des hon jr snr dna dn coord dir psic enf ud uds vd vds lic ing "
+    "av ave blvd rd al trav tv pca pc rod est bl apt apto ap cj conj lt qd km no nr num art inc pag "
+    "pg pp vol ed fig sec ref proc tel cel fax ext ram obs ex aprox approx max med qtd qt vs etc cf "
+    "ca cia ltda ltd corp co dept depto univ esc hosp mens venc doc "
+    "jan feb fev mar apr abr jun jul aug ago sep sept set oct out nov dec dez dic ene "
+    "mon tue tues wed thu thur thurs fri sat sun seg ter qua qui sex sab dom".split())
+_LETTERS_WITH_DOTS = re.compile(r"(?:[^\W\d_]{1,2}\.)+[^\W\d_]{1,2}")       # a.m, S.A, Ph.D
+_LAST_TOKEN = re.compile(r"[^\W_](?:[\w.]*[^\W_])?$")
+_MARKER = re.compile(r"(?:[-–—•*·▪●◦‣✓✔✅➜→]|\d{1,2}[.)]|\(?[a-z]\)|\d\ufe0f?\u20e3)$", re.IGNORECASE)
+_OPENS, _CLOSES = "([“«", ")]”»"
+_AFTER_A_STOP = "\"'”’»)]*_~"
+_BEFORE_A_WORD = "\"'“‘«([*_~¿¡#`"
+_SMILEY = re.compile(r"[:;=]-?[()\[\]]+$")
+_RUN = re.compile(r"\S+|\s+")
+_LONGEST_WORD = 40
+
+
+def plain(text: str) -> str:
+    """Lower case and no accents: how the tables of this package are written."""
+    decomposed = unicodedata.normalize("NFKD", text)
+    return "".join(c for c in decomposed if not unicodedata.combining(c)).casefold()
+
+
+def is_marker(word: str) -> bool:
+    """Is this the mark of a list item: a bullet, "2.", "b)"?"""
+    return _MARKER.match(word) is not None
+
+
+def _dot_closes(body: str, first: bool) -> bool:
+    """Is the dot after ``body`` a full stop, and not part of the word? ``first``: the word opens
+    its passage, where a capital says nothing."""
+    found = _LAST_TOKEN.search(body[-_LONGEST_WORD:])
+    if found is None:                                      # "10%.", and not a dot on its own
+        return bool(body)
+    token = found.group(0)
+    if body.lstrip(_BEFORE_A_WORD) != token:               # "example.com/a.", "14:30."
+        return plain(token) not in _ABBREVIATIONS
+    if len(token) == 1 and not token.isdigit() or _LETTERS_WITH_DOTS.fullmatch(token):
+        return False
+    folded = plain(token)
+    if folded in _ABBREVIATIONS:
+        return False
+    if not token.isalpha():
+        return not (first and is_marker(f"{token}."))
+    if not set(folded) & set("aeiouy"):
+        return False
+    # A short capitalised word that ends in a consonant may be a title nobody listed here.
+    return not (not first and token[0].isupper() and len(token) <= 4
+                and folded[-1] not in "aeiouy")
+
+
+def _closes(word: str, following: str, *, first: bool, new_line: bool) -> bool:
+    """Does the sentence end with ``word``, whose follower is ``following``?"""
+    body = word.rstrip(_AFTER_A_STOP)
+    stopped = body.rstrip(".!?…")
+    stops = body[len(stopped):]
+    if not stops:
+        return False
+    start = following.lstrip(_BEFORE_A_WORD)[:1]
+    capital = start.isupper() or unicodedata.category(start or " ") == "So"
+    if not capital and not new_line:
+        return False
+    return _dot_closes(stopped, first) if stops == "." else True
+
+
+class _Marks:
+    """The quotes and brackets that are open."""
+
+    def __init__(self) -> None:
+        self.depth = 0
+        self.quoted = False
+
+    def read(self, word: str) -> None:
+        if _SMILEY.search(word):
+            return
+        for char in word:
+            if char in _OPENS:
+                self.depth += 1
+            elif char in _CLOSES:
+                self.depth = max(0, self.depth - 1)
+            elif char == '"':
+                self.quoted = not self.quoted
+
+    @property
+    def open(self) -> bool:
+        return self.depth > 0 or self.quoted
+
+
+def passages(text: str) -> "list[tuple[str, str]]":
+    """``[(passage, the white space after it)]``. Joined, they are ``text``."""
+    runs = _RUN.findall(text)
+    out: "list[tuple[str, str]]" = []
+    lead = runs.pop(0) if runs and runs[0].isspace() else ""
+    if lead:
+        out.append(("", lead))
+    words, gaps = runs[0::2], runs[1::2]
+    piece: "list[str]" = []
+    marks = _Marks()
+    for i, word in enumerate(words):
+        first = not piece
+        piece.append(word)
+        marks.read(word)
+        if i >= len(gaps):
+            break
+        gap = gaps[i]
+        breaks = gap.count("\n")
+        following = words[i + 1] if i + 1 < len(words) else ""
+        ends = (not following or breaks > 1 and word.rstrip(_AFTER_A_STOP)[-1:] not in ",;"
+                or not marks.open and _closes(word, following, first=first, new_line=breaks > 0))
+        if ends:
+            out.append(("".join(piece), gap))
+            piece, marks = [], _Marks()
+        else:
+            piece.append(gap)
+    if piece:
+        out.append(("".join(piece), ""))
+    return out

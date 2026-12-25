@@ -29,6 +29,7 @@ from typing import Any, Optional
 
 from cogno_anima.types import read_succeeded_this_turn
 
+from cogno_soma.reply._passages import passages
 from cogno_soma.reply.protocols import Fold, RecordNet, count_net, judge_exhausted
 
 logger = logging.getLogger(__name__)
@@ -46,17 +47,20 @@ _OPENING = re.compile(
     r"(?:read|access|retrieve|find|open|load|get)"
     r"|no\s+(?:pude|logr[eé])\s+(?:leer|acceder|obtener|encontrar|consultar|abrir))\b",
     re.IGNORECASE)
-_SENTENCE_END = re.compile(r"[.!?…](?:\s+|$)|\n")
 
 
 def split_opening(reply: str) -> "tuple[str, str]":
     """``(the opening sentence, the rest)`` when the reply OPENS by saying that a read failed;
-    ``("", reply)`` otherwise."""
+    ``("", reply)`` otherwise, and when nothing says where that sentence ends: it goes on in the
+    next line, or the dot of a title is all there is."""
     text = str(reply or "")
     if not _OPENING.search(text):
         return "", text
-    end = _SENTENCE_END.search(text)
-    return (text, "") if end is None else (text[:end.end()], text[end.end():])
+    parts = [part for part in passages(text) if part[0]]
+    if "\n" in parts[0][0]:
+        return "", text
+    end = len(text) - len(text.lstrip()) + len(parts[0][0]) + len(parts[0][1])
+    return text[:end], text[end:]
 
 
 def drop_false_opening(ctx: Any, *, voice_wrote: bool, aggregate: "re.Pattern[str]", fold: Fold,
