@@ -53,7 +53,7 @@ _MAX_EDGE_BLOCK = 2
 #: A longer text is never compared: the comparison is quadratic and synchronous.
 MAX_WORDS = 2000
 
-_EDGE_PUNCT = ".,;:!?()[]{}«»\"'“”"
+EDGE_PUNCT = ".,;:!?()[]{}«»\"'“”"
 
 
 class _Diff(NamedTuple):
@@ -106,7 +106,7 @@ class HeldText:
         month, a relative day."""
         out: "list[str]" = []
         for word in text_words:
-            key = self.folded(word).strip(_EDGE_PUNCT)
+            key = self.folded(word).strip(EDGE_PUNCT)
             key = key[:-len("-feira")] if key.endswith("-feira") else key
             if any(ch.isdigit() for ch in key) or words.VALUE_WORD.match(key):
                 out.append(key)
@@ -164,7 +164,7 @@ class HeldText:
         what the author asks for now ("..., in room 12"). Words of four letters or more, by their
         first six."""
         def stems(text_words: "Iterable[str]") -> "set[str]":
-            keys = (word.strip(_EDGE_PUNCT) for word in text_words)
+            keys = (word.strip(EDGE_PUNCT) for word in text_words)
             return {key[:6] for key in keys if len(key) >= 4}
 
         diff = self.diff(model_text, author_text)

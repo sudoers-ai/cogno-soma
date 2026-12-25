@@ -15,7 +15,10 @@ It acts when ALL of these hold, and for all the held calls or for none:
 * EXACTLY ONE source is a near copy of the held text, with no change of person, the same values
   and the same links, and no word this request brought in;
 * that source went to ANOTHER destination. The same text to the same place is a repeat, and it is
-  for your guard against repeats to answer.
+  for your guard against repeats to answer;
+* it does not speak to somebody else. "Ana, the kiln opens today" was written for Ana: it does not go
+  to Bia in those words when it holds the name of where it went, opens by calling a name the
+  destination does not have, or has a name in it that the held text has not.
 
 **Only before the confirmation**, as in ``dictated``: ``confirmed`` has to be the literal ``False``.
 """
@@ -27,7 +30,7 @@ import re
 from typing import Any, Callable, Iterable, Mapping, Optional, Tuple
 
 from cogno_soma.reply import _dictation_words as words
-from cogno_soma.reply.dictated import (MAX_WORDS, HeldText, _held_text, dictated_span,
+from cogno_soma.reply.dictated import (EDGE_PUNCT, MAX_WORDS, HeldText, _held_text, dictated_span,
                                        requests_a_change)
 from cogno_soma.reply.protocols import SearchName
 
@@ -49,6 +52,22 @@ _MARKER = re.compile(
     re.IGNORECASE)
 
 
+# How a text opens before it calls somebody, and who it calls: one word, or names with a capital.
+_GREETING = re.compile(
+    r"^\W*(?:(?:oi|ol[áa]|opa|bom\s+dia|boa\s+(?:tarde|noite)|prezad[oa]s?|car[oa]s?|querid[oa]s?|"
+    r"hi|hello|hey|dear|good\s+(?:morning|afternoon|evening)|hola|buen[oa]s\s+(?:d[ií]as|tardes|noches))\b[\s,!.]*)*", re.IGNORECASE)
+_CALLED = re.compile(
+    r"(?:(?:sra?|dra?|profa?|mrs?|ms|dona|seu)\.?\s+)?([^\W\d_]+|[A-ZÀ-Þ][^\W\d_]*(?:\s+[A-ZÀ-Þ][^\W\d_]*){1,3})"
+    r"\s*[,!:;.–—-]", re.IGNORECASE)
+# Who anybody may be called, folded. Not one of them is a name.
+_EVERYBODY = frozenset(
+    "pessoal gente turma equipe equipa time galera todos todas alunos alunas amigos amigas colegas "
+    "familia grupo senhores senhoras atencao aviso recado lembrete importante urgente all everyone "
+    "everybody team folks class friends guys attention reminder notice important".split())
+_PARTICLES = frozenset("a o as os e da de do das dos the of and to for in na no em".split())
+_A_NAME = re.compile(r"[^\W\d_]{2,}")
+
+
 def references_prior_message(said: Any) -> bool:
     """Does ``said`` point at an EARLIER message? Ask it before reading the sources."""
     return _MARKER.search(str(said or "")) is not None
@@ -68,6 +87,39 @@ def _elsewhere(held: str, sent_to: "list[tuple[str, str]]", said: str, *, rules:
         return True
     found = search_name(held, sent_to, said=said)
     return found.chosen is None and not found.options
+
+
+def _called(text: str, rules: HeldText) -> "set[str]":
+    """The words a text calls its reader by when it opens, folded, or none."""
+    greeting = _GREETING.match(text)
+    start = greeting.end() if greeting else 0
+    found = _CALLED.match(text, start)
+    if found is None or (" " in found[1].strip() and not all(w[0].isupper() for w in found[1].split())):
+        return set()
+    return set(_A_NAME.findall(rules.folded(found[1]))) - _EVERYBODY
+
+
+def _for_somebody_else(text: str, held: str, sent_to: "list[tuple[str, str]]", going: str,
+                       rules: HeldText) -> bool:
+    """Does the earlier ``text`` speak to a reader who is not the one the ``held`` text goes to?"""
+    destination = set(_A_NAME.findall(rules.folded(going)))
+    went = {word for _, name in sent_to for word in _A_NAME.findall(rules.folded(name))}
+    if (went - destination - _PARTICLES) & set(_A_NAME.findall(rules.folded(text))):
+        return True
+    called = _called(text, rules)
+    if called - destination and called != _called(held, rules):
+        return True
+    diff = rules.diff(held, text)
+    for _, i1, i2, j1, j2 in diff.ops:
+        kept = {rules.folded(word).strip(EDGE_PUNCT) for word in diff.model[i1:i2]}
+        for at in range(j1, j2):
+            word = diff.author[at].strip(EDGE_PUNCT)
+            # The first word of all may be the reader's name, and a sentence opens with a capital.
+            opens = at > 0 and diff.author[at - 1].rstrip("\"')*_”»")[-1:] in ".!?…:"
+            if (word[:1].isupper() and not opens
+                    and rules.folded(word) not in kept | destination | _EVERYBODY | _PARTICLES):
+                return True
+    return False
 
 
 def restore_in_calls(calls: "Optional[Iterable[Any]]", said: str,
@@ -117,9 +169,11 @@ def restore_in_calls(calls: "Optional[Iterable[Any]]", said: str,
                     and not rules.changes_person(raw, text, sender_label)
                     and rules.same_values(raw, text)
                     and not rules.words_from_the_request(raw, text, said)]
-            if len(same) != 1 or not _elsewhere(
-                    str(destination_of(tool, arguments) or ""), sent[same[0]], said, rules=rules,
-                    unknown_is_elsewhere=unknown_is_elsewhere, search_name=search_name):
+            going = str(destination_of(tool, arguments) or "")
+            if (len(same) != 1
+                    or not _elsewhere(going, sent[same[0]], said, rules=rules,
+                                      unknown_is_elsewhere=unknown_is_elsewhere, search_name=search_name)
+                    or _for_somebody_else(same[0], raw, sent[same[0]], going, rules)):
                 return []
             plan.append((arguments, argument, same[0], tool))
         for arguments, argument, text, _ in plan:

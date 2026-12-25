@@ -62,6 +62,43 @@ def test_a_change_of_person_is_another_text():
     assert restore([held]) == ["post_note"]
 
 
+FOR = "o forno novo chega na quarta às 15h e a queima começa logo depois do almoço."
+
+
+@pytest.mark.parametrize("sent,wrote,name,person", [
+    ("Ana, " + FOR, "Bia, " + FOR, "Ana Prado", "Bia"),
+    ("Ana, " + FOR, "Bia, " + FOR, "", "Bia"),                               # nobody said who it was
+    ("Oi, Ana! " + FOR, "Oi, Bia! " + FOR, "", "Bia Lemos"),
+    ("ana, " + FOR, "bia, " + FOR, "", "Bia"), ("Dona Ana, " + FOR, "Dona Bia, " + FOR, "", "Bia"),
+    ("Bom dia, Ana Prado. " + FOR, "Bom dia, Bia Lemos. " + FOR, "", "Bia Lemos"),
+    ("Pessoal, " + FOR + " Ana, venha.", "Pessoal, " + FOR + " Bia, venha.", "Ana", "Bia"),
+    ("Pessoal, " + FOR + " A Ana, vem.", "Pessoal, " + FOR + " A Bia, vem.", "", "Bia"),
+    ("Ana, " + FOR, FOR.replace("chega", "chegará"), "Ana", "Bia"),          # the model left it out
+    ("Ana, " + FOR, "Ana, " + FOR.replace("chega", "chegará"), "Ana", "Bia"),
+    ("Turma da Manhã, " + FOR, "Turma da Tarde, " + FOR, "Turma da Manhã", "Turma da Tarde"),
+    ("Ana " + FOR, "Bia " + FOR, "", "Bia"),
+], ids=[str(n) for n in range(12)])
+def test_a_text_that_calls_somebody_else_is_not_reused(sent, wrote, name, person):
+    held = call(wrote, tool="tell_person", person=person)
+    assert restore([held], sources=[(sent, "p-1", name)], where=lambda t, a: a["person"]) == []
+    assert held.arguments["message"] == wrote
+
+
+@pytest.mark.parametrize("sent,wrote,name,person", [
+    ("Pessoal, " + FOR, "Olá, " + FOR, "Ana", "Bia"), ("Ana, " + FOR, "Ana, " + DRIFT[9:], "", "Ana Lemos"),
+    ("Oi, Bia! " + FOR, "Oi, Bia! " + DRIFT[9:], "Turma", "Bia"),
+    ("Ceramistas, " + FOR, "Ceramistas, " + DRIFT[9:], "Manhã", "Tarde"),    # both call the same ones
+    ("Hoje abre o Forno Azul, " + FOR, "Hoje abre o forno azul, " + FOR, "Manhã", "Tarde"),
+    ("Está seco. Tragam, " + FOR, "Está seco. Traga, " + FOR, "Manhã", "Tarde"),
+    ("O curso abre e " + FOR, "Um curso abre e " + FOR, "Manhã", "Tarde"),
+], ids=[str(n) for n in range(7)])
+def test_a_text_for_anybody_is_reused(sent, wrote, name, person):
+    held = call(wrote, tool="tell_person", person=person)
+    assert restore([held], sources=[(sent, "p-1", name)], where=lambda t, a: a["person"]) == [
+        "tell_person"]
+    assert held.arguments["message"] == sent
+
+
 def test_all_the_calls_or_none():
     calls = [call(DRIFT, group="Tarde"), call("outra coisa", group="Noite")]
     assert restore(calls) == [] and calls[0].arguments["message"] == DRIFT
