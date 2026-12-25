@@ -4,12 +4,17 @@ The cheapest turn is the one you do not run. When a contact asks again what was 
 stored reply goes out. A wrong stored reply is worse than a missing one, so every doubt here is a
 MISS, and the turn runs.
 
-**Whose answer it is.** :class:`AnswerScope` has five parts, all required: the tenant, the persona
-that answers, the role the contact has, the contact, and the room the reply goes to. A reply given to
-an administrator is no answer for the guest that the same person is tomorrow, and one given in private
-is no answer for a group. A scope with a part missing has no key: nothing is looked up under it and
-nothing is stored. A hit is checked again when it comes back: it has to carry the key that was asked
-for.
+**Whose answer it is.** :class:`AnswerScope` has six parts, all required: the tenant, the persona
+that answers, the role the contact has, the contact, the room the reply goes to, and the version of
+the knowledge the reply is made from. A reply given to an administrator is no answer for the guest
+that the same person is tomorrow, and one given in private is no answer for a group. A scope with a
+part missing has no key: nothing is looked up under it and nothing is stored. A hit is checked again
+when it comes back: it has to carry the key that was asked for.
+
+**For how long.** Until the knowledge changes, because the version is part of the key, and never
+longer than ``max_age_s``. The age is counted by the caller's clock from the moment the answer was
+stored, and an answer that does not say when that was has expired. :meth:`AnswerCache.invalidate`
+drops everything of one company.
 
 **Which messages it is for.** Only one that means the same in any conversation. "Yes", "the second
 one" and "how much is that?" are answers to, or questions about, what came just before, and the reply
@@ -27,7 +32,7 @@ vectors are: the vector can only refuse. So a paraphrase runs the turn.
 (on ANY attempt of the correction loop, not only on the one that survived), that holds something for
 confirmation, that was blocked, or that carries one of the host's ``forbidden_keys``. ``cacheable``
 is the host's own policy, required, and it can only refuse more. An answer that was true for a moment
-(a balance, today's appointments) is the policy's to refuse: nothing here expires.
+(a balance, today's appointments) is the policy's to refuse.
 
 **What a failure costs.** The embedder or the store being down is a miss, or an answer not stored,
 never the contact's turn. A line names the step and the class of the exception, never the question,
@@ -47,7 +52,8 @@ from typing import (Any, Awaitable, Callable, Collection, Mapping, Optional, Pro
 
 from cogno_anima.types import PipelineContext, committed_this_turn
 
-from cogno_soma.dialogue._reading import positive_int, required_names, text as _text
+from cogno_soma.dialogue._reading import (positive_int, positive_seconds, required_names, seconds,
+                                          text as _text)
 from cogno_soma.dialogue.checklist import BARE_ACKS
 
 __all__ = ["FAILURE_STEPS", "AnswerCache", "AnswerHit", "AnswerScope", "AnswerStore",
@@ -57,7 +63,7 @@ logger = logging.getLogger(__name__)
 
 #: The steps an ``on_failure`` hook is told about, a closed alphabet.
 FAILURE_STEPS: "tuple[str, ...]" = ("lookup_embed", "lookup_store", "store_embed", "store_store",
-                                    "policy")
+                                    "policy", "clock")
 
 _ROUNDING = 1e-6      # how far above 1 the arithmetic takes the cosine of two equal vectors
 
@@ -74,13 +80,20 @@ class AnswerScope:
     ``persona_id`` is the persona whose words the reply is. Before the turn, that is the one the
     session is with. ``room`` is where the reply will be read: the id of the group, or a word of the
     host's for the private conversation. A part nobody knows is left empty, never guessed: the cache
-    is then not used."""
+    is then not used.
+
+    ``knowledge_version`` is a text of the host's that changes whenever the answer could: with the
+    knowledge the persona reads, its instructions, what this contact may read of them, the language
+    it answers in. It is taken when the turn BEGINS, for the lookup and for the store: an answer
+    written while the knowledge was changing then stays under the old version, where nobody looks.
+    A host that has no such text has no cache."""
 
     tenant_id: str
     persona_id: str
     role: str
     contact_id: str
     room: str
+    knowledge_version: str
 
     @property
     def missing(self) -> str:
@@ -101,6 +114,11 @@ class AnswerScope:
             return None
         return json.dumps([getattr(self, part.name) for part in fields(self)], ensure_ascii=False)
 
+    @staticmethod
+    def _keys_of(tenant_id: str) -> str:
+        """The text that every :attr:`key` of this tenant starts with, and no key of another."""
+        return json.dumps([tenant_id], ensure_ascii=False)[:-1] + ", "
+
 
 def _names_somebody(part: Any) -> bool:
     words = _WORD.findall(part.lower()) if isinstance(part, str) else []
@@ -111,7 +129,8 @@ def _names_somebody(part: Any) -> bool:
 class AnswerHit:
     """A stored answer, how close its question is, and how it is to be delivered.
 
-    ``scope`` is the key it was stored under. ``voice_gender``, ``text_only`` and ``language`` are
+    ``scope`` is the key it was stored under. ``stored_at`` is when, in epoch seconds, and an answer
+    that does not say (``0.0``) has expired. ``voice_gender``, ``text_only`` and ``language`` are
     how the persona that wrote it delivers a reply: a hit replays that persona's words, and another
     voice, or a voice where the tenant asked for text, would change who is speaking."""
 
@@ -122,6 +141,7 @@ class AnswerHit:
     voice_gender: str = ""
     text_only: bool = False
     language: str = ""
+    stored_at: float = 0.0
 
 
 # The marks a chat leaves out and types twice. Any other character that is no letter, digit or space
@@ -187,8 +207,12 @@ class AnswerStore(Protocol):
         the entries that ask the :func:`same_question`: a hit that does not is no hit."""
 
     async def put(self, scope: str, embedding: "Sequence[float]", *, text: str, response: str,
-                  delivery: "Optional[Mapping[str, Any]]" = None) -> None:
-        """Record an answer. The same question is refreshed in place."""
+                  stored_at: float, delivery: "Optional[Mapping[str, Any]]" = None) -> None:
+        """Record an answer. The same question is refreshed in place, ``stored_at`` included."""
+
+    async def invalidate(self, prefix: str) -> None:
+        """Forget every entry whose scope starts with ``prefix``, which is compared as it is: no
+        character of it is a pattern."""
 
 
 def _cosine(a: "Sequence[float]", b: "Sequence[float]") -> float:
@@ -204,6 +228,7 @@ class _Entry:
     words: "list[str]"
     embedding: "list[float]"
     response: str
+    stored_at: float = 0.0
     voice_gender: str = ""
     text_only: bool = False
     language: str = ""
@@ -217,7 +242,8 @@ class _Entry:
 class InMemoryAnswerStore:
     """Brute-force cosine inside a scope, in this process. For development, tests and one worker.
 
-    ``max_per_scope`` answers per scope, the oldest out first. ``max_scopes`` scopes, the one written
+    An answer that has expired is never served, and stays until it is asked again, pushed out or
+    invalidated. ``max_per_scope`` answers per scope, the oldest out first. ``max_scopes`` scopes, the one written
     longest ago out first; ``None`` is no limit, and the memory then grows with every contact that
     ever asked something. ``ValueError`` for a limit that is not an ``int`` of 1 or more."""
 
@@ -235,15 +261,16 @@ class InMemoryAnswerStore:
                 continue
             same = entry.text.strip().lower() == needle       # the same text is a certain match
             similarity = 1.0 if same else _cosine(embedding, entry.embedding)
-            if similarity >= threshold and (best is None or similarity > best.similarity):
+            if similarity >= threshold and (
+                    best is None or (similarity, entry.stored_at) > (best.similarity, best.stored_at)):
                 best = AnswerHit(response=entry.response, similarity=similarity,
-                                 question=entry.text, scope=scope,
+                                 question=entry.text, scope=scope, stored_at=entry.stored_at,
                                  voice_gender=entry.voice_gender, text_only=entry.text_only,
                                  language=entry.language)
         return best
 
     async def put(self, scope: str, embedding: "Sequence[float]", *, text: str, response: str,
-                  delivery: "Optional[Mapping[str, Any]]" = None) -> None:
+                  stored_at: float, delivery: "Optional[Mapping[str, Any]]" = None) -> None:
         bucket = self._by_scope.pop(scope, [])
         self._by_scope[scope] = bucket
         words = _asked(text)
@@ -252,12 +279,17 @@ class InMemoryAnswerStore:
             entry = _Entry(text=text, words=words, embedding=[], response="")
             bucket.append(entry)
         entry.text, entry.words, entry.embedding, entry.response = text, words, list(embedding), response
+        entry.stored_at = stored_at
         if delivery:          # a refresh that brings none keeps the delivery already there
             entry.deliver_as(delivery)
         if len(bucket) > self._max:
             del bucket[0]
         if self._max_scopes is not None and len(self._by_scope) > self._max_scopes:
             del self._by_scope[next(iter(self._by_scope))]
+
+    async def invalidate(self, prefix: str) -> None:
+        for scope in [scope for scope in self._by_scope if scope.startswith(prefix)]:
+            del self._by_scope[scope]
 
 
 # The words a message can be made of and still say nothing on its own (pt, en, es, without accents).
@@ -386,6 +418,10 @@ class AnswerCache:
     ``threshold`` is the cosine a stored question needs on top of the :func:`same_question`: above 0
     and up to 1, or ``ValueError``.
 
+    ``max_age_s`` is how many seconds an answer lives, by ``clock``, which gives the time in epoch
+    seconds (``time.time``). An answer that comes from later than now has no age and is not served.
+    ``ValueError`` for an age that is no finite number above zero.
+
     ``cacheable`` is the host's policy over the finished turn, on top of :func:`safe_to_store`. Only
     the literal ``True`` stores.
 
@@ -394,12 +430,14 @@ class AnswerCache:
 
     def __init__(self, store: AnswerStore, *,
                  embed: "Callable[[str], Awaitable[Optional[Sequence[float]]]]", threshold: float,
+                 max_age_s: float, clock: "Callable[[], float]",
                  cacheable: "Callable[[PipelineContext], bool]", forbidden_keys: "Collection[str]",
                  on_failure: "Optional[Callable[[str, Exception], None]]" = None) -> None:
         if (isinstance(threshold, bool) or not isinstance(threshold, (int, float))
                 or not 0 < threshold <= 1):
             raise ValueError("threshold: a cosine above 0 and up to 1")
         self._store, self._embed, self._threshold = store, embed, float(threshold)
+        self._max_age, self._clock = positive_seconds(max_age_s, "max_age_s"), clock
         self._cacheable = cacheable
         self._forbidden = required_names(forbidden_keys, "forbidden_keys")
         self._on_failure = on_failure
@@ -431,16 +469,29 @@ class AnswerCache:
         key = self._key_of(scope)
         if key is None or not self._stands_alone(text, awaiting_confirmation, context_dependent):
             return False
-        reply = self._storable_reply(ctx)
+        now = self._now()
+        reply = self._storable_reply(ctx) if now else ""
         embedding = await self._vector(text, "store_embed") if reply else None
         if embedding is None:
             return False
         try:
-            await self._store.put(key, embedding, text=text, response=reply, delivery=delivery)
+            await self._store.put(key, embedding, text=text, response=reply, stored_at=now,
+                                  delivery=delivery)
         except Exception as exc:      # noqa: BLE001 - the reply is written and paid for
             self._failed("store_store", exc)
             return False
         return True
+
+    async def invalidate(self, tenant_id: str) -> None:
+        """Forget every stored answer of a company, whoever asked and whatever the version.
+
+        For what has to be gone now. It does not take the place of the version: a turn that is
+        running stores its answer after this returns. What the store raises goes through, because an
+        answer that could not be dropped is still there. ``ValueError`` for a tenant that names
+        nobody."""
+        if not _names_somebody(tenant_id):
+            raise ValueError("tenant_id: the id of a company")
+        await self._store.invalidate(AnswerScope._keys_of(tenant_id))
 
     def _storable_reply(self, ctx: PipelineContext) -> str:
         """The reply of this turn, if it may be said again, else ``""``. Read here, with the turn
@@ -474,18 +525,30 @@ class AnswerCache:
     def _is_ours(self, hit: AnswerHit, key: str, text: str) -> bool:
         """The store is somebody else's code. What it returns has to be an answer, stored under this
         very scope, and as close as was asked. Above 1 it is no cosine: a distance, or a
-        percentage. The answer to another question is what a store that only compares vectors
-        returns every day: a miss, and no fault of anybody's."""
+        percentage. An answer that has expired, and the answer to another question, which is
+        what a store that only compares vectors returns, are misses and no fault of anybody's."""
         if getattr(hit, "scope", None) != key:
             reason = "scope"
         elif not self._threshold <= hit.similarity <= 1 + _ROUNDING:     # NaN is neither
             reason = "similarity"
         elif not isinstance(hit.response, str) or not hit.response.strip():
             reason = "empty"
+        elif not seconds(hit.stored_at):
+            reason = "stored_at"
         else:
-            return same_question(hit.question, text)
+            return (0 <= self._now() - hit.stored_at < self._max_age
+                    and same_question(hit.question, text))
         logger.warning("answer_cache_hit_refused reason=%s", reason)
         return False
+
+    def _now(self) -> float:
+        """The time by the caller's clock, or ``0.0`` when it does not say: nothing is stored then,
+        and no answer is young enough."""
+        try:
+            return seconds(self._clock())
+        except Exception as exc:      # noqa: BLE001 - see `lookup`
+            self._failed("clock", exc)
+            return 0.0
 
     async def _vector(self, text: str, step: str) -> "Optional[list[float]]":
         try:

@@ -16,14 +16,14 @@ from cogno_soma.dialogue.answer_cache import (FAILURE_STEPS, AnswerCache, Answer
                                               same_question)
 from tests.unit._dialogue import INF, NAN, finished_turn, fold
 
-PARTS = ("tenant_id", "persona_id", "role", "contact_id", "room")
+PARTS = ("tenant_id", "persona_id", "role", "contact_id", "room", "knowledge_version")
 
 
 def scope(*parts):
     return AnswerScope(**dict(zip(PARTS, parts)))
 
 
-ANA = scope("acme", "shop", "guest", "ana", "private")
+ANA = scope("acme", "shop", "guest", "ana", "private", "v7")
 VECTORS = {"when do you open": [1.0, 0.0], "when, do you open": [0.99, 0.05], "do you deliver": [0.0, 1.0]}
 WRITE = ToolExecution(tool="book", ok=True, side_effect=True, args={}, result="ok")
 
@@ -42,10 +42,24 @@ class Free(AnswerCache):
         return await super().store(*given, awaiting_confirmation=awaiting_confirmation, **facts)
 
 
+NOW, HOUR = 1_900_000_000.0, 3600
+
+
+class Shelf(InMemoryAnswerStore):
+    """A store whose entries were put there now, unless a test says when."""
+
+    async def put(self, *given, stored_at=NOW, **entry):
+        await super().put(*given, stored_at=stored_at, **entry)
+
+
+def shelf(*, max_per_scope=8, max_scopes=None):
+    return Shelf(max_per_scope=max_per_scope, max_scopes=max_scopes)
+
+
 def cache(store=None, *, kind=Free, **changes):
     kwargs = {"embed": embed, "threshold": 0.95, "cacheable": lambda ctx: True, "forbidden_keys": ("sent",),
-              **changes}
-    return kind(store or InMemoryAnswerStore(max_per_scope=8, max_scopes=None), **kwargs)
+              "max_age_s": HOUR, "clock": lambda: NOW, **changes}
+    return kind(store or shelf(), **kwargs)
 
 
 # ── whose answer it is ─────────────────────────────────────────────────────────────────────
@@ -56,7 +70,7 @@ async def test_an_answer_is_said_again_to_the_same_audience_only():
     hit = await mine.lookup(ANA, "when, do you open?")
     assert (hit.response, hit.voice_gender, hit.text_only, hit.language) == ("At nine.", "", False, "")
     assert AnswerHit("r", 1.0, "q", "s").text_only is False
-    for part, other in zip(PARTS, ("other", "clinic", "admin", "bruno", "the garden group")):
+    for part, other in zip(PARTS, ("other", "clinic", "admin", "bruno", "the garden group", "v8")):
         assert await mine.lookup(replace(ANA, **{part: other}), "When do you open?") is None
 
 
@@ -68,9 +82,9 @@ NOBODY = (None, "", " \t", "\u200b", "-", "None", " null", "chat:None", "undefin
 
 
 def test_no_two_scopes_share_a_key():
-    scopes = [scope(*five) for five in itertools.product(SOMEBODY, repeat=5)]
+    scopes = [scope(*six) for six in itertools.product(SOMEBODY[1:], repeat=6)]
     keys = {one.key for one in scopes}
-    assert None not in keys and len(keys) == len(scopes) == 7 ** 5
+    assert None not in keys and len(keys) == len(scopes) == 6 ** 6
 
 
 async def test_whatever_the_parts_are_nobody_reads_the_answer_of_another():
@@ -81,24 +95,24 @@ async def test_whatever_the_parts_are_nobody_reads_the_answer_of_another():
         assert await mine.store(scope(*parts), "When do you open?", finished_turn(ascii(parts))) is True
     asked = answered = 0
     for parts in everybody:
-        for at, other in itertools.product(range(5), (*SOMEBODY, *NOBODY)):
+        for at, other in itertools.product(range(6), (*SOMEBODY, *NOBODY)):
             asking = (*parts[:at], other, *parts[at + 1:])
             hit = await mine.lookup(scope(*asking), "When do you open?")
             assert (hit.response if hit else None) == (ascii(asking) if asking in everybody else None)
             asked, answered = asked + 1, answered + (hit is not None)
-    assert asked == len(everybody) * 90 and len(everybody) * 5 <= answered < asked
+    assert asked == len(everybody) * 108 and len(everybody) * 6 <= answered < asked
 
 
 def test_a_scope_is_written_with_the_names_of_all_its_parts():
     with pytest.raises(TypeError):
-        AnswerScope(tenant_id="acme", persona_id="shop", role="guest", contact_id="ana")
+        AnswerScope(tenant_id="acme", persona_id="shop", role="guest", contact_id="ana", room="private")
     with pytest.raises(TypeError):
-        AnswerScope("acme", "shop", "guest", "ana", "private")
+        AnswerScope("acme", "shop", "guest", "ana", "private", "v7")
 
 
 @pytest.mark.parametrize("asking, part", [
     *[(replace(ANA, **{part: nobody}), part) for part in PARTS for nobody in NOBODY],
-    (scope("acme", "", "", "", ""), "persona_id"), ("acme:ana", "scope"), (None, "scope")], ids=str)
+    (scope("acme", "", "", "", "", ""), "persona_id"), ("acme:ana", "scope"), (None, "scope")], ids=str)
 async def test_a_scope_with_a_part_missing_stores_and_finds_nothing(asking, part, caplog):
     class Untouched:
         def __getattr__(self, name):
@@ -117,9 +131,12 @@ async def test_a_scope_with_a_part_missing_stores_and_finds_nothing(asking, part
     ({"similarity": 0.94}, "similarity"), ({"similarity": NAN}, "similarity"),
     ({"similarity": 97.0}, "similarity"), ({"similarity": 1.5}, "similarity"),
     ({"similarity": INF}, "similarity"),
-    ({"response": " "}, "empty"), ({"response": None}, "empty")], ids=str)
+    ({"response": " "}, "empty"), ({"response": None}, "empty"),
+    *[({"stored_at": unread}, "stored_at") for unread in (0.0, None, NAN, INF, -1, True, "1900000000")]],
+    ids=str)
 async def test_a_store_that_returns_another_answer_is_not_believed(change, reason, caplog):
-    good = {"response": "At nine.", "similarity": 0.95, "question": "opening hours", "scope": ANA.key}
+    good = {"response": "At nine.", "similarity": 0.95, "question": "opening hours", "scope": ANA.key,
+            "stored_at": NOW}
 
     class Store:
         hit = AnswerHit(**good)
@@ -133,6 +150,113 @@ async def test_a_store_that_returns_another_answer_is_not_believed(change, reaso
     with caplog.at_level(logging.DEBUG, logger="cogno_soma"):
         assert await cache(store).lookup(ANA, "Opening hours") is None
     assert [r.getMessage() for r in caplog.records] == [f"answer_cache_hit_refused reason={reason}"]
+
+
+# ── for how long ───────────────────────────────────────────────────────────────────────────
+
+class Clock:
+    def __init__(self, now=NOW):
+        self.now = now
+
+    def __call__(self):
+        return self.now
+
+
+async def test_an_answer_made_from_other_knowledge_is_not_found_and_comes_back_with_it():
+    mine = cache()
+    await mine.store(ANA, "how much is the apron?", finished_turn("Fifty."))
+    risen = replace(ANA, knowledge_version="v8")
+    assert await mine.lookup(risen, "how much is the apron?") is None
+    await mine.store(risen, "how much is the apron?", finished_turn("Sixty."))
+    for asking, price in ((risen, "Sixty."), (ANA, "Fifty.")):
+        assert (await mine.lookup(asking, "how much is the apron?")).response == price
+
+
+async def test_an_answer_lives_as_long_as_the_host_says_and_no_longer(caplog):
+    clock = Clock()
+    mine = cache(clock=clock)
+    await mine.store(ANA, "opening hours", finished_turn("Nine."))
+    with caplog.at_level(logging.DEBUG, logger="cogno_soma"):
+        for at, there in ((0, True), (HOUR - 1, True), (HOUR, False), (HOUR + 1, False), (HOUR * 900, False),
+                          (-1, False), (NAN, False), (None, False)):
+            clock.now = at if at is None else NOW + at
+            assert (await mine.lookup(ANA, "opening hours") is not None) is there, at
+    assert caplog.records == []
+    clock.now = NOW + HOUR
+    await mine.store(ANA, "opening hours", finished_turn("Ten."))
+    clock.now += HOUR - 1
+    hit = await mine.lookup(ANA, "opening hours")
+    assert (hit.response, hit.stored_at) == ("Ten.", NOW + HOUR)
+
+
+async def test_the_age_counts_from_before_the_embedder_and_until_after_it():
+    clock = Clock()
+
+    async def slow(text):
+        clock.now += HOUR / 2
+        return await embed(text)
+
+    mine = cache(clock=clock, embed=slow)
+    assert await mine.store(ANA, "opening hours", finished_turn()) is True
+    assert await mine.lookup(ANA, "opening hours") is None
+
+
+@pytest.mark.parametrize("unread", [None, 0, -5, NAN, INF, True, "noon"], ids=repr)
+async def test_without_the_time_nothing_is_stored_and_nothing_is_young_enough(unread):
+    held = shelf()
+    assert await cache(held, clock=lambda: unread).store(ANA, "opening hours", finished_turn("Ten.")) is False
+    await cache(held).store(ANA, "opening hours", finished_turn("Nine."))
+    assert await cache(held, clock=lambda: unread).lookup(ANA, "opening hours") is None
+    assert (await cache(held).lookup(ANA, "opening hours")).response == "Nine."
+
+
+@pytest.mark.parametrize("age", [0, -1, NAN, INF, True, None, "60"], ids=repr)
+def test_an_age_that_is_no_length_of_time_is_refused(age):
+    with pytest.raises(ValueError, match="max_age_s"):
+        cache(max_age_s=age)
+
+
+def test_the_age_and_the_clock_are_required():
+    for left_out in ("max_age_s", "clock"):
+        given = {"embed": embed, "threshold": 0.95, "cacheable": lambda ctx: True, "forbidden_keys": (),
+                 "max_age_s": HOUR, "clock": lambda: NOW}
+        del given[left_out]
+        with pytest.raises(TypeError, match=left_out):
+            AnswerCache(shelf(), **given)
+
+
+async def test_a_company_can_take_back_everything_that_was_said_in_its_name():
+    mine, tenants = cache(), ("acme", "acme shop", 'acme", "shop', "acm", "acme%", "Acme")
+    scopes = [replace(ANA, tenant_id=tenant, contact_id=contact, knowledge_version=version)
+              for tenant in tenants for contact in ("ana", "bruno") for version in ("v7", "v8")]
+    for gone in tenants:
+        for one in scopes:
+            assert await mine.store(one, "opening hours", finished_turn(one.tenant_id)) is True
+        await mine.invalidate(gone)
+        assert {one.tenant_id for one in scopes if await mine.lookup(one, "opening hours")} == (
+            set(tenants) - {gone})
+
+
+@pytest.mark.parametrize("nobody", NOBODY, ids=repr)
+async def test_nobody_is_no_company_to_take_anything_back(nobody):
+    with pytest.raises(ValueError, match="tenant_id"):
+        await cache().invalidate(nobody)
+
+
+async def test_an_answer_that_could_not_be_taken_back_is_not_a_silence():
+    seen = []
+    with pytest.raises(OSError):
+        await cache(Down(), on_failure=lambda *told: seen.append(told)).invalidate("acme")
+    assert seen == []
+
+
+async def test_of_two_equally_close_answers_the_later_one():
+    for first, second in ((1, 2), (2, 1)):
+        store = shelf()
+        await store.put("s", [1.0], text="minha avó vem", response="1", stored_at=NOW + first)
+        await store.put("s", [1.0], text="minha avô vem", response="2", stored_at=NOW + second)
+        hit = await store.lookup("s", [1.0], text="minha avo vem", threshold=0.5)
+        assert hit.stored_at == NOW + 2
 
 
 # ── which messages, and when ───────────────────────────────────────────────────────────────
@@ -153,7 +277,7 @@ ON_ITS_OWN = ["qual é o horário de sábado?", "a loja está aberta no domingo?
 @pytest.mark.parametrize("message", DEPENDENT, ids=ascii)
 async def test_a_message_that_needs_the_one_before_it_is_never_stored_and_never_answered(message, caplog):
     assert depends_on_the_conversation(message) is True
-    held = InMemoryAnswerStore(max_per_scope=8, max_scopes=None)
+    held = shelf()
     await held.put(ANA.key, [0.5, 0.5], text=message or "", response="Booked.")      # by an older release
     mine = cache(held)
     with caplog.at_level(logging.DEBUG, logger="cogno_soma"):
@@ -189,7 +313,7 @@ def test_accents_decomposed_and_long_messages_read_the_same():
     ({"awaiting_confirmation": 0}, ["answer_cache_hold_unknown"]), ({"awaiting_confirmation": True}, [])],
     ids=["left out", "none", "no boolean", "one waits"])
 async def test_nothing_is_stored_or_answered_while_a_proposal_waits(facts, told, caplog):
-    held = InMemoryAnswerStore(max_per_scope=8, max_scopes=None)
+    held = shelf()
     await cache(held).store(ANA, "opening hours", finished_turn("Nine."))
     mine = cache(held, kind=AnswerCache)
     with caplog.at_level(logging.DEBUG, logger="cogno_soma"):
@@ -358,7 +482,7 @@ def test_what_says_nothing_does_not(one, other):
 async def test_a_store_that_only_compares_vectors_is_no_fault_and_no_answer(caplog):
     class Closest(InMemoryAnswerStore):
         async def lookup(self, scope, embedding, *, text, threshold):
-            return AnswerHit("Two lessons a week.", 0.99, "2 students", scope)
+            return AnswerHit("Two lessons a week.", 0.99, "2 students", scope, stored_at=NOW)
 
     store = Closest(max_per_scope=8, max_scopes=None)
     with caplog.at_level(logging.DEBUG, logger="cogno_soma"):
@@ -385,7 +509,7 @@ async def test_the_closest_question_answers_and_a_far_one_does_not():
 
 
 async def test_a_vector_of_another_size_or_with_no_length_matches_nothing():
-    store = InMemoryAnswerStore(max_per_scope=8, max_scopes=None)
+    store = shelf()
     await store.put("s", [0.0, 0.0], text="zero", response="z")
     await store.put("s", [], text="none", response="n")
     await store.put("s", [1.0, 1.0, 0.0], text="three", response="t")
@@ -399,7 +523,7 @@ async def test_a_vector_of_another_size_or_with_no_length_matches_nothing():
     ([5.0, 0.0], [0.5, 0.0], 1.0), ([1.0, 1.0], [1.0, 0.0], 0.5 ** 0.5), ([2.0, 0.0], [-3.0, 0.0], None),
     ([2.0, 0.0], [0.0, 9.0], None)], ids=str)
 async def test_how_long_a_vector_is_says_nothing_about_the_question(asked, stored, cosine):
-    store = InMemoryAnswerStore(max_per_scope=8, max_scopes=None)
+    store = shelf()
     await store.put("s", stored, text="opening hours", response="r")
     hit = await store.lookup("s", asked, text="opening hours?", threshold=0.7)
     assert (hit.similarity if hit else None) == (None if cosine is None else pytest.approx(cosine))
@@ -407,7 +531,7 @@ async def test_how_long_a_vector_is_says_nothing_about_the_question(asked, store
 
 
 async def test_a_question_is_the_same_whatever_its_case_and_its_edges():
-    store = InMemoryAnswerStore(max_per_scope=8, max_scopes=None)
+    store = shelf()
     await store.put("s", [1.0], text=" One ", response="first")
     await store.put("s", [0.0], text="oNE  ", response="second")
     assert (await store.lookup("s", [0.0], text="ONE\n", threshold=1.0)).response == "second"
@@ -415,7 +539,7 @@ async def test_a_question_is_the_same_whatever_its_case_and_its_edges():
 
 
 async def test_a_question_asked_again_replaces_the_one_that_was_there():
-    store = InMemoryAnswerStore(max_per_scope=2, max_scopes=None)
+    store = shelf(max_per_scope=2)
     for text in ("other", "quando você abre?", "Quando voce abre"):
         await store.put("s", [1.0], text=text, response=text)
     hit = await store.lookup("s", [1.0], text="quando você abre", threshold=0.5)
@@ -424,7 +548,7 @@ async def test_a_question_asked_again_replaces_the_one_that_was_there():
 
 
 async def test_a_word_without_accents_that_may_be_two_words_gets_the_closest_answer():
-    store = InMemoryAnswerStore(max_per_scope=8, max_scopes=None)
+    store = shelf()
     await store.put("s", [1.0, 0.0], text="minha avó vem", response="she")
     await store.put("s", [0.0, 1.0], text="minha avô vem", response="he")
     for vector, response in (([0.9, 0.5], "she"), ([0.5, 0.9], "he")):
@@ -444,7 +568,7 @@ async def test_an_answer_keeps_how_it_is_delivered():
 
 
 async def test_the_oldest_answer_and_the_oldest_scope_go_first():
-    store = InMemoryAnswerStore(max_per_scope=2, max_scopes=2)
+    store = shelf(max_per_scope=2, max_scopes=2)
 
     async def there(scope, text):
         return await store.lookup(scope, [0.0], text=text, threshold=1.0) is not None
@@ -481,7 +605,11 @@ class Down:
     async def lookup(self, *args, **kwargs):
         raise OSError("ana asked when do you open")
 
-    put = lookup
+    put = invalidate = lookup
+
+
+def broken_clock():
+    raise TimeoutError("ana")
 
 
 async def broken_embed(text):
@@ -495,7 +623,7 @@ def broken_policy(ctx):
 FAILURES = [({"embed": broken_embed}, "lookup_embed", "ConnectionError"),
             ({"embed": broken_embed}, "store_embed", "ConnectionError"),
             ({"store": Down()}, "lookup_store", "OSError"), ({"store": Down()}, "store_store", "OSError"),
-            ({"cacheable": broken_policy}, "policy", "KeyError")]
+            ({"cacheable": broken_policy}, "policy", "KeyError"), ({"clock": broken_clock}, "clock", "TimeoutError")]
 
 
 @pytest.mark.parametrize("changes, step, error", FAILURES, ids=[step for _c, step, _e in FAILURES])
@@ -521,7 +649,7 @@ async def test_an_embedder_that_is_not_available_is_a_quiet_miss(caplog):
     async def none(text):
         return None
 
-    store = InMemoryAnswerStore(max_per_scope=8, max_scopes=None)
+    store = shelf()
     await cache(store).store(ANA, "Opening hours", finished_turn())
     with caplog.at_level(logging.DEBUG, logger="cogno_soma"):
         assert await cache(store, embed=none).lookup(ANA, "Opening hours") is None
