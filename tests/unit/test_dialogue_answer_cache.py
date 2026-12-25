@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import itertools
 import logging
+import random
+from dataclasses import replace
 
 import pytest
 
@@ -12,7 +14,14 @@ from cogno_soma.dialogue.answer_cache import (FAILURE_STEPS, AnswerCache, Answer
                                               AnswerStore, InMemoryAnswerStore, safe_to_store)
 from tests.unit._dialogue import INF, NAN, finished_turn
 
-ANA = AnswerScope("acme", "shop", "ana")
+PARTS = ("tenant_id", "persona_id", "role", "contact_id", "room")
+
+
+def scope(*parts):
+    return AnswerScope(**dict(zip(PARTS, parts)))
+
+
+ANA = scope("acme", "shop", "guest", "ana", "private")
 VECTORS = {"when do you open": [1.0, 0.0], "opening hours": [0.99, 0.05], "do you deliver": [0.0, 1.0]}
 WRITE = ToolExecution(tool="book", ok=True, side_effect=True, args={}, result="ok")
 
@@ -35,43 +44,64 @@ async def test_an_answer_is_said_again_to_the_same_audience_only():
     hit = await mine.lookup(ANA, "opening hours")
     assert (hit.response, hit.voice_gender, hit.text_only, hit.language) == ("At nine.", "", False, "")
     assert AnswerHit("r", 1.0, "q", "s").text_only is False
-    for other in (AnswerScope("acme", "shop", "bruno"), AnswerScope("other", "shop", "ana"),
-                  AnswerScope("acme", "clinic", "ana"), AnswerScope("acme", "", "ana", any_persona=True),
-                  AnswerScope("acme", "shop", "ana:admin")):
-        assert await mine.lookup(other, "When do you open?") is None
+    for part, other in zip(PARTS, ("other", "clinic", "admin", "bruno", "the garden group")):
+        assert await mine.lookup(replace(ANA, **{part: other}), "When do you open?") is None
+
+
+# Each part with two that differ only in their case or in their edges, two that a separator could move
+# into the part beside it, one that JSON writes as it writes the character beside it, and ones that
+# name nobody.
+SOMEBODY = ("a", "A", "a ", "a:a", 'a", "a', "\U0001f600a", "\ud83d\ude00a")
+NOBODY = (None, "", " \t", "\u200b", "-", "None", " null", "chat:None", "undefined", 7, float("nan"))
 
 
 def test_no_two_scopes_share_a_key():
-    parts = ["a", "b", "a:b", 'a", "b', "a,b", "null", "[", "a b"]
-    scopes = [AnswerScope(*three) for three in itertools.product(parts, repeat=3)]
-    shared = [AnswerScope(t, p, u, any_persona=True) for t, u in itertools.product(parts, repeat=2)
-              for p in ("", "a")]
-    keys = {scope.key for scope in scopes}
-    assert None not in keys and len(keys) == len(scopes)
-    assert len({scope.key for scope in shared}) == len(shared) // 2          # the persona is ignored
-    assert not keys & {scope.key for scope in shared}
+    scopes = [scope(*five) for five in itertools.product(SOMEBODY, repeat=5)]
+    keys = {one.key for one in scopes}
+    assert None not in keys and len(keys) == len(scopes) == 7 ** 5
 
 
-@pytest.mark.parametrize("scope", [
-    AnswerScope("", "shop", "ana"), AnswerScope("acme", "", "ana"), AnswerScope("acme", "shop", ""),
-    AnswerScope("acme", "shop", " "), AnswerScope("acme", None, "ana"), AnswerScope("acme", "shop", 7),
-    AnswerScope("acme", "", "ana", any_persona="yes"), AnswerScope("", "", "ana", any_persona=True),
-    AnswerScope("acme", "", "", any_persona=True), "acme:ana", None], ids=str)
-async def test_a_scope_with_a_part_missing_stores_and_finds_nothing(scope, caplog):
+async def test_whatever_the_parts_are_nobody_reads_the_answer_of_another():
+    chosen = random.Random(7)
+    everybody = {tuple(chosen.choice(SOMEBODY) for _ in PARTS) for _ in range(400)}
+    mine = cache()
+    for parts in everybody:
+        assert await mine.store(scope(*parts), "When do you open?", finished_turn(ascii(parts))) is True
+    asked = answered = 0
+    for parts in everybody:
+        for at, other in itertools.product(range(5), (*SOMEBODY, *NOBODY)):
+            asking = (*parts[:at], other, *parts[at + 1:])
+            hit = await mine.lookup(scope(*asking), "When do you open?")
+            assert (hit.response if hit else None) == (ascii(asking) if asking in everybody else None)
+            asked, answered = asked + 1, answered + (hit is not None)
+    assert asked == len(everybody) * 90 and len(everybody) * 5 <= answered < asked
+
+
+def test_a_scope_is_written_with_the_names_of_all_its_parts():
+    with pytest.raises(TypeError):
+        AnswerScope(tenant_id="acme", persona_id="shop", role="guest", contact_id="ana")
+    with pytest.raises(TypeError):
+        AnswerScope("acme", "shop", "guest", "ana", "private")
+
+
+@pytest.mark.parametrize("asking, part", [
+    *[(replace(ANA, **{part: nobody}), part) for part in PARTS for nobody in NOBODY],
+    (scope("acme", "", "", "", ""), "persona_id"), ("acme:ana", "scope"), (None, "scope")], ids=str)
+async def test_a_scope_with_a_part_missing_stores_and_finds_nothing(asking, part, caplog):
     class Untouched:
         def __getattr__(self, name):
             raise AssertionError(name)
 
     mine = cache(Untouched())
     with caplog.at_level(logging.DEBUG, logger="cogno_soma"):
-        assert await mine.lookup(scope, "When do you open?") is None
-        assert await mine.store(scope, "When do you open?", finished_turn()) is False
+        assert await mine.lookup(asking, "When do you open?") is None
+        assert await mine.store(asking, "When do you open?", finished_turn()) is False
     assert [(r.levelname, r.getMessage()) for r in caplog.records] == [
-        ("WARNING", "answer_cache_scope_refused")] * 2
+        ("WARNING", f"answer_cache_scope_refused part={part}")] * 2
 
 
 @pytest.mark.parametrize("change, reason", [
-    ({"scope": AnswerScope("acme", "shop", "bruno").key}, "scope"), ({"scope": ""}, "scope"),
+    ({"scope": replace(ANA, contact_id="bruno").key}, "scope"), ({"scope": ""}, "scope"),
     ({"similarity": 0.94}, "similarity"), ({"similarity": NAN}, "similarity"),
     ({"similarity": 97.0}, "similarity"), ({"similarity": 1.5}, "similarity"),
     ({"similarity": INF}, "similarity"),

@@ -4,13 +4,12 @@ The cheapest turn is the one you do not run. When a contact asks again what was 
 stored reply goes out. A wrong stored reply is worse than a missing one, so every doubt here is a
 MISS, and the turn runs.
 
-**Whose answer it is.** :class:`AnswerScope` names the tenant, the persona that answers and the
-AUDIENCE, which is whoever may read each other's answers. All three are required. A scope with one of
-them missing has no key: nothing is looked up under it and nothing is stored. The audience is one
-contact unless the host decides otherwise, and where an answer depends on what the contact may see,
-their role belongs in it too: a reply given to an administrator is not an answer for the guest that
-the same person is tomorrow. A hit is checked again when it comes back: it has to carry the key that
-was asked for.
+**Whose answer it is.** :class:`AnswerScope` has five parts, all required: the tenant, the persona
+that answers, the role the contact has, the contact, and the room the reply goes to. A reply given to
+an administrator is no answer for the guest that the same person is tomorrow, and one given in private
+is no answer for a group. A scope with a part missing has no key: nothing is looked up under it and
+nothing is stored. A hit is checked again when it comes back: it has to carry the key that was asked
+for.
 
 **What is stored.** Only a turn that did nothing. :func:`safe_to_store` refuses a turn that wrote
 (on ANY attempt of the correction loop, not only on the one that survived), that holds something for
@@ -28,7 +27,8 @@ from __future__ import annotations
 import json
 import logging
 import math
-from dataclasses import dataclass
+import re
+from dataclasses import dataclass, fields
 from typing import (Any, Awaitable, Callable, Collection, Mapping, Optional, Protocol, Sequence,
                     runtime_checkable)
 
@@ -48,31 +48,49 @@ FAILURE_STEPS: "tuple[str, ...]" = ("lookup_embed", "lookup_store", "store_embed
 _ROUNDING = 1e-6      # how far above 1 the arithmetic takes the cosine of two equal vectors
 
 
-@dataclass(frozen=True)
-class AnswerScope:
-    """Whose stored answers a turn may read. See the module.
+#: What the absence of an id looks like once somebody has written it into a text.
+_NOBODY = frozenset({"none", "null", "undefined"})
+_WORD = re.compile(r"[^\W_]+")
 
-    ``any_persona=True`` shares one contact's answers between every persona of the tenant, and
-    ``persona_id`` is then ignored. It is unsafe where personas differ in what they know or may say:
-    the contact changes agent and is answered by the one they left. A host sets it when it looks an
-    answer up before it knows which persona will run."""
+
+@dataclass(frozen=True, kw_only=True)
+class AnswerScope:
+    """Whose stored answers a turn may read. See the module. Every part is required, by name.
+
+    ``persona_id`` is the persona whose words the reply is. Before the turn, that is the one the
+    session is with. ``room`` is where the reply will be read: the id of the group, or a word of the
+    host's for the private conversation. A part nobody knows is left empty, never guessed: the cache
+    is then not used."""
 
     tenant_id: str
     persona_id: str
-    audience: str
-    any_persona: bool = False
+    role: str
+    contact_id: str
+    room: str
+
+    @property
+    def missing(self) -> str:
+        """The first part that names nobody, or ``""``: what is no text, a text without a letter or a
+        digit, and one with the word ``None``, ``null`` or ``undefined`` in it, which is how an id that
+        was not there comes out of a format string. Two contacts without an id are not one contact."""
+        return next((part.name for part in fields(self)
+                     if not _names_somebody(getattr(self, part.name))), "")
 
     @property
     def key(self) -> Optional[str]:
-        """The key of this scope in a store, or ``None`` when a part of it is missing.
+        """The key of this scope in a store, or ``None`` when a part of it is :attr:`missing`.
 
-        The parts are written so that no two scopes share a key, whatever is inside them: with a
-        separator, tenant ``a:b`` and contact ``c`` would be tenant ``a`` and contact ``b:c``."""
-        shared = self.any_persona is True
-        parts = [self.tenant_id, self.audience, *([] if shared else [self.persona_id])]
-        if not all(isinstance(part, str) and part.strip() for part in parts):
+        The parts are compared as they are, case and spaces included, and written so that no two
+        scopes share a key, whatever is inside them: with a separator, tenant ``a:b`` and persona
+        ``c`` would be tenant ``a`` and persona ``b:c``."""
+        if self.missing:
             return None
-        return json.dumps([self.tenant_id, None if shared else self.persona_id, self.audience])
+        return json.dumps([getattr(self, part.name) for part in fields(self)], ensure_ascii=False)
+
+
+def _names_somebody(part: Any) -> bool:
+    words = _WORD.findall(part.lower()) if isinstance(part, str) else []
+    return bool(words) and _NOBODY.isdisjoint(words)
 
 
 @dataclass(frozen=True)
@@ -269,10 +287,12 @@ class AnswerCache:
 
     @staticmethod
     def _key_of(scope: AnswerScope) -> Optional[str]:
-        key = scope.key if isinstance(scope, AnswerScope) else None
-        if key is None:
-            logger.warning("answer_cache_scope_refused")
-        return key
+        if not isinstance(scope, AnswerScope):
+            logger.warning("answer_cache_scope_refused part=%s", "scope")
+            return None
+        if scope.missing:
+            logger.warning("answer_cache_scope_refused part=%s", scope.missing)
+        return scope.key
 
     def _is_ours(self, hit: AnswerHit, key: str) -> bool:
         """The store is somebody else's code. What it returns has to be an answer, stored under this

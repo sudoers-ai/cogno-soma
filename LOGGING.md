@@ -79,7 +79,7 @@ line carries a traceback.
 | `cogno_soma.dialogue.checklist` | `checklist_request_unread` (`error`) | WARNING | the host's predicate "does this message ask for somebody else?" raised; the message closed no item |
 | `cogno_soma.dialogue.satisfaction` | `closing_question_unread` (`error`) | WARNING | deciding whether to ask the closing question raised; the reply went out without it |
 | `cogno_soma.dialogue.answer_cache` | `answer_cache_failed` (`step=lookup_embed\|lookup_store\|store_embed\|store_store\|policy`, `error`) | WARNING | the embedder, the store or the host's policy raised, and it was a miss, or an answer not stored. With an `on_failure` hook the hook is told instead, and this line is about the hook that raised |
-| `cogno_soma.dialogue.answer_cache` | `answer_cache_scope_refused` | WARNING | a lookup or a store with a tenant, a persona or an audience missing; nothing was read or written |
+| `cogno_soma.dialogue.answer_cache` | `answer_cache_scope_refused` (`part=tenant_id\|persona_id\|role\|contact_id\|room\|scope`) | WARNING | a lookup or a store with that part of the scope missing (the first, when several are), or with something that is no scope; nothing was read or written |
 | `cogno_soma.dialogue.answer_cache` | `answer_cache_hit_refused` (`reason=scope\|similarity\|empty`) | WARNING | the store returned an answer of another scope, less close than was asked, or with no text; the turn runs |
 | `cogno_soma.dialogue.consult` | `consult_undecided` (`error`) | WARNING | the host's decision of whom to consult raised; nobody is consulted |
 | `cogno_soma.dialogue.pending` | `pending_ask_unread` (`error`) | DEBUG | the turn's tool records could not be read; nothing is carried to the next turn |
@@ -142,7 +142,7 @@ No message formats user text, a prompt, a tool argument or gathered data.
   caller's event, not soma's): every `key=value` field on it is first put through a closed
   alphabet (letters, digits, `_ . : -`, ≤ 64 chars) and anything else becomes `<redacted:TYPE>`,
   so a sentence, a path or a secret passed as a field never reaches the log.
-- The lines of `cogno_soma.dialogue` carry closed tokens (`step`, `reason`) and `error`, the CLASS
+- The lines of `cogno_soma.dialogue` carry closed tokens (`step`, `reason`, `part`) and `error`, the CLASS
   of an exception. Never what it said, a question, a reply, a scope or a name.
 - `run_self_read` writes INFO lines on the caller's own `event` and logger, absent from the table
   for the same reason: `event=%s outcome=%s`, with `reason=` on a skip and `error=` on a failure.
