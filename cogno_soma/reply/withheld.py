@@ -15,8 +15,9 @@ something could not be confirmed.
   from an objection is not something a deterministic rule reads safely. A value the critique cites
   and a read holds STAYS, whatever the critique says about it.
 * **A total stays when the arithmetic comes out**, over values written with the SAME unit: the sum
-  of values the reply lists one after the other and the turn holds, or of all the ones that were
-  read, in a sentence that says it is a total.
+  of ALL the parts the reply lists and the turn holds, repeats included, or of all the ones that were
+  read, in a sentence that says it is a total. A sum of some of the parts is no total, and when a
+  total goes, a sum the reply made of some of its parts goes with it. The parts a read holds stay.
   An amount the reply lists times the units of time it lists ("$ 80 an hour, 3 hours") counts too. A
   room number and a day are no price, whatever they add up to, and neither is a number with no unit.
 * **A sentence goes whole or stays whole**, and it only ends where that is sure (``_passages``): the
@@ -54,6 +55,7 @@ from __future__ import annotations
 
 import logging
 import re
+from collections import Counter
 from dataclasses import dataclass
 from decimal import Context, Decimal, localcontext
 from typing import Any, Callable, Iterable, Mapping, Optional, Sequence
@@ -63,13 +65,13 @@ from cogno_anima.verdict import VERDICT_BOOLEAN
 
 from cogno_soma.pipeline import LEDGER_REPAIRS, LEDGER_VERDICT_READ
 from cogno_soma.reply._in_digits import (announced_prices, day_names, days_of, hours_meant,
-                                         in_digits, visible)
+                                         in_digits, visible, without_other_kinds)
 from cogno_soma.reply._name_words import NOT_A_NAME
 from cogno_soma.reply._passages import ABBREVIATIONS, passages, plain, without_numbering
 from cogno_soma.reply._references import asks, with_what_goes
 from cogno_soma.reply.protocols import (Executions, RecordNet, count_net, judge_exhausted,
                                         positive_int)
-from cogno_soma.reply.provenance import ValueKey, ValueReader, declared_texts
+from cogno_soma.reply.provenance import BARE_NUMBER, ValueKey, ValueReader, declared_texts
 
 logger = logging.getLogger(__name__)
 
@@ -104,7 +106,7 @@ _DOMAIN = re.compile(r"[\w-]+\.[\w.-]+\b")
 
 # A sentence that says it adds up. Portuguese, English and Spanish, without accents.
 _A_TOTAL = re.compile(r"\b(?:tota(?:l|is|les|ls|liza\w*)|soma\w*|sum\w*|suma\w*|juntos?|juntas?|together|"
-                      r"altogether|(?:in|ao|en)\s+(?:all|todo|total)|add\w*\s+up)\b")
+                      r"altogether|(?:in|ao|en)\s+(?:all|todo|total)|tudo|add\w*\s+up)\b|=")
 _A_WORD = re.compile(r"[^\W\d_]{2,}")
 _TOKEN = re.compile(r"\S+")
 # An abbreviation, where a dot says it is one ("Av. Azul"). "Max" is a name with no dot after it.
@@ -112,9 +114,7 @@ _ABBREVIATED = re.compile(r"([^\W\d_]{2,})\.(?=\s*\S)")
 # A field of a machine's text that is a few words in small letters: ``"teacher": "ana lemos"``.
 _WORDS = r"[^\W\d_]+(?:[ '-][^\W\d_]+){0,3}"
 _A_FIELD = re.compile(rf"""["']({_WORDS})["']|[:=|]\s*({_WORDS})\s*(?=[|,;\n}}\]]|$)|^({_WORDS})$""", re.MULTILINE)
-# Above this many values with one unit, only the sum of ALL of them is tried.
-_PARTS_MAX = 100
-# The same for the parts of a product.
+# How many amounts, and how many units of time, a product is tried with.
 _FACTORS_MAX = 12
 # The arithmetic of a derivation: the default precision, and no trap. A result out of range is not
 # a number, and equals no total.
@@ -173,18 +173,38 @@ def _quantity(key: ValueKey, reader: ValueReader) -> "Optional[tuple[str, Decima
 
 
 class _Totals:
-    """What the values the reply ``listed``, in its order, and the ones that were ``read`` add up
-    to. Built once per reply.
+    """What the values the reply ``listed`` and the ones that were ``read`` add up to. Built once per
+    reply.
+
+    ``listed`` has, passage by passage, every value in the order it is written, repeats included, and
+    whether the turn holds it. A total is the sum of ALL the parts since the last total, or since the
+    start, or of the ones that follow it. A sum of some of them is not one: "$ 80, $ 40 and $ 80" is $ 200,
+    and never $ 120. Neither is a sum with a part nobody read.
+
+    A price said twice may be two parts, or one that is said again. It counts as many times as one
+    passage says it ("$ 80 + $ 40 + $ 80") or one source has it (``seen``). Said more often than that
+    nothing is known, unless the sentence of the total writes its parts again.
 
     The sum of ALL the read ones is a total only where the sentence calls it one: the two prices of
     a list also add up to something."""
 
-    def __init__(self, listed: "Iterable[ValueKey]", read: "Iterable[ValueKey]",
-                 reader: ValueReader) -> None:
-        self._listed, self._read = list(dict.fromkeys(listed)), list(dict.fromkeys(read))
+    def __init__(self, listed: "Sequence[Sequence[tuple[ValueKey, bool]]]", read: "Sequence[ValueKey]",
+                 seen: "Mapping[ValueKey, int]", reader: ValueReader) -> None:
         self._reader = reader
+        self._listed: "list[tuple[str, Decimal, bool, int]]" = [
+            (*quantity, held, at) for at, passage in enumerate(listed) for key, held in passage
+            if (quantity := _quantity(key, reader)) is not None]
+        self._factors = [key for passage in listed for key, held in passage if held]
+        self._read = [quantity for key in read if (quantity := _quantity(key, reader)) is not None]
+        self._times: "Counter[tuple[str, Decimal]]" = Counter()
+        for key, times in seen.items():
+            if (quantity := _quantity(key, reader)) is not None:
+                self._times[quantity] = max(self._times[quantity], times)
+        for (unit, number, _, _), times in Counter(self._listed).items():
+            self._times[unit, number] = max(self._times[unit, number], times)
         self._totals: "Optional[frozenset[tuple[str, Decimal]]]" = None
         self._read_total: "frozenset[tuple[str, Decimal]]" = frozenset()
+        self._unread: "set[tuple[str, Decimal]]" = set()               # neither a part nor a total
 
     def derives(self, key: ValueKey, sentence: str) -> bool:
         target = _quantity(key, self._reader)
@@ -192,40 +212,83 @@ class _Totals:
             return False
         if self._totals is None:
             with localcontext(_ARITHMETIC):
-                self._totals = frozenset(t for t in self._all() if t[1].is_finite())
-                self._read_total = frozenset(
-                    (unit, sum(parts, Decimal(0))) for unit, parts in self._by_unit(self._read).items()
-                    if len(parts) > 1)
+                units = {unit for unit, *_ in self._listed}
+                self._totals = frozenset(t for t in (*(sums for unit in units for sums in self._sums(unit)),
+                                                     *self._products()) if t[1].is_finite())
+                parts = {unit: [n for u, n in self._read if u == unit] for unit, _ in self._read}
+                self._read_total = frozenset((unit, sum(ns, Decimal(0))) for unit, ns in parts.items() if len(ns) > 1)
         return target in self._totals or (
-            target in self._read_total and _A_TOTAL.search(plain(sentence)) is not None)
+            target in self._read_total and _A_TOTAL.search(plain(sentence)) is not None
+            and not any(unit == target[0] and number != target[1] for unit, number in self._unread))
 
-    def _by_unit(self, keys: "list[ValueKey]") -> "dict[str, list[Decimal]]":
-        out: "dict[str, list[Decimal]]" = {}
-        for key in keys:
-            quantity = _quantity(key, self._reader)
-            if quantity is not None:
-                out.setdefault(quantity[0], []).append(quantity[1])
-        return out
+    def _sums(self, unit: str) -> "Iterable[tuple[str, Decimal]]":
+        """The totals the reply writes, of one unit, that come out."""
+        listed = [(number, held, at) for u, number, held, at in self._listed if u == unit]
+        own: "dict[int, Counter[Decimal]]" = {}
+        for number, held, at in listed:
+            if held:
+                own.setdefault(at, Counter())[number] += 1
+        since, all_of_them = _Parts(unit, self._times), _Parts(unit, self._times)
+        for i, (number, held, at) in enumerate(listed):
+            restated = own.get(at, Counter())
+            if held:
+                all_of_them.add(number)
+                if number != since.total(restated):                   # else a total the turn holds too
+                    since.add(number)
+                continue
+            after = _Parts(unit, self._times)
+            for follows, a_part, _ in listed[i + 1:] if since.empty else ():
+                if not a_part:
+                    break
+                after.add(follows)
+            if number in (since.total(restated), all_of_them.total(restated), after.total(restated)):
+                yield unit, number
+                since = _Parts(unit, self._times)
+            else:
+                since.known = all_of_them.known = False
+                self._unread.add((unit, number))
 
-    def _all(self) -> "Iterable[tuple[str, Decimal]]":
-        listed = self._by_unit(self._listed)
-        for unit, parts in listed.items():
-            if len(parts) > 1:
-                yield unit, sum(parts, Decimal(0))
-        for unit, parts in listed.items():
-            for first in range(len(parts) if len(parts) <= _PARTS_MAX else 0):
-                total = parts[first]
-                for part in parts[first + 1:]:
-                    total += part
-                    yield unit, total
-        amounts = listed.get("money", [])[:_FACTORS_MAX]
-        times = [key[1] for key in self._listed
-                 if key[0] == "unit" and isinstance(key[1], Decimal)][:_FACTORS_MAX]
+    def _products(self) -> "Iterable[tuple[str, Decimal]]":
+        distinct = list(dict.fromkeys(self._factors))
+        amounts = [quantity[1] for key in distinct if key[0] == "money"
+                   and (quantity := _quantity(key, self._reader)) is not None][:_FACTORS_MAX]
+        times = [key[1] for key in distinct if key[0] == "unit" and isinstance(key[1], Decimal)][:_FACTORS_MAX]
         for amount in amounts:
             for i, time in enumerate(times):
                 yield "money", amount * time
                 for other in times[i + 1:]:
                     yield "money", amount * time * other
+
+
+class _Parts:
+    """Parts of one unit, added up."""
+
+    def __init__(self, unit: str, times: "Mapping[tuple[str, Decimal], int]") -> None:
+        self._unit, self._times = unit, times
+        self._said: "Counter[Decimal]" = Counter()
+        self._sum, self._counted, self._again = Decimal(0), 0, False
+        self.known = True                                             # no part among them that nobody read
+
+    @property
+    def empty(self) -> bool:
+        return not self._said
+
+    def add(self, number: Decimal) -> None:
+        self._said[number] += 1
+        if self._said[number] <= self._times.get((self._unit, number), 0):
+            self._sum += number
+            self._counted += 1
+        else:
+            self._again = True
+
+    def total(self, restated: "Mapping[Decimal, int]") -> "Optional[Decimal]":
+        """Their sum, and ``None`` when it is not known. ``restated``: what the sentence of the total
+        lists itself."""
+        if not self.known or self._counted < 2 or self._again and any(
+                restated.get(number, 0) != min(times, self._times.get((self._unit, number), 0))
+                for number, times in self._said.items()):
+            return None
+        return self._sum
 
 
 def _read_evidence(ctx: Any, executions: Executions) -> str:
@@ -235,7 +298,7 @@ def _read_evidence(ctx: Any, executions: Executions) -> str:
                if getattr(call, "ok", None) is True
                and getattr(call, "side_effect", False) is not True
                and getattr(call, "tool_mutating", None) is not True)
-    return "\n".join(r for r in results if r)
+    return "\n".join(dict.fromkeys(r for r in results if r))         # the same read twice is one read
 
 
 def _email_at(text: str, at: int, start: int) -> "Optional[tuple[int, int]]":
@@ -348,7 +411,7 @@ class _Read:
     def __init__(self, texts: "Iterable[tuple[str, bool]]", reader: ValueReader, *,
                  twelve: bool = True) -> None:
         self._reader = reader
-        written = [(_written(text), machine) for text, machine in texts]
+        written = self._written = [(_written(text), machine) for text, machine in texts]
         self._sources = [reader.source_from_text("text", text, machine=machine)
                          for text, machine in written]
         keys = [key for source in self._sources for key in source.keys]
@@ -364,6 +427,16 @@ class _Read:
 
     def holds(self, literal: str, key: ValueKey) -> bool:
         return any(self._reader.holds(source, literal, key) for source in self._sources)
+
+    def times(self) -> "dict[ValueKey, int]":
+        """How often the text that says each value most says it."""
+        out: "dict[ValueKey, int]" = {}
+        for text, machine in self._written:
+            numbers = BARE_NUMBER.findall(without_other_kinds(text)) if machine else []
+            said = Counter([*self._reader.grammar.value_keys(text), *(
+                self._reader.grammar.value_keys("\n".join(map(self._reader.as_money, numbers))) if numbers else ())])
+            out.update((key, times) for key, times in said.items() if times > out.get(key, 0))
+        return out
 
 
 class _Known(_Read):
@@ -453,9 +526,10 @@ def _screen(reply: str, critique: "Optional[str]", evidence: str,
     cited = _Cited(critique, reader)
     known = _Known([(evidence, True), *declared, *((name, False) for name in known_names)], reader)
     names = _names(cited, known, reply, [critique or "", evidence, *(text for text, _ in declared)])
-    totals = _Totals((key for literal, key in reader.values(_written(reply))
-                      if known.says(literal, key, bare=False)),
-                     (key for _, key in reader.values(_written(evidence))), reader)
+    parts = passages(reply)                    # what stays keeps the white space after it
+    texts = [passage for passage, _ in parts]
+    listed = [[(key, known.says("", key, bare=False)) for key in reader.grammar.value_keys(_written(text))] for text in texts]
+    totals = _Totals(listed, reader.grammar.value_keys(_written(evidence)), known.times(), reader)
 
     def contested(passage: str) -> bool:
         written, meant = _written(passage), hours_meant(passage)
@@ -474,9 +548,16 @@ def _screen(reply: str, critique: "Optional[str]", evidence: str,
                        for address in _addresses(passage) - known.addresses)
                 or names(passage))
 
-    parts = passages(reply)                    # what stays keeps the white space after it
-    rejected = [contested(passage) for passage, _ in parts]
-    gone = with_what_goes([passage for passage, _ in parts], rejected)
+    rejected = [contested(text) for text in texts]
+    gone = with_what_goes(texts, rejected)
+    # A total that goes leaves no sum of some of its parts behind, to be read as the total.
+    unread = [[quantity for key, held in values if not held and (quantity := _quantity(key, reader)) is not None] for values in listed]
+    taken = [total for text, values, out in zip(texts, unread, gone) if out and _A_TOTAL.search(plain(text)) for total in values]
+    left_over = [not out and any(unit == of and part < total for unit, part in values for of, total in taken)
+                 for values, out in zip(unread, gone)]
+    if any(left_over):
+        rejected = [no or partial for no, partial in zip(rejected, left_over)]
+        gone = with_what_goes(texts, rejected)
     kept = "".join(passage + space for (passage, space), out in zip(parts, gone) if not out)
     return kept.strip(), sum(rejected)
 

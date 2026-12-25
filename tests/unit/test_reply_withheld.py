@@ -572,18 +572,25 @@ def money(*amounts):
     return [("money", Decimal(amount)) for amount in amounts]
 
 
+def totals_of(listed, found=(), seen=None):
+    """``listed``: passages of ``(key, held)``."""
+    return wh._Totals(listed, list(found), seen or {}, reader())
+
+
 @pytest.mark.parametrize("listed,found,target,derived", [
     ([], [], 5, False), ([5], [5], 5, False), ([2, 3], [], 5, True), ([], [2, 3], 5, True),
-    ([2, 3, 4], [], 5, True), ([2, 3, 4], [], 7, True), ([2, 3, 4], [], 9, True),
+    ([2, 3, 4], [], 9, True), ([2, 3, 4], [], 5, False), ([2, 3, 4], [], 7, False),       # some of the parts
     ([2, 3, 4], [], 6, False), ([], [2, 3, 4], 5, False), ([], [2, 3, 4], 9, True),
     ([2, 3], [], 6, False),                            # two amounts make no product
-    ([5, 5], [], 10, False),                           # one number read twice is one number
-    (range(1, 101), [], 3, True), (range(1, 102), [], 3, False), (range(1, 102), [], 5151, True),
-    (["9e999990", 7, 11], [], 18, True),               # out of range is no total, and no error
+    ([5, 5], [], 10, True), ([5, 5], [], 5, False), ([80, 40, 80], [], 200, True), ([80, 40, 80], [], 120, False),
+    ([], [80, 40, 80], 200, True), ([], [80, 40, 80], 120, False),
+    (range(1, 102), [], 5151, True), (range(1, 102), [], 3, False),
+    ([40, 40, 80], [], 160, True), ([80, 40, 120, 80], [], 200, True),                    # 120: a total the turn holds
+    (["9e999990", 7, 11], [], 18, False),              # out of range is no total, and no error
     (["9e999990", "9e999991"], [], "Infinity", False), (["NaN", 2, 3], [], 5, True),
-], ids=[str(n) for n in range(18)])
+], ids=[str(n) for n in range(24)])
 def test_which_totals_the_values_of_one_unit_give(listed, found, target, derived):
-    totals = wh._Totals(money(*listed), money(*found), reader())
+    totals = totals_of([[(key, True) for key in money(*listed)] + [(key, False) for key in money(target)]], money(*found))
     assert totals.derives(("money", Decimal(target)), "in all") is derived
 
 
@@ -604,9 +611,64 @@ def test_what_counts_as_a_quantity():
     ([("unit", Decimal(n), "d") for n in (2, 3, 4)], 80 * 24, False),               # three times
 ])
 def test_a_product_has_one_amount(factors, target, derived):
-    totals = wh._Totals([*money(80), *factors], [], reader())
+    totals = totals_of([[(key, True) for key in (*money(80), *factors)]])
     assert totals.derives(("money", Decimal(target)), "in all") is derived
-    assert wh._Totals([], [*money(80), *factors], reader()).derives(("money", Decimal(target)), "in all") is False
+    assert totals_of([], [*money(80), *factors]).derives(("money", Decimal(target)), "in all") is False
+
+
+class TestATotalIsTheSumOfAllItsParts:
+    """Repeats are parts too, a sum of some of the parts is no total, and none is left when the total goes."""
+
+    ONE = ["São {p}. {t}", "Aula {p}. {t}", "- {l}\n\n{t}", "The parts are {p}. {t}", "Son {p}. {t}", "{p}. {t}"]
+    APART = ["A aula é {0}. O kit é {1}. O forno é {2}. {t}", "The class is {0}. The kit is {1}. The kiln is {2}. {t}", "La clase es {0}. El kit es {1}. El horno es {2}. {t}"]
+    TOTAL = ["No total, {}.", "Total: {}.", "Fica por {}.", "In all, {}.", "Together it is {}.", "Son {} en total."]
+
+    @staticmethod
+    def cases(seed):
+        rng = random.Random(seed)
+        for _ in range(60):
+            a, b = rng.sample(range(11, 400), 2)
+            yield rng, [f"$ {a}", f"$ {b}", f"$ {a}"], 2 * a + b, a + b
+
+    def test_a_repeated_part_counts_and_the_sum_of_some_does_not_go_out(self):
+        for rng, parts, total, some in self.cases(1):
+            said, apart = rng.choice([" + ", ", ", " e ", " and "]).join(parts), rng.random() < .5
+            way = rng.choice(self.APART if apart else self.ONE)
+            for claimed, true in ((total, True), (some, False), (total + 1, False)):
+                t = rng.choice(self.TOTAL).format(f"$ {claimed}")
+                reply = "Oi! " + way.format(*parts, p=said, l="\n- ".join(parts), t=t)
+                changed, left, _ = run(turn(read("; ".join(parts)), reply=reply, critique=f"{claimed} is not shown"))
+                assert (left == reply) if true else (changed and f"$ {claimed}" not in left), reply
+
+    def test_a_price_said_again_is_not_a_second_part(self):
+        for claimed, stays in ((160, False), (240, False)):
+            reply = f"A aula custa $ 80. Os $ 80 incluem argila. No total, $ {claimed}."
+            assert run(turn(read("$ 80"), reply=reply, critique=f"{claimed}?"))[0] is not stays
+        reply = "A aula custa $ 80. O kit custa $ 40. Somando $ 80 e $ 40, fica $ 120."
+        assert run(turn(read("$ 80, $ 40"), reply=reply, critique="120?"))[0] is False
+        assert run(turn(read("$ 80, $ 40, $ 80"), reply=reply, critique="120?"))[1] == f"A aula custa $ 80. O kit custa $ 40.\n\n{READS}"
+
+    def test_when_the_total_goes_no_sum_of_some_of_its_parts_is_left(self):
+        for word, end in (("Com o forno, no total,", "Traga argila."), ("In total, with the kiln,", "Bring clay."), ("Con el horno, en total,", "Trae arcilla.")):
+            for cited in ("999", "999 and 120"):
+                ctx = turn(read("$ 80, $ 40, $ 90"), critique=f"{cited} is not shown", reply=f"São $ 80 e $ 40. Aula e kit dão $ 120. O forno é $ 90. {word} $ 999. {end}")
+                assert run(ctx)[1] == f"São $ 80 e $ 40. O forno é $ 90. {end}\n\n{READS}"
+        reply = "São $ 80 e $ 40. Aula e kit dão $ 120. O forno é $ 90. Com o forno, no total, $ 210."
+        assert run(turn(read("$ 80, $ 40, $ 90"), reply=reply, critique="120 and 210?")) == (False, reply, NOTHING)
+
+    def test_a_group_has_its_total_and_the_next_one_starts_again(self):
+        reply = "Opção A: $ 80 e $ 40, total $ 120.\n\nOpção B: $ 90 e $ 40, total $ 130.\n\nOpção C, no total $ 150: $ 70 e $ 80."
+        assert run(turn(read("$ 80, $ 40, $ 90, $ 70"), reply=reply, critique="120, 130 and 150?")) == (False, reply, NOTHING)
+
+    def test_a_part_nobody_read_leaves_no_total(self):
+        ctx = turn(read("$ 40, $ 80"), reply="A aula é $ 95. O kit é $ 40. O forno é $ 80. No total, $ 120. Traga argila.", critique="95 and 120?")
+        assert run(ctx)[1] == f"O kit é $ 40. O forno é $ 80. Traga argila.\n\n{READS}"
+
+    def test_a_long_list_is_added_up_in_time(self):
+        reply = " ".join(f"$ {n % 97 + 1} e $ {n}." for n in range(4000)) + " No total, $ 7."
+        start = time.process_time()
+        run(turn(read(reply), reply=reply, critique="7?"))
+        assert time.process_time() - start < 6
 
 
 # -- addresses ---------------------------------------------------------------------------------
