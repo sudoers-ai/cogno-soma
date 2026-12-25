@@ -123,12 +123,37 @@ WORDS = "um dois três quatro cinco seis sete oito nove dez onze doze"
     (WORDS.replace("dois três", "x y").replace("nove", "quarta"), WORDS, False),    # a value moved
     (WORDS.replace("dois três", "x y").replace("nove", "14h"), WORDS, False),
     ("um a b c d e f g h i j doze", WORDS, False),                            # another text
-    (WORDS + " a b", WORDS, True), (WORDS + " a b c", WORDS, False),          # at an end: two
+    (WORDS + " Obrigada, pessoal.", WORDS, True),                             # at an end: two
+    (WORDS + " Boa noite, pessoal.", WORDS, False), (WORDS + " a b", WORDS, False),
     (WORDS, WORDS + " fim", False), (WORDS, "olá " + WORDS, False),           # only the author has
     (WORDS.replace("seis", "maio"), WORDS.replace("seis", "[mês]"), False),   # a place to fill in
-], ids=[str(n) for n in range(14)])
+], ids=[str(n) for n in range(15)])
 def test_what_is_a_near_copy(model, author, near):
     assert RULES.near_copy(model, author) is near
+
+
+TITLE = "Oficina de Esmalte Azul no sábado às 10h na sala 2"
+
+
+@pytest.mark.parametrize("wrote,restored", [
+    ("Não haverá " + TITLE, False), ("There's no " + TITLE, False), ("Cancelada: " + TITLE, False),
+    (TITLE + " foi adiada", False), (TITLE + " não acontece", False), ("Sem " + TITLE, False),
+    (TITLE + " lotada", False), ("Haverá " + TITLE, False), ("Última Oficina " + TITLE[8:], False),
+    (TITLE.replace("no sábado", "não é no sábado"), False), (TITLE.replace("de Esmalte", "suspensa de Esmalte"), False),
+    ("Aviso: " + TITLE, True), ("Olá, pessoal! " + TITLE, True), (TITLE + " Obrigada!", True),
+    ("A " + TITLE, True), (TITLE.replace("na sala", "ali na sala"), True), ("Ofício" + TITLE[7:], True),
+], ids=[str(n) for n in range(17)])
+def test_what_the_model_wrote_around_the_text_is_not_lost(wrote, restored):
+    held = call(wrote)
+    assert bool(restore([held], f"Manda no grupo «{TITLE}»")) is restored
+    assert held.arguments["message"] == (TITLE if restored else wrote)
+
+
+def test_a_no_the_author_typed_comes_back():
+    author = "Pessoal, o forno não abre na quarta às 15h, tragam as peças depois."
+    held = call(author.replace("não abre", "abre"))
+    assert restore([held], "Manda a mensagem:\n" + author) == ["post_note"]
+    assert held.arguments["message"] == author
 
 
 def test_a_long_block_in_the_middle_is_another_text():
@@ -163,8 +188,8 @@ def test_the_edges_of_a_near_copy():
 ], ids=str)
 def test_a_change_of_person(model, author, label, changes):
     assert RULES.changes_person(model, author, label) is changes
-    held = call(f"{model} e {WORDS} fim")
-    said = f"Manda a mensagem:\n{author} e {WORDS} fim"
+    held = call(f"Aqui {model} e {WORDS} fim")
+    said = f"Manda a mensagem:\nAqui {author} e {WORDS} fim"
     assert bool(restore([held], said, sender_label=label)) is not changes
 
 
@@ -342,6 +367,15 @@ def test_a_text_of_half_the_words_is_still_the_same_message():
     held = "The big kiln of the workshop opens early on Wednesday."
     assert translate([call(held)], ORDER + "O forno abre na quarta.") == ["post_note"]
     assert translate([call(held + " ok")], ORDER + "O forno abre na quarta.") == []
+
+
+@pytest.mark.parametrize("held", ["There will be no kiln on Wednesday. Bring the dry pieces.",
+                                  "The kiln isn't here on Wednesday. Bring the dry pieces.",
+                                  "The kiln of Wednesday is cancelled. Bring the dry pieces."])
+def test_a_no_the_text_does_not_have_keeps_the_english_message(held):
+    message = call(held)
+    assert translate([message]) == [] and message.arguments["message"] == held
+    assert translate([message], ORDER + PT.replace("chega", "não chega")) == ["post_note"]
 
 
 def test_a_relative_day_the_message_kept_is_the_same_day():

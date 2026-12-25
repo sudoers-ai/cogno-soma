@@ -33,6 +33,16 @@ INDIRECT = re.compile(r"\b(avis\w*|diz\w*|dig\w*|fal\w*)\s+que\b", re.IGNORECASE
 COLON_END = re.compile(r"[^\W\d_]\s*:\s*$")
 # One run framed in quotes.
 QUOTED = re.compile(r"«([^«»]+)»|“([^“”]+)”|\"([^\"]+)\"")
+# What a model may put around a dictated text and mean nothing by it, folded: a label, a greeting, a
+# courtesy, an article. The list is CLOSED: any other word at an end of the text says something.
+WRAPPER = frozenset(
+    "a o as os mensagem aviso recado texto comunicado ola oi bom boa dia tarde noite pessoal obrigado "
+    "obrigada abraco abracos atenciosamente att".split())
+# A folded word that says NO, in Portuguese or in the English a model may have left, or that takes the
+# rest back.
+NEGATION = re.compile(
+    r"^(?:nao|nunca|jamais|nem|nenhum\w*|ninguem|nada|sem|tampouco|deixou|no|not|never|none|nobody|nothing|"
+    r"without|neither|nor|cannot|\w+n['’]t|(?:cancel|adia[dmr]|suspen|encerr|esgot|desmarc|postpon)\w*)$")
 # First and second person, on the author's side of a difference.
 AUTHOR_PERSON = re.compile(
     r"\b(eu|me|mim|meu|minha|meus|minhas|n[óo]s|nos|vou|vamos|estou|voc[êe]|vc|te|teu|tua)\b",

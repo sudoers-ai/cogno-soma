@@ -16,11 +16,15 @@ is touched unless it is the literal ``False``.
   difference is a swap of two words at most and both texts carry the same VALUES. A day or an hour
   that moved is an edit, never a drift;
 * no difference over five words, and none over two at either end of the text;
+* nothing the model wrote around the text says anything: at an end, only a greeting, a label or a
+  courtesy goes, and a word that says no is dropped nowhere. The author asked for "«Workshop» will
+  not happen", and the quoted title is not the message;
 * no change of person: that is a rewrite into indirect speech.
 
 :func:`restore_translated_in_calls` handles a message left in English, which shares almost no word with
 what the author typed. No near copy can vouch for the text there, so its shape is read more
-strictly (:func:`literal_block`), and it may not hold a sentence the held text does not have.
+strictly (:func:`literal_block`), and it may not hold a sentence the held text does not have, nor leave out
+the "no" the held text has.
 
 Neither acts on a request that also asks to CHANGE the text (:func:`requests_a_change`), on two
 candidate texts, or on an argument the tool does not declare as text for a third party. In doubt the
@@ -112,6 +116,25 @@ class HeldText:
                 out.append(key)
         return sorted(out)
 
+    def _keys(self, text_words: "Iterable[str]") -> "list[str]":
+        return [key for key in (self.folded(word).strip(EDGE_PUNCT) for word in text_words) if key]
+
+    def negates(self, text_words: "Iterable[str]") -> bool:
+        """Is there a word that says no, or takes the rest back?"""
+        return any(words.NEGATION.match(key) for key in self._keys(text_words))
+
+    def _drops_something(self, diff: _Diff) -> bool:
+        """Would the author's text leave out words of the model's that say something?"""
+        for _, i1, i2, j1, j2 in diff.ops:
+            model, author = diff.model[i1:i2], diff.author[j1:j2]
+            if self.negates(model) and not self.negates(author):
+                return True
+            at_an_end = i1 == 0 or i2 == len(diff.model)
+            if at_an_end and len(model) > len(author) and (
+                    set(self._keys(model)) - set(self._keys(author)) - words.WRAPPER):
+                return True
+        return False
+
     def near_copy(self, model_text: str, author_text: str) -> bool:
         """Is the model's text the author's one, drifted, and not another text? A text that differs
         only in its white space is one: the model flattened a list the author laid out."""
@@ -124,6 +147,8 @@ class HeldText:
         if diff.ratio < MIN_RATIO and not (
                 small and diff.ratio >= MIN_RATIO_SMALL_SWAPS
                 and self.values(diff.model) == self.values(diff.author)):
+            return False
+        if self._drops_something(diff):
             return False
         for _, i1, i2, j1, j2 in diff.ops:
             longest = max(i2 - i1, j2 - j1)
@@ -357,8 +382,8 @@ def restore_translated_in_calls(calls: "Optional[Iterable[Any]]", said: str, *, 
 
     Only calls whose declared text is ``text_argument`` are touched. The destination is the
     recipient the tool declares, or ``destination_argument``. Nothing changes when the calls hold
-    different texts, when the text has a relative day the model resolved, and when it has more
-    sentences than the message, or under half its words. REWRITES ``call.arguments`` in place, and
+    different texts, when the text has a relative day the model resolved, when the message says no and
+    the text does not, and when it has more sentences than the message, or under half its words. REWRITES ``call.arguments`` in place, and
     returns the tools whose text changed. Never raises."""
     if confirmed is not False:
         return []
@@ -379,6 +404,8 @@ def restore_translated_in_calls(calls: "Optional[Iterable[Any]]", said: str, *, 
                  for tool, arguments, _ in found]
         block = literal_block(said, names=names, rules=rules, media_marker=media_marker)
         if not block or reads_as_own(block) is not True:
+            return []
+        if rules.negates(words.WORD.findall(held)) and not rules.negates(words.WORD.findall(block)):
             return []
         if words.RELATIVE_DAY.search(block) and not words.RELATIVE_DAY_EN.search(held):
             return []

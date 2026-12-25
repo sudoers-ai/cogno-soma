@@ -57,7 +57,7 @@ def test_anything_in_doubt_keeps_the_message(change):
 
 
 def test_a_change_of_person_is_another_text():
-    held = call(TEXT.replace("Pessoal,", "Bia avisa:"), group="Tarde")
+    held = call(TEXT.replace("a queima", "a queima Bia"), group="Tarde")
     assert restore([held], sender_label="Bia Lemos") == []
     assert restore([held]) == ["post_note"]
 
