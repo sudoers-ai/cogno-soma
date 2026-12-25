@@ -86,9 +86,12 @@ _COUNTED = (r"reais|real|centavos?|cents?|dollars?|d[oó]lar(?:es)?|euros?|pesos
             r"años?|years?|mil|thousand|h\b|%|por\s+cento|percent|por\s+ciento")
 _WORD = re.compile(r"[^\W\d_]+|\d[\d.,]*(?<![.,])")
 _INVISIBLE = re.compile("[\u00ad\u200b-\u200f\u2060\ufeff]")
-_ONE_COUNTS = re.compile(rf"[\s-]*(?:{_COUNTED})", re.IGNORECASE)
-
 _MONTH = "|".join(sorted((*_MONTHS, "março"), key=len, reverse=True))
+_ONE_COUNTS = re.compile(
+    rf"[\s-]*(?:{_COUNTED})|\s*(?:o'?clock|[ap]\.\s?m\b|[ap]m)\b|\s+(?:de|of)\s+(?:{_MONTH})\b"
+    r"|\s+(?:(?:e|y)\s+\w+\s+)?(?:da|de\s+la)\s+(?:tarde|manh[aã]|madrugada|ma[nñ]ana)\b"
+    r"|\s+in\s+the\s+(?:afternoon|morning)\b", re.IGNORECASE)
+_AN_HOUR_NEXT = re.compile(r"\b(?:às|as|at|a\s+las?)\s+$", re.IGNORECASE)
 _YEAR = r"(?:,?\s+(?:de\s+|del\s+|of\s+)?(\d{4})(?!\d))?"
 _DAY_MONTH = re.compile(
     rf"(?<![\d.,/:])(\d{{1,2}})\s?(?:º|°|ª|st|nd|rd|th)?\s+(?:de\s+|of\s+)?({_MONTH})\b{_YEAR}",
@@ -101,13 +104,15 @@ _CENTS = re.compile(
     r"(?:centavos?|cents?|c[eé]ntimos?)\b", re.IGNORECASE)
 _SCALED = re.compile(r"(?<![\d.,])(\d{1,3})(?:[.,](\d{1,2}))?\s*(mil|thousand|k|milh(?:[aã]o|[oõ]es)|"
                      r"millions?|mill[oó]n(?:es)?)\b", re.IGNORECASE)
-_PERCENT = re.compile(r"(?<!\s)\s+(?:por\s+ci?ento|per\s?cent)\b", re.IGNORECASE)
+_PERCENT = re.compile(r"(\d|\b[^\W\d_]+)\s+(?:por\s+ci?ento|per\s?cent)\b(?:(\s+(?:e|y|and)\s+)([^\W\d_]+))?",
+                      re.IGNORECASE)
 _PERIOD = (r"(?:(?P<pm>p\.\s?m\b\.?|pm\b|(?:da|de\s+la)\s+(?:tarde|noite|noche)\b|"
            r"in\s+the\s+(?:afternoon|evening)\b|at\s+night\b)"
            r"|(?P<am>a\.\s?m\b\.?|am\b|da\s+(?:manh[aã]|madrugada)\b|"
            r"de\s+la\s+(?:ma[nñ]ana|madrugada)\b|in\s+the\s+morning\b))")
 _HOUR_OF_THE_DAY = re.compile(
-    r"(?<![\d.,:/])(?P<h>\d{1,2})(?:\s?[:h]\s?(?P<m>[0-5]\d))?"
+    r"(?<![\d.,:/])(?P<h>\d{1,2})"
+    r"(?:\s?[:h]\s?(?P<m>[0-5]\d)|(?:\s*h(?:oras?)?)?\s+(?:e|y)\s+(?P<past>[1-5][05])(?!\d|\s*h))?"
     rf"(?:\s?h(?:oras?|ours?|rs?)?\b)?(?:\s+em\s+ponto|\s+o'?clock)?\s*{_PERIOD}", re.IGNORECASE)
 _AT_AN_HOUR = re.compile(
     r"\b(às|à|at|a\s+las|until)\s+(\d{1,2})(?:\s*h(?:oras?|ours?|rs?)?\b)?(?:\s+(?:e|y)\s+(\d{1,2}))?(?:\s+o'?clock)?"
@@ -174,7 +179,8 @@ def _numbers(text: str) -> str:
             last, i = i, i + 1
         i = max(i, last + 1)
         begin, end = words[start][0], words[last][1]
-        if last == start and _UNITS.get(words[start][2]) == 1 and not _ONE_COUNTS.match(text, end):
+        if (last == start and _UNITS.get(words[start][2]) == 1 and not _ONE_COUNTS.match(text, end)
+                and not (words[start][2] in ("uma", "una") and _AN_HOUR_NEXT.search(text[max(0, begin - 8):begin]))):
             continue                                                    # an article
         out += [text[done:begin], str(number.value)]
         done = end
@@ -209,8 +215,8 @@ def _month_day(m: "re.Match[str]") -> str:
 
 
 def _clock(m: "re.Match[str]") -> str:
-    hour, minute = int(m["h"]), m["m"] or "00"
-    if hour > 23:
+    hour, minute = int(m["h"]), m["m"] or m["past"] or "00"
+    if hour > 23 or (m["past"] and (hour > 12 or minute == "10")):          # "from 9 to 10 at night"
         return m.group(0)
     if m["pm"]:
         hour += 12 if hour < 12 else 0
@@ -224,6 +230,13 @@ def _at_an_hour(m: "re.Match[str]") -> str:
     return m.group(0) if hour > 24 or minute > 59 else f"{m[1]} {hour}:{minute:02d}"
 
 
+def _percent(m: "re.Match[str]") -> str:
+    """"twelve percent", and not "it goes for (por) a hundred and twenty (cento e vinte)"."""
+    if not (m[1].isdigit() or plain(m[1]) in _NUMBER_WORDS) or (m[3] and plain(m[3]) in _NUMBER_WORDS):
+        return m.group(0)
+    return f"{m[1]}%{m[2] or ''}{m[3] or ''}"
+
+
 def _scaled(m: "re.Match[str]") -> str:
     times = 1000 if m[3].lower() in ("mil", "thousand", "k") else 1_000_000
     decimals = m[2] or ""
@@ -233,7 +246,7 @@ def _scaled(m: "re.Match[str]") -> str:
 def in_digits(text: str) -> str:
     """``text`` with its numbers, dates and hours in digits: ``95``, ``5/10/2031``, ``14:30``."""
     text = _INVISIBLE.sub("", unicodedata.normalize("NFC", text))
-    text = _SCALED.sub(_scaled, _PERCENT.sub("%", text))
+    text = _SCALED.sub(_scaled, _PERCENT.sub(_percent, text))
     text = _DOZEN.sub(lambda m: "6" if m["half"] else "12", text)
     text = _HALF_HOUR.sub("30 min", text)
     text = _NOON.sub(lambda m: "12:30" if m["half"] else "12:00", text)
