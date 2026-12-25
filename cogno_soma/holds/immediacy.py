@@ -11,8 +11,9 @@ Two functions do it, over the two places a held call lives:
 * :func:`drop_held_when`: the calls THIS turn has just held, before the judge reads them, so that a
   new request does not inherit the time of an old one. In place.
 
-**One call, or none.** "Now" is about the one scheduled call the message names, or about the only one
-there is. With two of them and no name, nothing changes and :func:`asks_which_now` says to ask.
+**The calls it names, or none.** "Now" is about the only scheduled call there is, about each one the
+message names ("a Ana e a Bia"), or about all of them when it says so ("os dois", "todas", "both"). With
+two of them and none of that, nothing changes and :func:`asks_which_now` says to ask.
 
 **Two readings of the same word, each erring towards the safe side.**
 
@@ -24,12 +25,14 @@ there is. With two of them and no name, nothing changes and :func:`asks_which_no
   action that is scheduled from going out at the time they are taking away.
 
 Only the argument a tool DECLARES as its schedule (``CallFacts.schedule_when``) is ever touched. The
-word lists are Portuguese: they are language data and stay in it.
+word lists are Portuguese: they are language data and stay in it. "Now" itself is read in Portuguese
+alone, so "send both now" changes nothing; it releases nothing either.
 """
 
 from __future__ import annotations
 
 import re
+import unicodedata
 from typing import Any, Collection, Iterable, Optional, Sequence
 
 from cogno_soma.holds._reading import (AFFIRMATIVE_WORDS, NEGATIVE_WORDS, OBJECT_LINKS,
@@ -70,7 +73,7 @@ _SEND_ORDERS = frozenset({
 _ORDER_ALREADY_RE = re.compile(rf"\b(?:{'|'.join(sorted(_SEND_ORDERS))})\s+ja\b(?!\s+ja\b)")
 #: The words of an answer that is nothing but the order, beside those of a yes.
 _ANSWER_WORDS = (_SEND_ORDERS | OBJECT_LINKS | frozenset(map(plain, AFFIRMATIVE_WORDS | YES_COMPANIONS))
-                 | {"imediatamente", "neste", "nesse", "momento", "melhor"})
+                 | {"y", "and", "imediatamente", "neste", "nesse", "momento", "melhor"})
 _GREETING_RE = re.compile(r"\bbo[am]\s+(?:dia|tarde|noite)\b")
 #: A part of the day, a day, a repeat, or an hour written out. A digit is looked for apart.
 _TIME_OR_DAY_RE = re.compile(
@@ -88,6 +91,19 @@ _HELD_BACK_RE = re.compile(
 _SCHEDULE_LATER_RE = re.compile(
     r"\bagend\w*|\bprogram\w*|\bdeixa[r]?\s+marcad\w*|\bmais\s+tarde\b|\bdepois\b")
 _WORD_RE = re.compile(r"[^\W_]+|\ue000")
+#: "Os dois", "ambas", "todos": more than one of the held calls, and how many when it says. Read with the
+#: accents in: "às duas" is a time and "as duas" is both.
+_NUMERALS = {"dois": 2, "duas": 2, "dos": 2, "two": 2, "tres": 3, "three": 3, "quatro": 4, "cuatro": 4,
+             "four": 4, "cinco": 5, "five": 5}
+_NUMERAL = r"(dois|duas|dos|tr[eê]s|quatro|cuatro|cinco)"
+_ALL_RE = re.compile(
+    rf"\b(?:(?:os|as|los|las)\s+{_NUMERAL}(?!\s+(?:e\s+meia|horas?)\b)|(ambos|ambas|both)(?:\s+of\s+them)?"
+    rf"|all\s+(two|three|four|five)|(?:tod[oa]s(?:\s+(?:os|as|los|las)(?:\s+{_NUMERAL})?)?|tudo"
+    r"|todo\s+mundo|all(?:\s+of\s+them)?))\b")
+#: What the words of :data:`_ALL_RE` are read as. A word that is no time, no veto and nobody's name.
+_ALL = "ambos"
+#: What a list of names is joined by.
+_AND_RE = re.compile(r"\b(?:e|y|and)\b|[,;&+/]")
 #: Stands where a held name was taken out. A private-use character: nobody types it.
 _NAME_MARK = "\ue000"
 
@@ -233,46 +249,106 @@ def overrides_the_schedule(text: str, held: "Sequence[Any]", *, facts: CallFacts
     return bool(_NOW_OR_ALREADY_RE.search(_NOW_YES_RE.sub(" ", _text(fold(text)))))
 
 
-def _meant(rows: "list[Any]", text: Any, schedules: "list[str]", facts: CallFacts,
-           fold: Fold) -> "list[int]":
-    """The scheduled rows a "now" is about: of the ones the message names, or of all of them when it
-    names none. A part of a name that more than one name has leaves every row in doubt."""
-    names = [held_names([row], facts=facts) for row in rows]
-    low, named = _text(fold(str(text or ""))), set()
+def _all_of(text: Any, names: "Iterable[Any]", fold: Fold) -> "tuple[str, Optional[int]]":
+    """``(text, None)``, or, when it says "both" or "all", ``text`` with :data:`_ALL` in that place and how
+    many it says (0: all there are; -1: nobody knows, because the word is also one of a held name, as in
+    "Todos os Pais"). Only the request is read, never the content after it."""
+    raw = unicodedata.normalize("NFC", str(text or ""))
+    head = _CONTENT_START_RE.split(raw.lower(), maxsplit=1)[0]
+    found = _ALL_RE.search(head) if len(raw) == len(raw.lower()) else None
+    if found is None:
+        return raw, None
+    shared = set(_WORD_RE.findall(_text(fold(found.group())))) & _words_of_names(names, fold)
+    if shared:      # the whole name says who it is; a part of it may be the count
+        rest = set(_WORD_RE.findall(_without_names(_text(fold(raw)), names, fold)))
+        return raw, -1 if shared & rest else None
+    many = 2 if found.group(2) else next((_NUMERALS[plain(n)] for n in found.group(1, 3, 4) if n), 0)
+    return f"{raw[:found.start()]} {_ALL} {raw[found.end():]}", many
+
+
+def _plurals(nouns: "Iterable[str]") -> "list[str]":
+    """``nouns`` and their plurals: "manda agora as duas mensagens"."""
+    return [form for n in nouns for form in (n, n[:-1] + "ns" if n.endswith("m") else n + "s")]
+
+
+def _is_listed(words: "list[str]", known: "set[str]") -> bool:
+    """Is this piece of a list just one more name ("a Bia", "Bia o convite"), and not a sentence that has
+    one ("a sala mudou")?"""
+    after = [w for i, w in enumerate(words) if known & set(words[:i]) and w not in known]
+    first = next((w for w in words if w not in _ANSWER_WORDS), "")
+    return first in known and (not after or after[0] in _ANSWER_WORDS or after[0] == "sobre")
+
+
+def _named(low: str, names: "list[list[str]]", fold: Fold) -> "tuple[list[set[int]], bool]":
+    """``(per name the message says, the rows that have it, whether there is a doubt)``. Each piece of a
+    list says one name, whole or in part; a part that more than one name has says none of them."""
+    said: "dict[str, set[int]]" = {}
     for name in sorted({n for row in names for n in row}, key=len, reverse=True):
         found = _name_re(name, fold)
         if found and found.search(low):
-            named |= {i for i, row in enumerate(names) if name in row}
+            said[name] = {i for i, row in enumerate(names) if name in row}
             low = found.sub(f" {_NAME_MARK} ", low)
     words = [_words_of_names(row, fold) for row in names]
-    part = set(_WORD_RE.findall(_request_part(low))) & set().union(*words)
-    if part:
-        owners = [i for i, of_row in enumerate(words) if part <= of_row]
-        if len({tuple(names[i]) for i in owners}) != 1:
-            return list(range(len(rows)))
-        named |= set(owners)
-    return [i for i in (sorted(named) or range(len(rows))) if schedules[i]]
+    known = set().union(*words) | {_NAME_MARK}
+    pieces = [piece for piece in map(_WORD_RE.findall, _AND_RE.split(_request_part(low)))
+              if known.intersection(piece)]
+    doubt = any(not _is_listed(piece, known) for piece in pieces[1:])
+    for piece in pieces:
+        if part := set(piece) & known - {_NAME_MARK}:
+            owners = {i for i, of_row in enumerate(words) if part <= of_row}
+            doubt = doubt or len({tuple(names[i]) for i in owners}) != 1
+            said[" ".join(sorted(part))] = owners
+    return list(said.values()), doubt
+
+
+def _meant(rows: "list[Any]", text: Any, many: "Optional[int]", schedules: "list[str]", facts: CallFacts,
+           fold: Fold, *, closed: bool) -> "tuple[list[int], bool]":
+    """``(the scheduled rows a "now" is about, whether that is certain)``.
+
+    Certain are the only one there is, each one the message names, and "both" or "all" when there are as
+    many. With ``closed`` every word of the message was read, so a count that does not fit is a doubt;
+    without it, it may count something else ("as duas fotos")."""
+    names = [held_names([row], facts=facts) for row in rows]
+    said, doubt = _named(_text(fold(str(text or ""))), names, fold)
+    every, named = [i for i, when in enumerate(schedules) if when], set().union(*said)
+    due = [i for i in every if i in named] if named else every
+    one_each = not doubt and all(len(its.intersection(every)) < 2 for its in said or [set(every)])
+    if many is None:
+        sure = one_each
+    elif many < 0:
+        sure = False
+    elif many:
+        sure = many in (len(named or rows), len(due)) or (one_each and bool(named) and not closed)
+    else:
+        sure = due == every or (len(said) == 1 and len(due) > 1)
+    return (due, True) if sure else (every, False)
 
 
 def _asked_now(rows: "list[Any]", text: Any, has_written_clock: bool, ego_confirmed: bool,
                facts: CallFacts, fold: Fold,
-               nouns: "Optional[Iterable[str]]") -> "list[tuple[int, str]]":
-    """``(the row, its schedule argument)`` of each row the message asks to happen now: one to change,
-    or more than one to ask about. With ``nouns``, only a message that is nothing but the order."""
+               nouns: "Optional[Iterable[str]]") -> "tuple[list[tuple[int, str]], bool]":
+    """``(the row and its schedule argument, of each row the message asks to happen now, whether that is
+    certain)``. With ``nouns``, only a message that is nothing but the order."""
     try:
         schedules = _schedules(rows, facts)
-        names = held_names(rows, facts=facts)
+        names, many = held_names(rows, facts=facts), None
+        words = list(nouns or ())
+        if len(rows) > 1:
+            text, many = _all_of(text, names, fold)
+        if many is not None and many >= 0:
+            names, words = [*names, _ALL], _plurals(words)
         if not any(schedules) or not asks_immediate(
                 text, has_written_clock=has_written_clock, ego_confirmed=ego_confirmed,
-                names=[*names, *(nouns or ())], fold=fold):
-            return []
+                names=[*names, *words], fold=fold):
+            return [], False
         if nouns is not None and not _only_the_order(
                 _without_names(_text(fold(str(text or ""))), names, fold),
-                _words_of_names(names, fold), _words_of_names(nouns, fold)):
-            return []
-        return [(i, schedules[i]) for i in _meant(rows, text, schedules, facts, fold)]
+                _words_of_names(names, fold), _words_of_names(words, fold)):
+            return [], False
+        meant, sure = _meant(rows, text, many, schedules, facts, fold, closed=nouns is not None)
+        return [(i, schedules[i]) for i in meant], sure
     except Exception:      # noqa: BLE001 — in doubt the schedule stays
-        return []
+        return [], False
 
 
 def asks_which_now(held: "Iterable[Any]", text: Any, *, has_written_clock: bool, ego_confirmed: bool,
@@ -280,40 +356,43 @@ def asks_which_now(held: "Iterable[Any]", text: Any, *, has_written_clock: bool,
     """Does the message ask for now, and not say WHICH of the held rows? Then
     :func:`reschedule_held_to_now` changed nothing. Ask, and have the answer say both ("manda agora a da
     Sala Azul"): nothing keeps the word for the next turn."""
-    return len(_asked_now(list(held or ()), text, has_written_clock, ego_confirmed, facts, fold,
-                          nouns)) > 1
+    asked, sure = _asked_now(list(held or ()), text, has_written_clock, ego_confirmed, facts, fold, nouns)
+    return bool(asked) and not sure
 
 
 def reschedule_held_to_now(held: "Iterable[Any]", text: Any, *, has_written_clock: bool,
                            ego_confirmed: bool, facts: CallFacts, fold: Fold,
                            nouns: "Iterable[str]" = ()) -> "tuple[list[Any], list[str]]":
-    """``(the held rows, the tools that lost their scheduled time)``, when the message is the order to
-    do ONE of the scheduled rows now (:func:`asks_immediate`); else the rows as they are and ``[]``.
+    """``(the held rows, the tool of each one that lost its scheduled time)``, when the message is the order
+    to do scheduled rows now (:func:`asks_immediate`) and says which: all that it names, or none. Else the
+    rows as they are and ``[]``.
 
     Every word of the message is read. ``nouns`` are the ones your proposals use for what is held
     ("mensagem", "aviso"): with none of them, "manda agora a mensagem" changes nothing.
 
-    The row is copied and never changed. Show the proposal again after it: without its time it is
+    The rows are copied and never changed. Show the proposal again after it: without its time it is
     another proposal, and nobody has said yes to it."""
     rows = list(held or ())
-    asked = _asked_now(rows, text, has_written_clock, ego_confirmed, facts, fold, nouns)
-    if len(asked) != 1 or not isinstance(row := rows[asked[0][0]], dict):
+    asked, sure = _asked_now(rows, text, has_written_clock, ego_confirmed, facts, fold, nouns)
+    if not sure or not all(isinstance(rows[at], dict) for at, _name in asked):
         return rows, []
-    (at, name), args = asked[0], row["arguments"]
-    rows[at] = {**row, "arguments": {k: v for k, v in args.items() if k != name}}
-    return rows, [str(row["tool"])]
+    for at, name in asked:
+        args = rows[at]["arguments"]
+        rows[at] = {**rows[at], "arguments": {k: v for k, v in args.items() if k != name}}
+    return rows, [str(rows[at]["tool"]) for at, _name in asked]
 
 
 def drop_held_when(calls: "Iterable[Any]", text: Any, *, has_written_clock: bool,
                    ego_confirmed: bool, facts: CallFacts, fold: Fold) -> "list[str]":
     """The same for the call objects this turn has just held: the scheduled time is deleted from the
-    ``arguments`` of the one the message asks for now, in place. Returns its tool, for a log line.
+    ``arguments`` of each one the message asks for now, in place. Returns their tools, for a log line.
 
     The message is the request that made the calls, so it may say more than the order."""
     rows = list(calls or ())
-    asked = _asked_now(rows, text, has_written_clock, ego_confirmed, facts, fold, None)
-    args = raw_parts(rows[asked[0][0]])[1] if len(asked) == 1 else None
-    if not isinstance(args, dict):
+    asked, sure = _asked_now(rows, text, has_written_clock, ego_confirmed, facts, fold, None)
+    held = [(at, name, raw_parts(rows[at])[1]) for at, name in asked]
+    if not sure or not all(isinstance(args, dict) for _at, _name, args in held):
         return []
-    args.pop(asked[0][1], None)
-    return [call_parts(rows[asked[0][0]])[0]]
+    for _at, name, args in held:
+        args.pop(name, None)
+    return [call_parts(rows[at])[0] for at, _name, _args in held]

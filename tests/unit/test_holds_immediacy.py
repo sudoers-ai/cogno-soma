@@ -221,8 +221,8 @@ def test_a_part_of_a_name_that_two_calls_have_asks():
     def reads(text, *held):
         return im.reschedule_held_to_now(held, text, **KW)[1], im.asks_which_now(held, text, **KW)
     assert reads("manda agora para a Sala", AZUL, VERDE_NOW) == ([], True)
-    assert reads("manda agora para a Sala Azul e a Verde", AZUL, VERDE) == ([], True)
-    assert reads("manda agora para a Azul e a Verde", AZUL, VERDE_NOW) == ([], True)
+    assert reads("manda agora para a Sala e a Verde", AZUL, VERDE) == ([], True)
+    assert reads("manda agora para a Azul Verde", AZUL, VERDE) == ([], True)
     longer = call("post", room="Sala Azul Norte", at="9")
     assert reads("manda agora para a Sala Azul Norte", AZUL, longer) == (["post"], False)
     assert im.reschedule_held_to_now([AZUL, longer], "manda agora para a Sala Azul Norte", **KW)[0] == [
@@ -264,3 +264,82 @@ def test_the_decision_hears_what_the_facts_raise():
 def test_what_schedules():
     assert im.schedules_later("Programe para depois") and im.schedules_later("deixa marcado")
     assert not im.schedules_later("manda") and not im.schedules_later(None)
+
+
+# ── "now", about more than one ────────────────────────────────────────────────────────────────
+
+ANA = call("tell", person="Ana Reis", body="oi", at="2031-03-04 14:00")
+BIA = call("tell", person="Bia Lorn", body="oi", at="2031-03-05 09:00")
+NUMERALS = {2: ["dois", "duas"], 3: ["três", "tres"], 4: ["quatro"], 5: ["cinco"]}
+BOTH = ["manda agora os dois", "sim, agora as duas", "manda já ambos", "ok, ambas agora", "manda agora both",
+        "agora, both of them", "manda agora los dos", "sim, las dos agora", "manda agora all two"]
+ALL = ["manda agora todos", "sim, todas agora", "manda agora tudo", "avisa agora todo mundo", "manda agora para todos",
+       "manda agora todas as mensagens", "manda agora todos los avisos", "manda agora all of them", "agora, all"]
+
+
+def due_at(out):
+    return [i for i, row in enumerate(out) if "at" in row["arguments"]]
+
+
+def moved(text, *held):
+    """The places that lost their time, or "ask"."""
+    out, tools = im.reschedule_held_to_now(held, text, nouns=("mensagem", "aviso"), **KW)
+    gone = [i for i in due_at(held) if i not in due_at(out)]
+    assert tools == [held[i]["tool"] for i in gone]
+    return "ask" if im.asks_which_now(held, text, nouns=("mensagem", "aviso"), **KW) else gone
+
+
+@pytest.mark.parametrize("text", BOTH + ALL)
+def test_both_and_all_change_every_one(text):
+    assert moved(text, ANA, BIA) == moved(text, AZUL, VERDE) == moved(text, ANA, ANA) == [0, 1]
+    assert moved(text, AZUL, EARN) == [0]
+    assert moved(text, ANA, EARN, BIA) == [0, 2]
+    assert moved(text, ANA, BIA, OLA) == ([0, 1, 2] if text in ALL else "ask")
+    assert d.decide_hold(state(ANA, BIA), text, rules=RULES, fresh=True, proactive=False, asks_persona=False,
+                         other_target=False, reproposed=True) == d.HOLD_CARRY
+
+
+@pytest.mark.parametrize("said", list(NUMERALS))
+def test_a_count_has_to_fit(said):
+    pool = [ANA, BIA, OLA, AZUL, VERDE]
+    for word, held in itertools.product(NUMERALS[said], range(2, 6)):
+        for text in (f"manda agora os {word}", f"manda agora as {word} mensagens", f"sim, todos os {word} agora"):
+            assert moved(text, *pool[:held]) == (list(range(held)) if held == said else "ask"), text
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("avisa agora Ana e Bia", [0, 1]), ("avisa agora a Ana Reis e a Bia Lorn", [0, 1]), ("manda agora para Bia, Ana", [0, 1]),
+    ("avisa agora Ana y Bia", [0, 1]), ("avisa agora Ana and Bia", [0, 1]), ("manda agora, Ana & Bia", [0, 1]),
+    ("avisa agora Ana, Bia e Ola", [0, 1, 2]), ("avisa agora a Ola e a Ana Reis", [0, 2]), ("avisa agora a Bia", [1]),
+    ("avisa agora Ana e Bia, as duas", [0, 1]), ("avisa agora as duas, Ana e Ola", [0, 2]),
+    ("avisa agora Ana e Bia, os três", "ask"), ("manda agora para a Ana os dois", "ask"), ("avisa agora Ana e todos", "ask"),
+    ("avisa agora a Ana Lorn", "ask"), ("avisa agora Ana e Caio", []), ("avisa agora Ana e Bia?", []),
+    ("avisa agora Ana e Bia amanhã", []), ("avisa agora Ana e Bia por mensagem", []), ("manda agora por email", []), ("avisa agora às duas", []),
+    ("manda agora às três", []), ("manda agora as duas e meia", []), ("manda agora com a Ana", [])])
+def test_a_list_of_names_changes_each_one(text, expected):
+    assert moved(text, ANA, BIA, OLA) == expected
+
+
+def test_the_calls_of_one_person():
+    again = call("tell", person="Ana Reis", body="outra", at="2031-03-06 10:00")
+    assert moved("avisa agora a Ana", ANA, again, BIA) == moved("avisa agora Ana e Bia", ANA, again, BIA) == "ask"
+    assert moved("manda agora para a Ana as duas", ANA, again, BIA) == [0, 1]
+    assert moved("manda agora todas para a Ana", ANA, again, BIA) == [0, 1]
+    assert moved("manda agora para todos", ANA, call("tell", person="Todos os Pais", at="9")) == "ask"
+    river = call("post", room="Os Dois Rios", at="9")
+    assert moved("manda agora os dois", ANA, river) == "ask" and moved("manda agora para Os Dois Rios", ANA, river) == [1]
+    rows = [ANA, SimpleNamespace(**BIA)]
+    assert im.reschedule_held_to_now(rows, "manda agora os dois", **KW) == (rows, [])
+
+
+@pytest.mark.parametrize("text, left", [
+    ("avisa agora Ana e Bia que mudou a sala", []), ("manda agora o convite para Ana e Bia", []),
+    ("avisa agora Ana e Bia sobre a sala nova", []), ("avisa agora para Ana e Bia o convite", []),
+    ("manda agora os dois convites", []), ("manda agora para todos: a Ana faltou", []), ("avisa agora a Ana", [1]),
+    ("manda agora as duas e meia o convite", [0, 1]), ("avisa agora as duas horas", [0, 1]),
+    ("avisa agora a Ana Reis, a Bia Lorn faltou", [0, 1]), ("avisa agora a Ana e a Bia faltou ontem", [0, 1]),
+    ("avisa agora a Ana que os dois faltaram", [1]), ("manda agora para a Ana os dois convites", [1])])
+def test_the_request_that_made_the_calls(text, left):
+    calls = [SimpleNamespace(**copy.deepcopy(c)) for c in (ANA, BIA)]
+    im.drop_held_when(calls, text, **KW)
+    assert [i for i, c in enumerate(calls) if "at" in c.arguments] == left
