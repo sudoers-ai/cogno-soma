@@ -281,9 +281,11 @@ def test_what_is_quoted_is_not_a_complaint(quote):
     ('você errou o "nome"', True), ('o "nome" está errado', True), ('"nome" e "data" errados', True),
     ("> bom dia\nvocê errou", True), ("você errou\n> bom dia", True), ("a > b está errado", True),
     ("por que você apagou o «pedido 3»?", True), ("o copo d'água errado, né, d’água", True),
-    ("'oi' não foi isso 'tchau'", True), ("errou “a” feio", True), ("it's errado", True), ("„oi“ você errou", True),
+    ("'oi' não foi isso 'tchau'", True), ("errou “a” feio", True), ("it's errado", True),
+    ("„oi“ você errou", True),
     ("o copo d’água está errado", True),
-    ('não "abre a porta" funcionou', False), ("por 'x' que você apagou?", False), ("por que o «você» é azul?", False),
+    ('não "abre a porta" funcionou', False), ("por 'x' que você apagou?", False),
+    ("por que o «você» é azul?", False),
     ("bom dia\n> oi\n> errou", False), ('"a" errou "b"', True)], ids=ascii)
 def test_what_is_written_around_a_quotation_is_read(text, about):
     assert c.is_system_action_question(text, fold=fold) is about

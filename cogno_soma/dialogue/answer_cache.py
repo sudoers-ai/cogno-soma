@@ -19,8 +19,8 @@ drops everything of one company.
 **Which messages it is for.** Only one that means the same in any conversation. "Yes", "the second
 one" and "how much is that?" are answers to, or questions about, what came just before, and the reply
 to one of them is no reply to the next (:func:`depends_on_the_conversation`). They are never stored
-and never answered from here. Words do not tell the rest: "how much is it?" is a whole question about
-the subject of the last one. So the caller has to say that a message does not depend on what came
+and never answered from here. Words do not tell the rest: "is there a discount?" is a whole question
+about the subject of the last one. So the caller has to say that a message does not depend on what came
 before it, and one it says nothing about is not used. The first message of a visit is the only one it
 can be sure of (:mod:`cogno_soma.dialogue.visit`), once the session is loaded. While a proposal waits for
 the contact's "yes" the cache is out of the conversation altogether, and a caller that does not say
@@ -38,8 +38,8 @@ that holds something for confirmation, that was blocked, or that carries one of 
 in ``cacheable_tools`` and the call worked: what a tool reads is a balance or somebody's appointments
 until the host says that it is not. It refuses personal data, in the reply or in the question
 (:func:`has_personal_data`), and a reply that says "today" or "now" (:func:`speaks_of_a_moment`),
-which is about another day tomorrow; a question that says so is not used either. ``cacheable`` is the host's own policy, required, and it can only refuse
-more.
+which is about another day tomorrow; a question that says so is not used either. ``cacheable`` is the
+host's own policy, required, and it can only refuse more.
 
 **What a failure costs.** The embedder or the store being down is a miss, or an answer not stored,
 never the contact's turn. A line names the step and the class of the exception, never the question,
@@ -253,8 +253,8 @@ class InMemoryAnswerStore:
     """Brute-force cosine inside a scope, in this process. For development, tests and one worker.
 
     An answer that has expired is never served, and stays until it is asked again, pushed out or
-    invalidated. ``max_per_scope`` answers per scope, the oldest out first. ``max_scopes`` scopes, the one written
-    longest ago out first; ``None`` is no limit, and the memory then grows with every contact that
+    invalidated. ``max_per_scope`` answers per scope, the oldest out first. ``max_scopes`` scopes, the
+    one written longest ago out first; ``None`` is no limit, and the memory then grows with every contact that
     ever asked something. ``ValueError`` for a limit that is not an ``int`` of 1 or more."""
 
     def __init__(self, *, max_per_scope: int, max_scopes: Optional[int]) -> None:
@@ -449,7 +449,8 @@ def safe_to_store(ctx: PipelineContext, *, forbidden_keys: "Collection[str]",
         return False
     if not _called_only(ctx, required_names(cacheable_tools, "cacheable_tools")):
         return False
-    if (speaks_of_a_moment(result.response) or has_personal_data(result.response) or has_personal_data(ctx.user_input)
+    if (speaks_of_a_moment(result.response) or has_personal_data(result.response)
+            or has_personal_data(ctx.user_input)
             or (ctx.intent is not None and ctx.intent.pii_risk != "NONE")):
         return False
     return isinstance(ctx.metadata, Mapping) and not any(

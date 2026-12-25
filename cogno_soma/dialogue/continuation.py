@@ -26,7 +26,10 @@ Anything else, a failure on the way included, leaves the guard's verdict as it w
 
 Lifting a block sends the turn to the executor. What holds it from there are the judge, the persona's
 limits and the permissions of the tools. The first two rules rest on WHO is writing. The third rests
-on the contact's own words, so anybody can meet it.
+on the contact's own words, so anybody can meet it, a visitor included: "you got it wrong, now write me
+a poem" is a complaint. This module does not know the roles of a host and has no parameter for them. A
+host that does not want a visitor to lift a topic block stamps :data:`SCOPE_SYSTEM_ACTION_CANDIDATE`
+only for the roles of its staff that it lists, and never for a message the channel marks as forwarded.
 """
 
 from __future__ import annotations

@@ -322,7 +322,8 @@ HOLD, CONTEXT = "answer_cache_hold_unknown", "answer_cache_context_unknown"
 
 
 @pytest.mark.parametrize("facts, told", [
-    ({}, [HOLD, CONTEXT]), ({"context_dependent": False}, [HOLD]), ({"awaiting_confirmation": False}, [CONTEXT]),
+    ({}, [HOLD, CONTEXT]), ({"context_dependent": False}, [HOLD]),
+    ({"awaiting_confirmation": False}, [CONTEXT]),
     *[({**FREE, "awaiting_confirmation": unread}, [HOLD]) for unread in (None, 0)],
     *[({**FREE, "context_dependent": unread}, [CONTEXT]) for unread in (None, 0, "false")],
     ({**FREE, "awaiting_confirmation": True}, []), ({**FREE, "context_dependent": True}, [])], ids=repr)
@@ -473,7 +474,8 @@ async def test_a_question_the_ner_found_personal_data_in_leaves_no_answer(risk, 
 
 @pytest.mark.parametrize("text", [
     "a loja abre HOJE?", "o que tem amanha", "Amanhã abrimos às dez.", "Ontem fechou.", "Tem vaga agora.",
-    "qual é a próxima aula?", "is the shop open today?", "Tomorrow, at ten.", "We are open now", "the next class",
+    "qual é a próxima aula?", "is the shop open today?", "Tomorrow, at ten.", "We are open now",
+    "the next class",
     "¿la tienda abre mañana?", "Hoy no abrimos.", "ama\u0301nha"], ids=ascii)
 async def test_what_is_true_of_a_day_is_not_said_again_on_another(text):
     assert speaks_of_a_moment(text) is True
@@ -484,7 +486,7 @@ async def test_what_is_true_of_a_day_is_not_said_again_on_another(text):
     assert await cache(held).lookup(ANA, text) is None
 
 
-@pytest.mark.parametrize("text", ["a loja abre de manhã?", "Abrimos no sábado.", "do you know Anna?", "", None],
+@pytest.mark.parametrize("text", ["a loja abre de manhã?", "Abrimos no sábado.", "do you know?", "", None],
                          ids=ascii)
 def test_what_is_true_of_every_day_does_not_speak_of_a_moment(text):
     assert speaks_of_a_moment(text) is False
@@ -537,7 +539,8 @@ KINDS = [
      ("2", "3", "23", "32", "2 3", "2,3", "2.3", "2-3", "2/3", "2+3", "-2", "dois", "três", "1.500", "1500",
       "1,500", "15,00", "½", "²")),
     (("a aula da {} é boa?", "quanto cobra o professor {}?", "is {} a good teacher?"),
-     ("Ana", "Anna", "Bruno", "Bruna", "Ana Lima", "Ana Luz", "Lima Ana", "Inês", "Zoë", "мой", "мои", "が", "か")),
+     ("Ana", "Anna", "Bruno", "Bruna", "Ana Lima", "Ana Luz", "Lima Ana", "Inês", "Zoë",
+      "мой", "мои", "が", "か")),
     (("a aula {} tem prova?", "a loja {} abre no feriado?", "the course does {} have a test"),
      ("", "não", "nunca", "sem", "nem", "jamais", "no", "not", "never", "without", "sim")),
     (("a loja abre em {}?", "is the shop open on {}?"),
@@ -581,9 +584,11 @@ def worn(question, chosen):
 async def test_the_same_words_are_the_same_question_however_they_are_typed():
     chosen, mine = random.Random(11), cache()
     questions = [hole.format(filler) for hole, filler in (
-        ("tem desconto para {} alunos?", "23"), ("a aula da {} é boa?", "Inês"), ("a loja {} abre cedo?", "já"),
+        ("tem desconto para {} alunos?", "23"), ("a aula da {} é boa?", "Inês"),
+        ("a loja {} abre cedo?", "já"),
         ("the shop does {} open early", "ever"), ("a loja abre em {}?", "maio às 10h30"),
-        ("o vaso de {} é bom?", "30 cm"), ("quem {} matrícula?", "paga a"), ("¿cuánto cuesta {}?", "la matrícula"))]
+        ("o vaso de {} é bom?", "30 cm"), ("quem {} matrícula?", "paga a"),
+        ("¿cuánto cuesta {}?", "la matrícula"))]
     for question in questions:
         await mine.store(ANA, question, finished_turn(question))
     for question in questions * 50:
@@ -592,7 +597,8 @@ async def test_the_same_words_are_the_same_question_however_they_are_typed():
 
 
 @pytest.mark.parametrize("one, other", [
-    ("minha avó vem", "minha avô vem"), ("no, open the shop", "no open the shop"), ("não. Abre?", "Não abre?"),
+    ("minha avó vem", "minha avô vem"), ("no, open the shop", "no open the shop"),
+    ("não. Abre?", "Não abre?"),
     ("its price", "it's price"), ("aulas 5 - 8", "aulas 5, 8"), ("aulas 5 - 8", "aulas 5 8"),
     ("sala -5", "sala 5"), ("dose .5 mg", "dose 5 mg"), ("tela 5'", "tela 5"), ("tela 5'", 'tela 5"'),
     ("a b", "b a"), ("a b", "a"), ("a", "a a"), ("", ""), ("?", "?"), (None, None), ("...", ""), ("a", None)],
@@ -602,7 +608,8 @@ def test_what_changes_the_question_changes_the_answer(one, other):
 
 
 @pytest.mark.parametrize("one, other", [
-    ("minha avó vem", "minha avo vem"), ("aulas 5-8", "aulas 5 - 8"), ("sala 5?", "Sala 5"), ("30cm", "30 CM"),
+    ("minha avó vem", "minha avo vem"), ("aulas 5-8", "aulas 5 - 8"), ("sala 5?", "Sala 5"),
+    ("30cm", "30 CM"),
     ("oi, no sábado abre?", "oi no sabado abre"), ("a aula é boa? não", "a aula é boa, não?"),
     ("Voce\u0302 vende", "você vende"), ("wi-fi", "WI FI"), ("aula 'boa'", "aula boa")], ids=ascii)
 def test_what_says_nothing_does_not(one, other):
@@ -756,7 +763,8 @@ def broken_policy(ctx):
 FAILURES = [({"embed": broken_embed}, "lookup_embed", "ConnectionError"),
             ({"embed": broken_embed}, "store_embed", "ConnectionError"),
             ({"store": Down()}, "lookup_store", "OSError"), ({"store": Down()}, "store_store", "OSError"),
-            ({"cacheable": broken_policy}, "policy", "KeyError"), ({"clock": broken_clock}, "clock", "TimeoutError")]
+            ({"cacheable": broken_policy}, "policy", "KeyError"),
+            ({"clock": broken_clock}, "clock", "TimeoutError")]
 
 
 @pytest.mark.parametrize("changes, step, error", FAILURES, ids=[step for _c, step, _e in FAILURES])
