@@ -165,6 +165,43 @@ def test_a_declared_text_over_the_scan_ceiling_holds_what_was_read_of_it():
         assert run(ctx, use)[0] is not stays
 
 
+class TestANumberConfirmsOnlyANumberOfItsKind:
+    """The 10 of a day, of an hour, of a length of time or of a room is no price of $ 10."""
+
+    OTHER_KINDS = ["a turma é em 10/5", "a turma é em 5/10/2031", '{"day": "2031-05-10"}', '{"at": "2031-05-10T09:00:00Z"}',
+                   "no dia 10", "on the 10th", "10 de outubro", "October 10, 2031", "el 10 de octubre", "às 10:00", "at 10:30",
+                   "a las 10h", "às 10h15", '{"hour": 10}', "das 10 às 12h", "dura 10 dias", "10 minutes", "10 horas", "10%",
+                   "10 por cento", "sala 10", "room 10", '{"room": 10, "id": 7}', "10 vagas", "10 seats", '{"seats": 10}',
+                   '{"window_days": 10}', "(10) 91234-5678", "http://example.com/a/10", "nas salas 7 e 8, dias 9, 10 e 11"]
+    PRICES = [("A aula custa $ 10.", "pt"), ("The class costs $ 10.", "en"), ("La clase cuesta $ 10.", "es"),
+              ("A aula custa dez.", "pt"), ("The class costs ten.", "en"), ("La clase cuesta diez.", "es")]
+
+    @pytest.mark.parametrize("found", OTHER_KINDS)
+    def test_another_kind_is_no_price(self, found):
+        for claim, _ in self.PRICES:
+            ctx = turn(read(found), reply=f"Oi! {claim} Traga argila.", critique="$ 10 is in no result")
+            assert run(ctx)[1] == f"Oi! Traga argila.\n\n{READS}", claim
+
+    @pytest.mark.parametrize("found", ["$ 10", "the fee is 10", '{"amount": 10}', "7 10 12", '{"price_per_hour": 10}', "10\nroom 7",
+                                       '{"amount": 10, "room": 3}', "R$ por dia: 10", "10 na sala 3", "on 5/9 it is 10"])
+    def test_an_amount_is(self, found):
+        for claim, _ in self.PRICES:
+            reply = f"Oi! {claim} Traga argila."
+            assert run(turn(read(found), reply=reply, critique="$ 10 is in no result")) == (False, reply, NOTHING), claim
+
+    @pytest.mark.parametrize("found,claim", [
+        ("5/10/2031", "no dia 5"), ("room 12", "na sala 12"), ("14:30", "at 14:30"), ("10 seats", "com 10 vagas"),
+        ("the 5th", "on the 5th"), ('{"room": 12}', "in room 12"), ("sala 12, dia 5", "en la sala 12, el día 5")])
+    def test_a_number_that_is_no_price_is_held_as_before(self, found, claim):
+        reply = f"Oi! A turma fica {claim}. Traga argila."
+        assert run(turn(read(found), reply=reply, critique="12, 5, 14:30 and 10 are wrong")) == (False, reply, NOTHING)
+
+    def test_the_critique_contests_a_number_of_any_kind(self):
+        for critique in ("10/5 is not the day", "room 10 is not there", "10 de outubro?"):
+            ctx = turn(read("x"), reply="Hi! It is $ 10.", critique=critique)
+            assert run(ctx)[1] == f"Hi!\n\n{READS}"
+
+
 # -- however it is written ---------------------------------------------------------------------
 
 @pytest.mark.parametrize("written,cited", [

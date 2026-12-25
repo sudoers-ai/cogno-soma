@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from decimal import Decimal
 from types import SimpleNamespace
 
 import pytest
@@ -106,6 +107,14 @@ def test_a_bare_number_of_a_machine_is_an_amount_with_its_sign():
 ])
 def test_the_bare_numbers_of_a_text(text, numbers):
     assert pv.BARE_NUMBER.findall(text) == numbers
+
+
+@pytest.mark.parametrize("found", ["on 5/10/2031", "at 10:00", "10 days", '{"room": 10}', "dia 10", "10%"])
+def test_a_number_of_another_kind_grounds_no_amount(found):
+    ours = reader()
+    for machine in (True, False):
+        assert ("money", Decimal(10)) not in ours.source_from_text("tool", found, machine=machine).keys
+    assert ("money", Decimal(10)) in ours.source_from_text("tool", found + " 10", machine=True).keys
 
 
 def test_one_hour_written_two_ways_is_one_hour():

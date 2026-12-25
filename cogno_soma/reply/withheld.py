@@ -9,6 +9,8 @@ something could not be confirmed.
 * **A value is a value however it is written.** "noventa e cinco reais" is the 95 of the critique, "às
   duas da tarde" its 14h and "sexta" its Friday (``_in_digits``). A number the critique cites is
   contested under any unit, and a NAME it cites is contested when nothing the turn has says it.
+* **A number confirms only a number of its kind.** The 10 of "5/10", of "10:00", of "10 days" or of
+  "room 10" does not make a price of $ 10 true.
 * **The critique is read for its set of values, never for its meaning.** Telling an endorsement
   from an objection is not something a deterministic rule reads safely. A value the critique cites
   and a read holds STAYS, whatever the critique says about it.
@@ -57,7 +59,8 @@ from cogno_anima import metakeys as mk
 from cogno_anima.verdict import VERDICT_BOOLEAN
 
 from cogno_soma.pipeline import LEDGER_REPAIRS, LEDGER_VERDICT_READ
-from cogno_soma.reply._in_digits import WORDS_OF_VALUES, day_names, days_of, in_digits
+from cogno_soma.reply._in_digits import (WORDS_OF_VALUES, announced_prices, day_names, days_of,
+                                         in_digits)
 from cogno_soma.reply._passages import (ABBREVIATIONS, asks, passages, plain, with_what_goes,
                                         without_numbering)
 from cogno_soma.reply.protocols import (Executions, RecordNet, count_net, judge_exhausted,
@@ -328,7 +331,8 @@ class _Read:
         self._sources = [reader.source_from_text("text", text, machine=machine)
                          for text, machine in written]
         keys = [key for source in self._sources for key in source.keys]
-        self.numbers = _numbers(keys)
+        self.numbers = _numbers([*keys, *(key for text, machine in written if machine
+                                          for key in reader.bare_numbers(text))])
         self.days = days_of(keys).union(*(day_names(text) for text, _ in written))
         self.addresses: "set[str]" = set().union(*(_addresses(text) for text, _ in texts))
         self.words = {plain(word) for text, _ in texts for word in _A_WORD.findall(text)}
@@ -347,7 +351,8 @@ class _Known(_Read):
                          if key[0] in ("date", "time") for part in key[1:] if part is not None}
 
     def says(self, literal: str, key: ValueKey, *, bare: bool) -> bool:
-        """``bare``: the value is a number with no unit ("on the 5th"), and any unit will do."""
+        """``bare``: the value is a number that does not say of what ("on the 5th"), and a number of
+        any kind will do. A price is held by an amount, and never by a day or an hour."""
         if self.holds(literal, key) or (bare and _numbers([key]) & self.numbers):
             return True
         return key[0] == "time" and int(key[1]) < 12 and self.holds(
@@ -411,9 +416,9 @@ def _screen(reply: str, critique: "Optional[str]", evidence: str,
 
     def contested(passage: str) -> bool:
         written = _written(passage)
-        with_a_unit = {key for _, key in reader.values(written)}
+        with_a_unit, prices = {key for _, key in reader.values(written)}, announced_prices(written)
         for literal, key in reader.machine_values(written):
-            bare = key not in with_a_unit
+            bare = key not in with_a_unit and literal not in prices
             if (cited.says(literal, key) and not known.says(literal, key, bare=bare)
                     and (bare or not totals.derives(key, passage))):
                 return True
@@ -442,8 +447,9 @@ def withhold_rejected_claims(ctx: Any, spec: WithholdingSpec, *, already_replace
 
     ``contact`` is what the contact wrote this turn, ``""`` when the agent opened it, and ``session``
     what they wrote before (:func:`~cogno_soma.reply.provenance.session_contact_lines`). Never what
-    the assistant answered. They are read only when there is no critique. ``known_names`` are names no result has to confirm: the contact's, the
-    persona's, the company's. Without them a greeting by name goes when the critique uses the name.
+    the assistant answered. They are read only when there is no critique. ``known_names`` are names no
+    result has to confirm: the contact's, the persona's, the company's. Without them a greeting by
+    name goes when the critique uses the name.
     Never raises."""
     meta = getattr(ctx, "metadata", None)
     result = getattr(ctx, "superego_result", None)

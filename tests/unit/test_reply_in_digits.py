@@ -8,7 +8,8 @@ from decimal import Decimal
 
 import pytest
 
-from cogno_soma.reply._in_digits import day_names, days_of, in_digits
+from cogno_soma.reply._in_digits import (announced_prices, day_names, days_of, in_digits,
+                                         without_other_kinds)
 
 
 @pytest.mark.parametrize("text,digits", [
@@ -58,11 +59,34 @@ def test_the_dates(text, digits):
     ("13 e 15 da tarde", "13 e 15 da tarde"), ("às 24.", "às 24:00."), ("às 25.", "às 25."),
     ("às 9 e 59.", "às 9:59."), ("às 9 e 60.", "às 9 e 60."),
     ("às nove e quinze", "às 9:15"), ("às 14h e", "às 14:00 e"), ("at 10.", "at 10:00."),
-    ("at 10 Friday", "at 10:00 Friday"), ("às 2 turmas", "às 2 turmas"), ("at 95", "at 95"),
+    ("at 10 Friday", "at 10:00 Friday"), ("at 10 dollars", "at 10 dollars"), ("at 10 do", "at 10:00 do"), ("às 2 turmas", "às 2 turmas"), ("at 95", "at 95"),
     ("às 9 e 75", "às 9 e 75"),
 ], ids=str)
 def test_the_hours(text, digits):
     assert in_digits(text) == digits
+
+
+@pytest.mark.parametrize("text,left", [
+    ("it is 5/10/2031, 5/10 and $ 95", "it is ; , ;  and $ 95"), ("2031-10-05T14:30:00Z 95", "; T; Z 95"),
+    ("dia 10, dias 10, 11 e 12: 95", "; , ; : 95"), ("day 32", "day 32"), ("por dia: 20", "por dia: 20"),
+    ('{"hour": 24, "month": 12, "year": 2031, "minute": 59}', '{"; , "; , "; , "; }'),
+    ('{"hour": 25, "month": 13, "year": 95, "minute": 60}', '{"hour": 25, "month": 13, "year": 95, "minute": 60}'),
+    ('{"price_per_hour": 120, "window_days": 7, "roomId": 4}', '{"price_per_hour": 120, "window_; , "room; }'),
+    ("room 10 and 12 seats", ";  and ; "), ("room 9.5", "room 9.5"), ("95\nroom 3", "95\n; "), ("10 a 12h 95", "; ;  95"),
+    ("25 a 12h", "25 a ; "), ("3 lots of 60", "3 lots of 60"), ("110 270.50 1.200,00", "110 270.50 1.200,00"),
+    ("at 10 in the room, at 10 dollars", ";  in the room, at 10 dollars"), ("12345-6789 95", ";  95"), ("", ""),
+], ids=str)
+def test_the_numbers_that_say_they_are_no_amount(text, left):
+    assert without_other_kinds(text) == left
+
+
+@pytest.mark.parametrize("text,prices", [
+    ("A aula custa 95.", {"95"}), ("O valor é 1.200,50 na sala 3", {"1.200,50"}), ("It costs only 95", {"95"}),
+    ("cuesta 95 y vale 80", {"95", "80"}), ("O valor da aula do dia 10", set()), ("The price. It is 95", set()),
+    ("It is 95", set()), ("sai às 10h por 95", set()), ("sai por 95", {"95"}), ("", set()),
+], ids=str)
+def test_the_numbers_a_word_calls_a_price(text, prices):
+    assert announced_prices(text) == prices
 
 
 def test_the_same_letters_written_another_way():
@@ -89,8 +113,11 @@ def test_the_days_of_the_dates():
 @pytest.mark.parametrize("text", [
     "vinte " * 20_000, "e " * 50_000, "1" * 100_000, "at " * 40_000, " " * 100_000, "1 mil " * 20_000,
     "noventa e " * 20_000, "12" + " " * 50_000 + "pm", "october " * 20_000, "um " * 30_000, "e cento " * 20_000, "9 reais" + " " * 50_000,
-], ids=[str(n) for n in range(12)])
+    "dia 9, " * 20_000, "custa " * 20_000, "9 a " * 30_000, "sala " * 30_000, "9:" * 50_000, "+9" + " 9" * 50_000, "custa" + " " * 50_000,
+    "10 e" + " " * 50_000, "day" + " " * 50_000,
+], ids=[str(n) for n in range(21)])
 def test_a_long_text_is_read_once(text):
     start = time.process_time()
     in_digits(text)
+    announced_prices(text)
     assert time.process_time() - start < 3

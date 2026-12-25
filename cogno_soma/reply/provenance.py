@@ -54,6 +54,7 @@ from typing import Any, Callable, Collection, Iterable, Mapping, Optional, Proto
 
 from cogno_anima import metakeys as mk
 
+from cogno_soma.reply._in_digits import without_other_kinds
 from cogno_soma.reply.protocols import Executions, positive_int
 
 logger = logging.getLogger(__name__)
@@ -242,6 +243,11 @@ class ValueReader:
                     out.append((number, key))
         return out
 
+    def bare_numbers(self, text: str) -> "list[ValueKey]":
+        """Every number of ``text`` with no unit, as an amount of money."""
+        numbers = dict.fromkeys(BARE_NUMBER.findall(text))
+        return list(self.grammar.value_keys("\n".join(self.as_money(n) for n in numbers))) if numbers else []
+
     def literals(self, text: str) -> "tuple[str, ...]":
         """The values of ``text`` as written, for a stamp that carries values and never text."""
         return tuple(literal for literal, _ in self.values(text))
@@ -255,14 +261,14 @@ class ValueReader:
     def source_from_text(self, cls: str, text: str, *, machine: bool, name: str = "",
                          truncated: bool = False, scan: Optional[Scan] = None) -> Source:
         """A :class:`Source` read from a text, within ``scan``'s budget. ``machine`` also reads
-        its bare numbers as amounts."""
+        its bare numbers as amounts, unless they say they are something else: the 10 of "5/10", of
+        "10:00" or of "room 10" is no price."""
         cut = False
         if scan is not None:
             text, cut = scan.take(text, self.limits.source)
         keys = list(self.grammar.value_keys(text)) + [key for _, key in self.times(text)]
-        numbers = dict.fromkeys(BARE_NUMBER.findall(text)) if machine else {}
-        if numbers:
-            keys.extend(self.grammar.value_keys("\n".join(self.as_money(n) for n in numbers)))
+        if machine:
+            keys.extend(self.bare_numbers(without_other_kinds(text)))
         full = set(keys)
         dates: "dict[tuple[object, object], list[str]]" = {}
         for key in list(full):

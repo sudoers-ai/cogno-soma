@@ -130,6 +130,7 @@ def test_what_is_left_is_whole_sentences_and_no_negation_is_lost():
 
 
 @pytest.mark.parametrize("text,count", [
+    ("Custa dez. Traga argila.", 2), ("It costs ten. Bring clay.", 2), ("We are sold out. Bring clay.", 2),
     ("Sim. Traga argila.", 2), ("Fale com a Ana. Traga argila.", 2), ("Fale com o Igor. Traga argila.", 1),
     ("Fale com o Xisto. Traga argila.", 2), ("Fica na bldg. Azul agora. Traga argila.", 2),
     ("Itens:\n\num\n\nTraga a argila seca agora.", 1),

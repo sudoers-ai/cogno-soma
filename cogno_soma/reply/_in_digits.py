@@ -5,6 +5,8 @@ and "2,5 mil" is "2500". A critique says "95" and the reply says "noventa e cinc
 second one is no value at all to a grammar that reads digits.
 
 :func:`in_digits` rewrites a text to COMPARE it, and never one that a person will read.
+:func:`without_other_kinds` takes out the numbers that are no amount: the 5 and the 10 of "5/10" support no
+price of $ 10.
 :func:`day_names` gives what has no digits to be written in: the weekdays, the months on their own
 and the relative days.
 
@@ -22,7 +24,8 @@ from typing import Iterable, Optional
 
 from cogno_soma.reply._passages import plain
 
-__all__ = ["WORDS_OF_VALUES", "day_names", "days_of", "in_digits"]
+__all__ = ["WORDS_OF_VALUES", "announced_prices", "day_names", "days_of", "in_digits",
+           "without_other_kinds"]
 
 
 def _table(**rows: str) -> "dict[str, int]":
@@ -116,8 +119,8 @@ _HOUR_OF_THE_DAY = re.compile(
     rf"(?:\s?h(?:oras?|ours?|rs?)?\b)?(?:\s+em\s+ponto|\s+o'?clock)?\s*{_PERIOD}", re.IGNORECASE)
 _AT_AN_HOUR = re.compile(
     r"\b(às|à|at|a\s+las|until)\s+(\d{1,2})(?:\s*h(?:oras?|ours?|rs?)?\b)?(?:\s+(?:e|y)\s+(\d{1,2}))?(?:\s+o'?clock)?"
-    r"(?=[.,;!?)]?(?:\s*$|\s*\n|\s+(?:da|de|do|e|em|na|no|com|para|pra|on|in|for|and|with|hoje|"
-    r"amanh[aã]|today|tomorrow|(?-i:[A-ZÀ-Þ]))))", re.IGNORECASE)
+    r"(?=[.,;!?)]?(?:\s*$|\s*\n|\s+(?:(?:da|de|do|e|em|na|no|com|para|pra|on|in|for|and|with|hoje|"
+    r"amanh[aã]|today|tomorrow)\b|(?-i:[A-ZÀ-Þ]))))", re.IGNORECASE)
 _NOON = re.compile(r"\b(?:meio[\s-]dia|noon|midday|mediod[ií]a)\b(?P<half>\s+e\s+(?:meia?|30)\b)?",
                    re.IGNORECASE)
 _MIDNIGHT = re.compile(r"\b(?:meia[\s-]noite|midnight|medianoche)\b", re.IGNORECASE)
@@ -259,6 +262,60 @@ def in_digits(text: str) -> str:
     text = _AND_A_HALF.sub(lambda m: f"{m[1]}:30", text)
     text = _HALF_PAST.sub(lambda m: f"{m[1]}:30", text)
     return _AT_AN_HOUR.sub(_at_an_hour, _HOUR_OF_THE_DAY.sub(_clock, text))
+
+
+# A number that says what kind of thing it counts, and it is not money. An alternative each.
+_GAP = r"[^\S\n]"
+_NUMBER = r"\d(?:[\d.,]*\d)?"
+_TIME_UNIT = (r"(?:h|hs|hrs?|horas?|hours?|min|mins|minutos?|minutes?|segundos?|seconds?|dias?|d[ií]as?|days?|"
+              r"semanas?|weeks?|m[eê]s(?:es)?|months?|anos?|a[nñ]os?|years?)\b")
+_THING = (r"(?:salas?|rooms?|quartos?|habitaci[oó]n|classrooms?|andar|piso|floor|mesas?|tables?|assentos?|asientos?|"
+          r"seats?|ids?|c[oó]digo|code|n[uú]mero|number|p[aá]ginas?|pages?|lote|turmas?|groups?|grupos?|vagas?|"
+          r"spots?|cupos?|lugares|alunos?|alumnos?|students?|pessoas?|personas?|people)")
+_A_DAY = r"(?:0?[1-9]|[12]\d|3[01])(?!\d)"
+# A key whose name ends in what it counts ("window_days", "roomId"), and one that is a part of a date
+# or an hour on its own. "price_per_hour" is neither.
+_COUNTS = (r"(?:(?<![^\W_])|(?-i:(?<=[a-z])(?=[A-Z])))(?:days|dias|d[ií]as|hours|horas|min(?:ute|uto)?s|weeks|"
+           rf"semanas|months|meses|years|anos|a[nñ]os|{_THING})")
+_SAYS = r"[\"']?\s*[:=]\s*[\"']?"
+_PART = (rf"\b(?:(?:dia|d[ií]a|day){_SAYS}(?:0?[1-9]|[12]\d|3[01])|(?:m[eê]s|month){_SAYS}(?:0?[1-9]|1[0-2])"
+         rf"|(?:hora|hour){_SAYS}(?:[01]?\d|2[0-4])|(?:minuto|minute){_SAYS}[0-5]?\d"
+         rf"|(?:ano|a[nñ]o|year){_SAYS}\d{{4}})(?![\d%]|[.,]\d)")
+_A_RATE = r"(?<!por )(?<!per )(?<!cada )(?<!each )(?<!/)"
+_OTHER_KIND = re.compile("|".join((
+    r"https?://\S+",
+    r"\+\d[\d\s-]{7,}\d|\(\d{2,3}\)\s?\d{3,5}[\s-]?\d{4}|(?<!\d)\d{5}-\d{4}(?!\d)",      # a telephone
+    r"(?<![\d./-])\d{1,4}([/.-])\d{1,2}\1\d{1,4}(?![\d/-]|\.\d)", r"(?<![\d./-])\d{1,2}/\d{1,2}(?![\d/])",
+    r"(?<![\d.,:])\d{1,2}(?::|h)\d{2}(?::\d{2})?(?!\d)",
+    r"(?<![\d.,])(?:[01]?\d|2[0-4])\s*(?:[-–]|\b(?:a|às|as|to|e|and|y|at[eé])\b)\s*(?=\d{1,2}(?:\s?h\b|:\d\d|\s?horas?\b))",
+    rf"\b{_NUMBER}{_GAP}?(?:%|por\s+ci?ento\b|per\s?cent\b)",
+    rf"\b{_NUMBER}(?:{_GAP}|-)?{_TIME_UNIT}", rf"\b{_NUMBER}{_GAP}?(?:st|nd|rd|th|[ºª°])(?!\w)",
+    rf"\b{_A_DAY}{_GAP}+(?:de\s+|of\s+)?(?:{_MONTH})\b(?:,?\s+(?:de\s+|del\s+|of\s+)?\d{{4}}(?!\d))?",
+    rf"\b(?:{_MONTH}){_GAP}+(?:the\s+)?{_A_DAY}(?:,?\s+\d{{4}}\b)?(?!%|[.,]\d)",
+    rf"{_A_RATE}\b(?:dias?|d[ií]as?|days?){_GAP}+{_A_DAY}(?!%|[.,]\d)(?:\s*(?:,|/|-|\b(?:e|y|and|ao?|to)\b)\s*"
+    rf"{_A_DAY}(?!%|[.,]\d))*",
+    rf"{_COUNTS}{_SAYS}{_NUMBER}(?!%)", _A_RATE + _PART,
+    rf"\b{_THING}{_GAP}*(?:#|n[.ºo°]+{_GAP}*)?\d{{1,6}}(?![\d%]|[.,]\d)", rf"\b\d{{1,6}}{_GAP}+{_THING}\b",
+)), re.IGNORECASE)
+
+
+def without_other_kinds(text: str) -> str:
+    """``text`` without the numbers that say they are no amount of money: the parts of a date and of
+    an hour, a duration, a percentage, an ordinal, a telephone, the number of a room or of seats. A
+    number that says nothing of itself stays."""
+    return _OTHER_KIND.sub("; ", _AT_AN_HOUR.sub("; ", text))
+
+
+# What announces a price, up to the number. Portuguese, English and Spanish.
+_ANNOUNCED = re.compile(
+    r"\b(?:cust\w+|sa(?:i|em|iu|e)\s+(?:por|a)|fic(?:a|am|ou)\s+(?:por|em)|pre[cç]os?|valor(?:es)?|cobr\w+|pag(?:a|am|o|ue|uei|ou|ar|as)|"
+    r"tarifas?|taxas?|mensalidades?|cost\w*|pric\w+|fees?|charg\w+|pa(?:y|ys|id)|cuestan?|costar\w*|precios?|"
+    rf"valen?|sale\s+(?:por|a))\b[^\d\n.!?;]{{0,40}}(?<![$€])({_NUMBER})", re.IGNORECASE)
+
+
+def announced_prices(text: str) -> "set[str]":
+    """The numbers of ``text`` with no unit that the words before them call a price: "costs 95"."""
+    return {found[1] for found in _ANNOUNCED.finditer(without_other_kinds(text))}
 
 
 def day_names(text: str, *, certain: bool = False) -> "set[tuple[str, int]]":

@@ -26,12 +26,12 @@ import unicodedata
 # Before a dot, none of these ends a sentence.
 ABBREVIATIONS = frozenset(
     "sr sra srs sras srta srtas sto sta dr dra drs dras prof profa profs mr mrs ms mx messrs st rev "
-    "fr pe ir eng enga arq adv exmo exma ilmo ilma cel cap capt col ten maj sgt cb gal gen gov pres "
+    "fr pe ir eng enga arq adv exmo exma ilmo ilma cel cap capt col maj sgt cb gal gen gov pres "
     "pref ver dep sen min des hon jr snr dna dn coord dir psic enf ud uds vd vds lic ing "
     "av ave blvd rd al trav tv pca pc rod est bl apt apto ap cj conj lt qd km no nr num art inc pag "
     "pg pp vol ed fig sec ref proc tel cel fax ext ram obs ex aprox approx max med qtd qt vs etc cf "
     "ca cia ltda ltd corp co dept depto univ esc hosp mens venc doc "
-    "jan feb fev mar apr abr jun jul aug ago sep sept set oct out nov dec dez dic ene "
+    "jan feb fev mar apr abr jun jul aug sep sept oct nov dec dic ene "
     "mon tue tues wed thu thur thurs fri sat sun seg ter qua qui sex sab dom".split())
 _LETTERS_WITH_DOTS = re.compile(r"(?:[^\W\d_]{1,2}\.)+[^\W\d_]{1,2}")       # a.m, S.A, Ph.D
 _LAST_TOKEN = re.compile(r"[^\W_](?:[\w.]*[^\W_])?$")
