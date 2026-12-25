@@ -8,6 +8,7 @@ This library follows the Cogno house rule: **libraries emit, the host configures
   its logger from `logging.getLogger(__name__)` and emits lazy `key=value` messages. The library
   installs **no** handlers/formatters and never calls `basicConfig`.
   So do modules of `cogno_soma.holds`.
+  And modules of `cogno_soma.reply`.
 - The host attaches its handler and sets the level per package, e.g.
   `logging.getLogger("cogno_soma").setLevel(logging.INFO)`.
 
@@ -48,10 +49,18 @@ This library follows the Cogno house rule: **libraries emit, the host configures
     `confirm_after_failure_revoice_failed`.
   - `cogno_soma.holds.reproposal`: `hold_reproposal_failed`,
     `hold_reproposal_question_drop_failed`.
+
+  A fourth is a rule of `cogno_soma.reply` that took something out of a reply, `rejected_claim_withheld` and
+  `false_read_failure_opening`, or that could not do its job: `withheld_check_failed`,
+  `provenance_failed`, `provenance_declare_failed`, `dictated_restore_failed`,
+  `dictated_translation_failed`, `same_text_restore_failed`, `source_line_voiced_view_failed` and
+  `net_counter_failed`.
 - **INFO** — two lines, and both are rare: `scope_block_lifted` and `scope_block_overridden`.
   The scope guard refused the turn and the turn went on anyway, which a host wants to count.
   `cogno_soma.holds` adds what became of a held proposal on a turn that carried it:
   `hold_reproposal` and `hold_reproposal_question_dropped`.
+  `cogno_soma.reply` adds `source_line`, what was decided about naming the document, once per turn that read
+  one, and `superseded_miss_suppressed`.
 - **DEBUG** — everything else, in five families:
   - how a turn ENDED when it did not simply complete: `turn_blocked`, `turn_exhausted`,
     `turn_handoff`, `turn_clarify`, `turn_stopped`;
@@ -65,6 +74,10 @@ This library follows the Cogno house rule: **libraries emit, the host configures
     `context_block_unrecorded`, `context_block_record_failed`, `context_digests_failed`,
     `context_section_failed`, `original_block_failed`, `name_question_unreadable`,
     `name_question_choice_failed`, `link_ask_unreadable`.
+
+  `cogno_soma.reply` adds a turn that one of its rules could not read, and left alone: `source_line_unreadable`,
+  `read_failure_unreadable`, `pii_send_unreadable`, `superseded_turn_unreadable`,
+  `superseded_record_unreadable` and `superseded_restore_failed`.
 
 An ordinary turn logs nothing: no gate fired, nobody stopped it, the judge that was asked
 approved at once, and the reply did not end the turn as a clarification.
@@ -133,6 +146,9 @@ line carries a traceback.
 | `cogno_soma.holds.reproposal` | `hold_reproposal_question_drop_failed` (`error`) | WARNING | that cut raised, and the reply stays as it was; `error` is the CLASS of the exception |
 | `cogno_soma.holds.reproposal` | `hold_reproposal` (`outcome=added\|unmarked\|skipped:swapped\|skipped:handoff`) | INFO | a turn that owed the proposal line, or carried its mark, was settled: the line goes out; or it goes out beside another question, with no mark, so that a yes shows it again (`unmarked`); or the contact did not read it and the mark was taken back |
 | `cogno_soma.holds.reproposal` | `hold_reproposal_failed` (`error`) | WARNING | settling raised: no line goes out and the mark is taken back; `error` is the CLASS of the exception |
+| `cogno_soma.reply.provenance` | `provenance_failed` (`error`) | WARNING | the record of where the reply's values came from could not be made; the turn carries `failed` instead |
+| `cogno_soma.reply.provenance` | `provenance_declare_failed` (`error`) | WARNING | a declared source could not be read, and grounds nothing on this turn |
+| `cogno_soma.reply.protocols` | `net_counter_failed` (`error`) | WARNING | the application's counter raised after a rule changed the reply; the change stands |
 
 `turn_blocked` is emitted from two places, the PII gate and the scope guard, with the same
 fields. It has one row.
@@ -173,6 +189,7 @@ line carries").
 - `cogno_soma.judge_shadow`
 - `cogno_soma.opening`
 - `cogno_soma.repeated_question`
+- `cogno_soma.reply`
 - `cogno_soma.self_reads`
 - `cogno_soma.session`
 - `cogno_soma.session_ids`
@@ -193,6 +210,8 @@ No message formats user text, a prompt, a tool argument or gathered data.
   A block, a name, a link or a message is never in them.
 - The lines of `cogno_soma.holds` carry closed tokens and the CLASS of an exception, never what it
   said: a rule that failed there was reading the contact's message.
+- The lines of `cogno_soma.reply` carry a count, an outcome of a closed list, or `error`: the CLASS
+  of the exception. The values, titles and messages those rules compare are never written.
 - Three DEBUG lines carry a traceback. It is the exception of soma's own bookkeeping, and
   it says what that exception says.
 - The nets/degradations WARNING lines carry only closed tokens: a net or exemption `name`, a

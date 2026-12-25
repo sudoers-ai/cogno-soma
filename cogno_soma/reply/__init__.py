@@ -1,0 +1,16 @@
+"""The reply against the facts of its turn.
+
+A turn ends with two texts that a person may read: the reply, and the message a held call will send
+to somebody else. The rules here compare them with what the turn actually did, and act on a
+difference: they record it, cut a sentence, add a line, or put the author's own words back.
+
+Each rule is a module, imported by its path. Nothing in the pipeline calls one. Words, tool names
+and ceilings belong to the application and come in as parameters; ``protocols`` says what shape
+they have.
+
+=====================  ===========================================================================
+module                 the rule
+=====================  ===========================================================================
+``provenance``         where each value of the reply came from. It records, and changes nothing
+=====================  ===========================================================================
+"""
