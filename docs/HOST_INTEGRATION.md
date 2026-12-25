@@ -879,6 +879,8 @@ fails before you do.
   writes it in small letters, or opens with it too while the turn has the word in small letters. In the middle
   of a sentence it goes out only where a field of a read has the word among others in small letters
   (`"color": "rosa escuro"`).
+- A name that is also a word of a date or of a number is never held back, with a title or without one: "Fale com
+  o Sr. Dias" goes out when the critique says that nobody is called that.
 - "7 hours" in a read holds the hour "7h", when your `hour_twins` says they may be one.
 - An address with no scheme, no path and an uncommon ending ("example.pay"), and a payment alias that is a
   plain word.

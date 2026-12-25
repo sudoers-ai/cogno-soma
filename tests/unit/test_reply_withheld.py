@@ -69,6 +69,13 @@ def test_a_call_that_may_write_confirms_nothing():
     assert run(turn(call, reply="Hi. The fee is $ 95.", critique="$ 95?"))[0] is True
 
 
+def test_a_surname_that_is_a_word_of_a_date_goes_out_as_the_guide_says():
+    for name, stays in (("Dias", True), ("Lemos", False)):
+        reply = f"Oi! Fale com o Sr. {name}. Traga argila."
+        changed, left, _ = run(turn(read("x"), reply=reply, critique=f"Sr. {name} não consta"))
+        assert (not changed, left) == ((True, reply) if stays else (False, f"Oi! Traga argila.\n\n{READS}"))
+
+
 def test_a_bare_number_of_the_reply_is_the_same_value():
     assert run(turn(read("x"), reply="Hi. It costs 95.", critique="$ 95?"))[1] == f"Hi.\n\n{READS}"
 
