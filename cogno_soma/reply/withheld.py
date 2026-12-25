@@ -22,6 +22,10 @@ something could not be confirmed.
   answer to a question: each would speak of something else once the one before is gone. So does a
   sentence whose correction or condition is withheld ("..., but only for $ 95").
 * A rejection that cites no value (a matter of style, a rule) withholds nothing.
+* **When nobody can say what was contested, every value no read holds is.** That is a judge that did
+  not answer or could not be understood, a rejection with no reason, and a turn with no verdict at
+  all. The outcome is then :data:`OUTCOME_UNJUDGED`. ``trust_unjudged`` lets a turn with no verdict
+  go out as it is, for an application that does not ask for one on every turn.
 
 **When the check cannot be made** (a reader that raises, more text than ``max_chars``), nothing says
 the contested reply is true, so the whole of it is withheld and the outcome is
@@ -40,15 +44,18 @@ from decimal import Context, Decimal, localcontext
 from typing import Any, Iterable, Mapping, Optional
 
 from cogno_anima import metakeys as mk
+from cogno_anima.verdict import VERDICT_BOOLEAN
 
-from cogno_soma.reply._passages import passages, with_what_goes
+from cogno_soma.pipeline import LEDGER_REPAIRS, LEDGER_VERDICT_READ
+from cogno_soma.reply._passages import passages, with_what_goes, without_numbering
 from cogno_soma.reply.protocols import (Executions, RecordNet, count_net, judge_exhausted,
                                         positive_int)
 from cogno_soma.reply.provenance import ValueKey, ValueReader
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["EXHAUSTION_RETENTION_KEY", "OUTCOME_NOTHING", "OUTCOME_UNCHECKED", "OUTCOME_WITHHELD",
+__all__ = ["EXHAUSTION_RETENTION_KEY", "OUTCOME_NOTHING", "OUTCOME_UNCHECKED", "OUTCOME_UNJUDGED",
+           "OUTCOME_WITHHELD",
            "VALID_RETENTION_OUTCOMES", "WithholdingSpec",
            "retention_trace_section", "withheld_this_turn", "withhold_rejected_claims"]
 
@@ -59,7 +66,9 @@ OUTCOME_WITHHELD = "rejected_claim_withheld"
 OUTCOME_NOTHING = "nothing_withheld"
 #: The reply could not be checked, and the whole of it was withheld.
 OUTCOME_UNCHECKED = "unchecked_reply_withheld"
-VALID_RETENTION_OUTCOMES = (OUTCOME_WITHHELD, OUTCOME_NOTHING, OUTCOME_UNCHECKED)
+#: Values no read holds were withheld from a reply that has no verdict to go by.
+OUTCOME_UNJUDGED = "unjudged_value_withheld"
+VALID_RETENTION_OUTCOMES = (OUTCOME_WITHHELD, OUTCOME_NOTHING, OUTCOME_UNCHECKED, OUTCOME_UNJUDGED)
 
 _URL = re.compile(r"\bhttps?://[^\s)>\]]+", re.IGNORECASE)
 _LOCAL_PART = re.compile(r"[\w.+-]")
@@ -89,7 +98,10 @@ class WithholdingSpec:
       and something left, nothing is added: the sentence would hint at a lookup nobody made;
     * ``max_chars``: the reply, the critique and the read results together, in characters;
     * ``ship_unchecked``: send a contested reply that could NOT be checked. It lets out, unverified,
-      the figures a judge has just rejected. Only ``True`` turns it on.
+      the figures a judge has just rejected. Only ``True`` turns it on;
+    * ``trust_unjudged``: leave a reply alone when the turn has NO verdict. It lets out every value
+      an application with a failing judge never checked. Only ``True`` turns it on, and a judge that
+      was asked and did not answer is not covered by it.
 
     Neither note may be blank, or a withheld reply would end the turn in silence."""
 
@@ -99,6 +111,7 @@ class WithholdingSpec:
     note_without_reads: str
     max_chars: int
     ship_unchecked: bool = False
+    trust_unjudged: bool = False
 
     def __post_init__(self) -> None:
         positive_int("max_chars", self.max_chars)
@@ -228,22 +241,46 @@ def _addresses(text: str) -> "set[str]":
     return out
 
 
-def _screen(reply: str, critique: str, evidence: str,
+def _critique(meta: "Mapping[str, Any]") -> "Optional[str]":
+    """The reason of a rejection the judge GAVE. ``None`` when there is none to go by: no verdict,
+    one that could not be read or asked for (the last row of ``mk.JUDGE_ATTEMPTS`` says so), or a
+    rejection with no reason."""
+    if not judge_exhausted(meta):
+        return None
+    ledger = meta.get(mk.JUDGE_ATTEMPTS)
+    last = ledger[-1] if isinstance(ledger, list) and ledger else None
+    if isinstance(last, Mapping):
+        repairs = last.get(LEDGER_REPAIRS)
+        if (last.get(LEDGER_VERDICT_READ, VERDICT_BOOLEAN) != VERDICT_BOOLEAN
+                or any(str(mark).endswith(":critique")
+                       for mark in (repairs if isinstance(repairs, list) else ()))):
+            return None
+    rejection = meta.get(mk.VOICE_CORRECTION)
+    reason = rejection.get("reason") if isinstance(rejection, Mapping) else None
+    return reason if isinstance(reason, str) and reason.strip() else None
+
+
+def _screen(reply: str, critique: "Optional[str]", evidence: str,
             reader: ValueReader) -> "tuple[str, int]":
-    """``(what is left of the reply, how many passages the check withheld)``."""
-    cited = reader.source_from_text("critique", critique, machine=True)
+    """``(what is left of the reply, how many passages the check withheld)``. With no critique,
+    every value is contested."""
+    cited = None if critique is None else reader.source_from_text("critique", critique, machine=True)
     read = reader.source_from_text("tool", evidence, machine=True)
-    cited_addresses = _addresses(critique) - _addresses(evidence)
+    read_addresses = _addresses(evidence)
+    cited_addresses = _addresses(critique or "")
     totals = _Totals((key for literal, key in reader.values(reply) if reader.holds(read, literal, key)),
                      (key for _, key in reader.values(evidence)), reader)
 
     def contested(sentence: str) -> bool:
+        sentence = without_numbering(sentence)
         written = {key for _, key in reader.values(sentence)}          # with a unit
         for literal, key in reader.machine_values(sentence):
-            if (reader.holds(cited, literal, key) and not reader.holds(read, literal, key)
+            if ((cited is None or reader.holds(cited, literal, key))
+                    and not reader.holds(read, literal, key)
                     and not (key in written and totals.derives(key))):
                 return True
-        return bool(cited_addresses and cited_addresses & _addresses(sentence))
+        return any(cited is None or address in cited_addresses
+                   for address in _addresses(sentence) - read_addresses)
 
     parts = passages(reply)                    # what stays keeps the white space after it
     rejected = [contested(passage) for passage, _ in parts]
@@ -256,26 +293,27 @@ def withhold_rejected_claims(ctx: Any, spec: WithholdingSpec, *, already_replace
                              record_net: Optional[RecordNet] = None) -> bool:
     """Apply the rule to ``ctx.superego_result.response``. ``True`` when the reply changed.
 
-    It acts only on a turn that ended on the judge's rejection (``mk.JUDGE_VERDICT``), with a
-    critique to read (``mk.VOICE_CORRECTION``). ``already_replaced=True`` says another rule wrote
-    the reply that is there, and leaves it alone. Never raises."""
+    A turn the judge approved (``mk.JUDGE_VERDICT``, a literal ``True``) is left alone. On a
+    rejection the critique is read (``mk.VOICE_CORRECTION``). ``already_replaced=True`` says another
+    rule wrote the reply that is there, and leaves it alone. Never raises."""
     meta = getattr(ctx, "metadata", None)
     result = getattr(ctx, "superego_result", None)
     if result is None or getattr(result, "blocked", False) or not isinstance(meta, dict):
         return False
     reply = str(getattr(result, "response", "") or "")
-    if not reply.strip() or already_replaced is True or not judge_exhausted(meta):
+    if not reply.strip() or already_replaced is True:
         return False
-    rejection = meta.get(mk.VOICE_CORRECTION)
-    critique = str(rejection.get("reason") or "") if isinstance(rejection, Mapping) else ""
-    if not critique.strip():
-        meta[EXHAUSTION_RETENTION_KEY] = {"outcome": OUTCOME_NOTHING, "withheld": 0}
+    verdict = meta.get(mk.JUDGE_VERDICT)
+    approved = verdict.get("approved") if isinstance(verdict, Mapping) else None
+    if approved is True or (approved is not False and spec.trust_unjudged is True):
         return False
+    critique = _critique(meta)
+    outcome = OUTCOME_UNJUDGED if critique is None else OUTCOME_WITHHELD
 
     evidence = ""
     try:
         evidence = _read_evidence(ctx, spec.executions)
-        if len(reply) + len(critique) + len(evidence) > spec.max_chars:
+        if len(reply) + len(critique or "") + len(evidence) > spec.max_chars:
             raise _TooLong
         kept, withheld = _screen(reply, critique, evidence, spec.reader)
     except Exception as exc:  # noqa: BLE001 - the turn goes on, and the contested reply does not
@@ -296,9 +334,9 @@ def withhold_rejected_claims(ctx: Any, spec: WithholdingSpec, *, already_replace
         result.response = f"{kept}\n\n{spec.note_after_reads}"
     else:
         result.response = kept
-    meta[EXHAUSTION_RETENTION_KEY] = {"outcome": OUTCOME_WITHHELD, "withheld": withheld}
-    count_net(record_net, ctx, OUTCOME_WITHHELD)
-    logger.warning("rejected_claim_withheld withheld=%d", withheld)
+    meta[EXHAUSTION_RETENTION_KEY] = {"outcome": outcome, "withheld": withheld}
+    count_net(record_net, ctx, outcome)
+    logger.warning("rejected_claim_withheld withheld=%d judged=%s", withheld, critique is not None)
     return True
 
 
@@ -316,4 +354,5 @@ def withheld_this_turn(meta: Any) -> bool:
     section = retention_trace_section(meta.get(EXHAUSTION_RETENTION_KEY)
                                       if isinstance(meta, Mapping) else None)
     return (section.get("outcome") == OUTCOME_UNCHECKED
-            or (section.get("outcome") == OUTCOME_WITHHELD and section["withheld"] > 0))
+            or (section.get("outcome") in (OUTCOME_WITHHELD, OUTCOME_UNJUDGED)
+                and section["withheld"] > 0))

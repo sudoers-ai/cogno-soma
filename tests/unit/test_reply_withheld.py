@@ -283,11 +283,9 @@ def test_a_long_run_of_letters_is_read_once():
 
 # -- when it does not act ----------------------------------------------------------------------
 
-@pytest.mark.parametrize("verdict", [{"approved": True}, {"approved": None}, {}, None, "no",
-                                     {"approved": 0}], ids=str)
-def test_only_a_literal_rejection_opens_the_rule(verdict):
+def test_a_reply_the_judge_approved_is_left_alone():
     ctx = turn(reply="It is $ 95.", critique="$ 95?")
-    ctx.metadata[mk.JUDGE_VERDICT] = verdict
+    ctx.metadata[mk.JUDGE_VERDICT] = {"approved": True}
     assert run(ctx) == (False, "It is $ 95.", None)
 
 
@@ -295,14 +293,6 @@ def test_a_reply_another_rule_wrote_is_not_read():
     ctx = turn(reply="It is $ 95.", critique="$ 95?")
     assert run(ctx, already_replaced=True) == (False, "It is $ 95.", None)
     assert run(ctx, already_replaced="false")[0] is True
-
-
-@pytest.mark.parametrize("critique", ["", "  ", None], ids=str)
-def test_a_rejection_with_no_critique_cites_nothing(critique):
-    ctx = turn(reply="It is $ 95.", critique=critique or "")
-    assert run(ctx, spec(executions=broken)) == (False, "It is $ 95.", NOTHING)
-    ctx.metadata[mk.VOICE_CORRECTION] = "$ 95?"
-    assert run(ctx, spec(executions=broken)) == (False, "It is $ 95.", NOTHING)
 
 
 def test_a_turn_with_no_reply_of_its_own_is_not_read():
@@ -314,6 +304,63 @@ def test_a_turn_with_no_reply_of_its_own_is_not_read():
     for ctx in (blocked, empty, none, object()):
         assert wh.withhold_rejected_claims(ctx, spec(), already_replaced=False) is False
         assert wh.EXHAUSTION_RETENTION_KEY not in getattr(ctx, "metadata", {})
+
+
+# -- when nobody can say what was contested ----------------------------------------------------
+
+UNJUDGED = {"outcome": "unjudged_value_withheld", "withheld": 1}
+MIXED = "Hello, Bia! Class is on 5/10.\n1. Clay.\n2. Glazes.\n\nThe fee is $ 95."
+
+
+def unjudged(verdict=None, critique="$ 7?", **metadata):
+    ctx = turn(read("5/10"), reply=MIXED, critique=critique, **metadata)
+    ctx.metadata.update(metadata)
+    ctx.metadata[mk.JUDGE_VERDICT] = verdict or {"approved": False}
+    return ctx
+
+
+@pytest.mark.parametrize("ctx", [
+    unjudged(**{mk.JUDGE_ATTEMPTS: [{"verdict_read": "boolean"}, {"verdict_read": "call_failed"}]}),
+    unjudged(**{mk.JUDGE_ATTEMPTS: [{"verdict_read": "unparseable"}]}),
+    unjudged(**{mk.JUDGE_ATTEMPTS: [{"verdict_read": "boolean", "repairs": ["default:critique"]}]}),
+    unjudged(critique=" "), unjudged(**{mk.VOICE_CORRECTION: "$ 7?"}), unjudged(**{mk.VOICE_CORRECTION: {}}),
+], ids=["did not answer", "could not be read", "no reason", "blank", "not a record", "empty record"])
+def test_with_no_reason_to_go_by_every_value_no_read_holds_is_contested(ctx):
+    for trust in (False, True):                           # a judge that was asked and did not say
+        ctx.superego_result.response = MIXED
+        changed, reply, stamp = run(ctx, spec(trust_unjudged=trust))
+        assert changed and stamp == UNJUDGED and wh.withheld_this_turn(ctx.metadata)
+        assert reply == f"{MIXED.partition('The fee')[0].strip()}\n\n{READS}"
+
+
+@pytest.mark.parametrize("verdict", [{"approved": None}, {"x": 1}, "no", {"approved": 0}, {"approved": 1},
+                                     {"approved": "true"}], ids=str)
+def test_a_turn_with_no_verdict_is_not_an_approved_one(verdict):
+    assert run(unjudged(verdict))[2] == UNJUDGED
+    for trust, acts in ((True, False), ("yes", True), (1, True), (None, True)):
+        assert run(unjudged(verdict), spec(trust_unjudged=trust))[0] is acts
+    never = unjudged()
+    del never.metadata[mk.JUDGE_VERDICT]
+    assert run(never)[2] == UNJUDGED
+
+
+def test_a_rejection_the_judge_gave_is_read_as_before():
+    ctx = unjudged(**{mk.JUDGE_ATTEMPTS: [{"verdict_read": "call_failed"},
+                                          {"verdict_read": "boolean", "repairs": ["fence_or_think_stripped"]}]})
+    assert run(ctx) == (False, MIXED, NOTHING)
+    for ledger in ("x", [], ["x"], [{}], [{"repairs": "x"}]):
+        assert run(unjudged(**{mk.JUDGE_ATTEMPTS: ledger}))[2] == NOTHING
+
+
+def test_an_address_nobody_read_goes_with_no_reason_to_go_by():
+    ctx = turn(read("info@example.com"), critique="",
+               reply="Hi, Bia! Write to info@example.com. See http://example.com/x. Bring clay.")
+    assert run(ctx)[1] == f"Hi, Bia! Write to info@example.com. Bring clay.\n\n{READS}"
+
+
+def test_a_reply_with_no_value_needs_no_verdict():
+    ctx = turn(reply="Hello, Bia! How can I help you?")
+    assert run(ctx) == (False, "Hello, Bia! How can I help you?", NOTHING)
 
 
 # -- when the check cannot be made --------------------------------------------------------------

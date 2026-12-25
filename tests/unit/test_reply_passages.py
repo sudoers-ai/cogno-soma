@@ -8,7 +8,8 @@ import time
 import pytest
 
 from cogno_soma.reply import withheld as wh
-from cogno_soma.reply._passages import is_marker, leans, narrows, passages, with_what_goes
+from cogno_soma.reply._passages import (is_marker, leans, narrows, passages, with_what_goes,
+                                        without_numbering)
 from tests.unit._reply_fakes import read, turn
 from tests.unit.test_reply_withheld import READS, run
 
@@ -61,6 +62,12 @@ def test_a_boundary_that_is_sure(text, parts):
 def test_the_marks_of_a_list():
     assert [w for w in ("-", "•", "2.", "12)", "b)", "(b)", "1\ufe0f\u20e3", "20", "123.", "ab)", "x")
             if is_marker(w)] == ["-", "•", "2.", "12)", "b)", "(b)", "1\ufe0f\u20e3"]
+
+
+def test_the_numbers_of_a_list_are_no_values():
+    assert without_numbering("Off:\n 1. 14h\n2) 16. h\n3\ufe0f\u20e3 x\n- 7") == "Off:\n14h\n16. h\nx\n- 7"
+    assert without_numbering("Off: 1. 14h 2. 16h") == "Off: 14h 16h" and without_numbering("") == ""
+    assert without_numbering("Room 12. Then 95.") == "Room 12. Then 95."
 
 
 @pytest.mark.parametrize("text", ["a" * 200_000 + "-.", ". " * 50_000, "\n" * 100_000, "1. " * 40_000,

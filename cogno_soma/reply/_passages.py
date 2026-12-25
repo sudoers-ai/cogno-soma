@@ -147,6 +147,17 @@ def _numbered(line: str) -> bool:
     return any(word[:-1] == "1" for word in items) and any(word[:-1] == "2" for word in items)
 
 
+def without_numbering(text: str) -> str:
+    """``text`` without the numbers of its list items, which are no values."""
+    out: "list[str]" = []
+    for line in text.split("\n"):
+        words = line.split()
+        counted = _numbered(line)
+        out.append(" ".join(word for n, word in enumerate(words)
+                            if not (word[0].isdigit() and is_marker(word) and (n == 0 or counted))))
+    return "\n".join(out)
+
+
 def _an_item(words: "list[str]", gaps: "list[str]", at: int) -> bool:
     """Does the paragraph that starts at ``at`` read as one more item of a list: a few words, or no
     sentence at all?"""

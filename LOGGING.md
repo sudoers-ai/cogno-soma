@@ -148,7 +148,7 @@ line carries a traceback.
 | `cogno_soma.holds.reproposal` | `hold_reproposal_failed` (`error`) | WARNING | settling raised: no line goes out and the mark is taken back; `error` is the CLASS of the exception |
 | `cogno_soma.reply.provenance` | `provenance_failed` (`error`) | WARNING | the record of where the reply's values came from could not be made; the turn carries `failed` instead |
 | `cogno_soma.reply.provenance` | `provenance_declare_failed` (`error`) | WARNING | a declared source could not be read, and grounds nothing on this turn |
-| `cogno_soma.reply.withheld` | `rejected_claim_withheld` (`withheld`) | WARNING | sentences the judge contested and no read confirms were taken out of the reply; `withheld` is how many |
+| `cogno_soma.reply.withheld` | `rejected_claim_withheld` (`withheld`, `judged`) | WARNING | sentences the judge contested and no read confirms were taken out of the reply; `withheld` is how many. `judged=False`: there was no critique to go by, so every value no read holds was contested |
 | `cogno_soma.reply.withheld` | `withheld_check_failed` (`error`) | WARNING | a contested reply could not be checked; the note goes out in its place, unless the application chose to ship it |
 | `cogno_soma.reply.superseded` | `superseded_miss_suppressed` (`count`) | INFO | the misses that a later call resolved, taken out of what the voice reads |
 | `cogno_soma.reply.superseded` | `superseded_turn_unreadable` (`error`) | DEBUG | the turn's calls could not be read; nothing is taken out |
