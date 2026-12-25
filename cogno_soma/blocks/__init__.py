@@ -6,7 +6,8 @@ Each module is imported by its path, and nothing in the pipeline calls it:
   door a block goes in by;
 * ``inventory``: which blocks a turn's context held, recorded by who built them;
 * ``environment``: who, when, with whom and by which channel, the same block for every prompt;
-* ``arc``: an order of moves, its checker and its running state.
+* ``arc``: an order of moves, its checker and its running state;
+* ``next_step``: what a specialist's summary offers the persona that receives it.
 
 What holds for all of them:
 
@@ -15,6 +16,8 @@ What holds for all of them:
 * **Every block goes through the prompt guard** of ``cogno-anima``, whole, when it is built, and a
   value that shares a line with the host's text is closed to one line. ``unguarded=True`` is the
   one way around it, and only the literal ``True`` opens it.
+* **When two names are the same is the host's rule.** What has to find a name takes
+  ``search_name=None``; without one only an exactly equal name counts and nothing is suggested.
 * **Third-party text is data.** A builder returns a ``split.Block``, and ``split.stamp`` files its
   halves on the two carriers unless the host says ``split=False``.
 * **A ceiling, a limit or a lifetime is a positive number.** Zero, a negative or a missing one is

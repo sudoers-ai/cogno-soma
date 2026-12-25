@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from cogno_soma.blocks import arc, environment
+from cogno_soma.blocks import arc, environment, next_step
 
 #: What a hostile text carries: a header the prompt renders, and the end of the fence around data.
 HEADER = "# Task"
@@ -74,3 +74,7 @@ ENVIRONMENT = environment.EnvironmentWording(
     contact_by_reference="With: the name is in {ref}, {role}", contact_tag="PERSON",
     unknown_contact="somebody new", channel="By: {channel}", company="For: {name}",
     rule=("These are verified.", "Nothing else is."))
+
+NEXT = next_step.NextStepWording(
+    header="[NEXT]", company="- {subject}: check the register first.",
+    schedule="- {subject}: check the calendar first.", closing="Ask one thing.")

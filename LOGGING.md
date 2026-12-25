@@ -83,9 +83,11 @@ line carries").
 - `cogno_soma`
 - `cogno_soma.blocks`
 - `cogno_soma.blocks._block`
+- `cogno_soma.blocks._names`
 - `cogno_soma.blocks._text`
 - `cogno_soma.blocks.arc`
 - `cogno_soma.blocks.environment`
+- `cogno_soma.blocks.next_step`
 - `cogno_soma.blocks.split`
 - `cogno_soma.config`
 - `cogno_soma.contact_state`
