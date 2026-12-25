@@ -72,12 +72,12 @@ def cache(store=None, *, kind=Free, **changes):
 
 async def test_an_answer_is_said_again_to_the_same_audience_only():
     mine = cache()
-    assert await mine.store(ANA, "When do you open?", finished_turn("At nine.")) is True
-    hit = await mine.lookup(ANA, "when do  you open")
-    assert (hit.response, hit.voice_gender, hit.text_only, hit.language) == ("At nine.", "", False, "")
+    assert await mine.store(ANA, "Do you sell pots?", finished_turn("Clay pots.")) is True
+    hit = await mine.lookup(ANA, "do you sell  pots")
+    assert (hit.response, hit.voice_gender, hit.text_only, hit.language) == ("Clay pots.", "", False, "")
     assert AnswerHit("r", "q", "s").text_only is False
     for part, other in zip(PARTS, ("other", "clinic", "admin", "bruno", "the garden group", "v8")):
-        assert await mine.lookup(replace(ANA, **{part: other}), "When do you open?") is None
+        assert await mine.lookup(replace(ANA, **{part: other}), "Do you sell pots?") is None
 
 
 # Each part with two that differ only in their case or in their edges, two that a separator could move
@@ -98,12 +98,12 @@ async def test_whatever_the_parts_are_nobody_reads_the_answer_of_another():
     everybody = {tuple(chosen.choice(SOMEBODY) for _ in PARTS) for _ in range(150)}
     mine = cache()
     for parts in everybody:
-        assert await mine.store(scope(*parts), "When do you open?", finished_turn(ascii(parts))) is True
+        assert await mine.store(scope(*parts), "Do you sell pots?", finished_turn(ascii(parts))) is True
     asked = answered = 0
     for parts in everybody:
         for at, other in itertools.product(range(6), (*SOMEBODY, *NOBODY)):
             asking = (*parts[:at], other, *parts[at + 1:])
-            hit = await mine.lookup(scope(*asking), "When do you open?")
+            hit = await mine.lookup(scope(*asking), "Do you sell pots?")
             assert (hit.response if hit else None) == (ascii(asking) if asking in everybody else None)
             asked, answered = asked + 1, answered + (hit is not None)
     assert asked == len(everybody) * 108 and len(everybody) * 6 <= answered < asked
@@ -126,21 +126,21 @@ async def test_a_scope_with_a_part_missing_stores_and_finds_nothing(asking, part
 
     mine = cache(Untouched())
     with caplog.at_level(logging.DEBUG, logger="cogno_soma"):
-        assert await mine.lookup(asking, "When do you open?") is None
-        assert await mine.store(asking, "When do you open?", finished_turn()) is False
+        assert await mine.lookup(asking, "Do you sell pots?") is None
+        assert await mine.store(asking, "Do you sell pots?", finished_turn()) is False
     assert [(r.levelname, r.getMessage()) for r in caplog.records] == [
         ("WARNING", f"answer_cache_scope_refused part={part}")] * 2
 
 
 @pytest.mark.parametrize("change, reason", [
     ({"scope": replace(ANA, contact_id="bruno").key}, "scope"), ({"scope": ""}, "scope"),
-    ({"question": "opening hour"}, "question"), ({"question": "Opening hours"}, "question"),
-    ({"question": "öpening hours"}, "question"), ({"question": None}, "question"),
+    ({"question": "price of a po"}, "question"), ({"question": "Price of a pot"}, "question"),
+    ({"question": "príce of a pot"}, "question"), ({"question": None}, "question"),
     ({"response": " "}, "empty"), ({"response": None}, "empty"),
     *[({"stored_at": unread}, "stored_at") for unread in (0.0, None, NAN, INF, -1, True, "1900000000")]],
     ids=str)
 async def test_a_store_that_returns_another_answer_is_not_believed(change, reason, caplog):
-    good = {"response": "At nine.", "question": "opening hours", "scope": ANA.key, "stored_at": NOW}
+    good = {"response": "Clay pots.", "question": "price of a pot", "scope": ANA.key, "stored_at": NOW}
 
     class Store:
         hit = AnswerHit(**good)
@@ -149,10 +149,10 @@ async def test_a_store_that_returns_another_answer_is_not_believed(change, reaso
             return self.hit
 
     store = Store()
-    assert await cache(store).lookup(ANA, "Opening hours") is store.hit
+    assert await cache(store).lookup(ANA, "Price of a pot") is store.hit
     store.hit = AnswerHit(**{**good, **change})
     with caplog.at_level(logging.DEBUG, logger="cogno_soma"):
-        assert await cache(store).lookup(ANA, "Opening hours") is None
+        assert await cache(store).lookup(ANA, "Price of a pot") is None
     assert [r.getMessage() for r in caplog.records] == [f"answer_cache_hit_refused reason={reason}"]
 
 
@@ -183,18 +183,18 @@ async def test_an_answer_made_from_other_knowledge_is_not_found_and_comes_back_w
 async def test_an_answer_lives_as_long_as_the_host_says_and_no_longer(caplog):
     clock = Clock()
     mine = cache(clock=clock)
-    await mine.store(ANA, "opening hours", finished_turn("Nine."))
+    await mine.store(ANA, "price of a pot", finished_turn("Clay."))
     with caplog.at_level(logging.DEBUG, logger="cogno_soma"):
         for at, there in ((0, True), (HOUR - 1, True), (HOUR, False), (HOUR + 1, False), (HOUR * 900, False),
                           (-1, False), (NAN, False), (None, False)):
             clock.now = at if at is None else NOW + at
-            assert (await mine.lookup(ANA, "opening hours") is not None) is there, at
+            assert (await mine.lookup(ANA, "price of a pot") is not None) is there, at
     assert caplog.records == []
     clock.now = NOW + HOUR
-    await mine.store(ANA, "opening hours", finished_turn("Ten."))
+    await mine.store(ANA, "price of a pot", finished_turn("Glass."))
     clock.now += HOUR - 1
-    hit = await mine.lookup(ANA, "opening hours")
-    assert (hit.response, hit.stored_at) == ("Ten.", NOW + HOUR)
+    hit = await mine.lookup(ANA, "price of a pot")
+    assert (hit.response, hit.stored_at) == ("Glass.", NOW + HOUR)
 
 
 async def test_the_age_counts_from_before_the_store_and_until_after_it():
@@ -210,17 +210,17 @@ async def test_the_age_counts_from_before_the_store_and_until_after_it():
             return await super().lookup(*given)
 
     mine = cache(Slow(max_per_scope=8, max_scopes=None), clock=clock)
-    assert await mine.store(ANA, "opening hours", finished_turn()) is True
-    assert await mine.lookup(ANA, "opening hours") is None
+    assert await mine.store(ANA, "price of a pot", finished_turn()) is True
+    assert await mine.lookup(ANA, "price of a pot") is None
 
 
 @pytest.mark.parametrize("unread", [None, 0, -5, NAN, INF, True, "noon"], ids=repr)
 async def test_without_the_time_nothing_is_stored_and_nothing_is_young_enough(unread):
     held = shelf()
-    assert await cache(held, clock=lambda: unread).store(ANA, "opening hours", finished_turn("Ten.")) is False
-    await cache(held).store(ANA, "opening hours", finished_turn("Nine."))
-    assert await cache(held, clock=lambda: unread).lookup(ANA, "opening hours") is None
-    assert (await cache(held).lookup(ANA, "opening hours")).response == "Nine."
+    assert await cache(held, clock=lambda: unread).store(ANA, "price of a pot", finished_turn("Glass.")) is False
+    await cache(held).store(ANA, "price of a pot", finished_turn("Clay."))
+    assert await cache(held, clock=lambda: unread).lookup(ANA, "price of a pot") is None
+    assert (await cache(held).lookup(ANA, "price of a pot")).response == "Clay."
 
 
 @pytest.mark.parametrize("limit", ["max_age_s", "visit_s"])
@@ -245,19 +245,19 @@ async def test_a_company_can_take_back_everything_that_was_said_in_its_name():
               for tenant in tenants for contact in ("ana", "bruno") for version in ("v7", "v8")]
     for gone in tenants:
         for one in scopes:
-            assert await mine.store(one, "opening hours", finished_turn(one.tenant_id)) is True
+            assert await mine.store(one, "price of a pot", finished_turn(one.tenant_id)) is True
         await mine.invalidate(gone)
-        assert {one.tenant_id for one in scopes if await mine.lookup(one, "opening hours")} == (
+        assert {one.tenant_id for one in scopes if await mine.lookup(one, "price of a pot")} == (
             set(tenants) - {gone})
 
 
 async def test_a_store_forgets_the_scopes_that_start_with_the_text_and_no_other():
     store = shelf()
     for scope in ("ab", "a", "ba", "b"):
-        await store.put(scope, "opening hours", response="r")
+        await store.put(scope, "price of a pot", response="r")
     await store.invalidate("a")
     there = [scope for scope in ("ab", "a", "ba", "b")
-             if await store.lookup(scope, "opening hours")]
+             if await store.lookup(scope, "price of a pot")]
     assert there == ["ba", "b"]
 
 
@@ -283,9 +283,9 @@ DEPENDENT = ["sim", "Sim!", "siiim", "não", "NAO, obrigado", "isso mesmo", "pod
              "quanto custa esse?", "how much is that one?", "¿cuánto cuesta esta?",
              "Vocês entregam lá?", "tem outro horário?", "e no sábado?", "And on Saturday?",
              "e a matrícula?", "And the parking lot?", "correct", "All of them"]
-ON_ITS_OWN = ["qual é o horário de sábado?", "a loja está aberta no domingo?", "quanto custa a matrícula?",
-              "what time do you open?", "is the shop open on Sunday?", "opening hours",
-              "¿cuánto cuesta la matrícula?", "¿está abierto el sábado?", "tem estacionamento?",
+ON_ITS_OWN = ["qual é o horário de sábado?", "a loja abre no domingo?", "quanto custa a matrícula?",
+              "what time do you open?", "does the shop open on Sunday?", "price of a pot",
+              "¿cuánto cuesta la matrícula?", "¿abren el sábado?", "tem estacionamento?",
               "vocês vendem vasos de 30 cm?", "simulado de matemática", "notícias da semana", "wi fi?"]
 
 
@@ -334,28 +334,28 @@ SAID = [*[({claim: True}, []) for claim in CLAIMS],
 @pytest.mark.parametrize("facts, told", UNREAD + SAID, ids=repr)
 async def test_a_message_that_is_no_first_word_or_that_nobody_spoke_for_is_not_used(facts, told, caplog):
     held = shelf()
-    await cache(held).store(ANA, "opening hours", finished_turn("Nine."))
+    await cache(held).store(ANA, "price of a pot", finished_turn("Clay."))
     mine = cache(held, kind=AnswerCache)
     with caplog.at_level(logging.DEBUG, logger="cogno_soma"):
-        assert await mine.lookup(ANA, "opening hours", **free(**facts)) is None
-        assert await mine.store(ANA, "opening hours", finished_turn("Ten."), **free(**facts)) is False
+        assert await mine.lookup(ANA, "price of a pot", **free(**facts)) is None
+        assert await mine.store(ANA, "price of a pot", finished_turn("Glass."), **free(**facts)) is False
     assert [(r.levelname, r.getMessage()) for r in caplog.records] == [
         ("WARNING", f"answer_cache_fact_unknown fact={fact}") for fact in told] * 2
-    assert (await mine.lookup(ANA, "opening hours", **free())).response == "Nine."
+    assert (await mine.lookup(ANA, "price of a pot", **free())).response == "Clay."
 
 
 async def test_every_fact_has_to_be_there(caplog):
     mine = cache(kind=AnswerCache)
-    assert await mine.store(ANA, "opening hours", finished_turn("Nine."), **free()) is True
+    assert await mine.store(ANA, "price of a pot", finished_turn("Clay."), **free()) is True
     for left_out in free():
         facts = free()
         del facts[left_out]
         with caplog.at_level(logging.DEBUG, logger="cogno_soma"):
-            assert await mine.lookup(ANA, "opening hours", **facts) is None
-            assert await mine.store(ANA, "opening hours", finished_turn("Ten."), **facts) is False
+            assert await mine.lookup(ANA, "price of a pot", **facts) is None
+            assert await mine.store(ANA, "price of a pot", finished_turn("Glass."), **facts) is False
         assert [r.getMessage() for r in caplog.records] == [f"answer_cache_fact_unknown fact={left_out}"] * 2
         caplog.clear()
-    assert await mine.lookup(ANA, "opening hours") is None
+    assert await mine.lookup(ANA, "price of a pot") is None
     assert [r.getMessage() for r in caplog.records] == [
         f"answer_cache_fact_unknown fact={fact}" for fact in free()]
 
@@ -421,8 +421,8 @@ def without(name):
 async def test_a_turn_that_did_something_leaves_no_answer(ctx):
     assert safe_to_store(ctx, forbidden_keys=("sent",)) is False
     mine = cache()
-    assert await mine.store(ANA, "When do you open?", ctx) is False
-    assert await mine.lookup(ANA, "When do you open?") is None
+    assert await mine.store(ANA, "Do you sell pots?", ctx) is False
+    assert await mine.lookup(ANA, "Do you sell pots?") is None
 
 
 @pytest.mark.parametrize("ctx", [
@@ -462,8 +462,8 @@ async def test_a_turn_that_called_a_tool_is_stored_only_when_the_host_listed_it_
             ((WRITE,), ("book",), False)):
         ctx = ran(*calls, by=by)
         assert safe_to_store(ctx, forbidden_keys=(), cacheable_tools=listed) is stored, (calls, listed)
-        assert await cache(cacheable_tools=listed).store(ANA, "opening hours", ctx) is stored
-        assert await cache().store(ANA, "opening hours", ctx) is (stored and not calls)
+        assert await cache(cacheable_tools=listed).store(ANA, "price of a pot", ctx) is stored
+        assert await cache().store(ANA, "price of a pot", ctx) is (stored and not calls)
 
 
 @pytest.mark.parametrize("carrier", ["turn_executions", "ego_result", "consult_result"])
@@ -475,28 +475,48 @@ def test_calls_that_cannot_be_read_allow_nothing(carrier):
     assert safe_to_store(ctx, forbidden_keys=(), cacheable_tools=("price_list",)) is False
 
 
-# Invented numbers. The documents have the check digits of a document, unless it is said that not.
-PERSONAL = ["529.982.247-25", "52998224725", "529 982 247 25", "529.982.247/25", "529.982.247-26",
-            "10/12 529 982 247 25", "529 982 247 25 10 30", "5 2 9 9 8 2 2 4 7 2 5", "11 222 333 0001 81",
-            "11.222.333/0001-81", "219-09-9999", "ana@example.com", "(11) 97000-1111",
-            "97000-1111", "11970001111", "01310-100", "4111 1111 1111 1111", "senha: girassol",
-            "123e4567-e89b-42d3-a456-426614174000"]
-NOBODYS = ["The shop opens at nine.", "R$ 1.500,00 em 12 vezes", "de 10/12/2030 a 15/12/2030, das 10h às 12h",
-           "sala 204, 3 alunos", "529 982 247 26", "10/12/2030 - 15/12/2030",
-           "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11", "", None, "a loja da Ana"]
+# Invented, every one. The documents have the check digits of a document, unless it is said that not.
+PERSONAL = {
+    "document": ["529.982.247-25", "52998224725", "529 982 247 25", "529.982.247/25", "529.982.247-26",
+                 "529 982 247 26", "10/12 529 982 247 25", "529 982 247 25 10 30", "5 2 9 9 8 2 2 4 7 2 5",
+                 "11 222 333 0001 81", "11.222.333/0001-81", "11/222/333/0001/81", "219-09-9999",
+                 "12.345.678-9", "RG 1234567", "passaporte AB 123456", "passport no. X123456",
+                 "DNI 1234567", "conta 12345-6", "account 443322", "senha: girassol", "código 4821",
+                 "12/05/1990", "nascida em 12/05", "pedido 4432", "cartão final 1111", "BRA2E19",
+                 "born on 12/05/1990", "placa ABC1D23", "4111 1111 1111 1111",
+                 "123e4567-e89b-42d3-a456-426614174000"],
+    "phone": ["(11) 97000-1111", "97000-1111", "11970001111", "11 970001111", "11 97000 1111",
+              "9 7000 1111", "11.97000.1111", "+55 11 9 7000 - 1111", "11 – 97000 – 1111", "11/97000/1111",
+              "11_97000_1111", "1 1 9 7 0 0 0 1 1 1 1", "+1 (555) 010 0199", "555 010 0199",
+              "+34 600 00 11 22", "9700 0111", "10/12/2030 11 97000 1111", "555-0199", "tel. 555 01",
+              "ramal 21", "nove sete zero zero zero um um um um"],
+    "address": ["Rua das Flores, 120", "rua das flores 120", "R. das Flores, 120", "Av. Brasil 1500",
+                "Avenida Sol, nº 8", "RUA DAS FLORES, 120", "Travessa do Sol, 4", "Praça da Paz, 10",
+                "Rua Sete de Setembro", "na Rua do Sol", "Rodovia do Sol, km 12", "km 12",
+                "Quadra 3, casa 12", "bloco 2", "apto 42", "casa 12", "Edifício Lua, 501",
+                "Jardim das Rosas 45", "R Azul 12", "nº 120", "3º andar", "PO Box 55",
+                "meu endereço é Flores 120", "01310-100", "12 Garden Street", "12B Old Garden Road",
+                "221 Baker St", "Garden Street 12", "5 Oak Avenue", "apt 4", "calle Mayor 5",
+                "Calle del Sol", "carrera 7 # 12", "Avda. Mayor, 5"],
+    "e-mail": ["ana@example.com", "ana @ example.com", "@ana.pots", "ana arroba example ponto com"],
+}
+NOBODYS = ["The shop sells clay pots.", "R$ 1.500,00 em 12 vezes", "R$ 1.500.000,00", "sala 204, 3 alunos",
+           "10/12/2030 - 15/12/2030", "10/12/2030, 15/12/2030", "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11",
+           "vasos de 10, 20, 30 e 40 cm", "$10 $20 $30 $45", "tem vaga na rua?", "o vaso avulso", "a casa",
+           "", None, "a loja da Ana"]
 
 
-@pytest.mark.parametrize("value", PERSONAL)
+@pytest.mark.parametrize("value", [value for kind in PERSONAL.values() for value in kind])
 async def test_personal_data_is_not_stored_in_the_reply_nor_in_the_question(value):
-    assert has_personal_data(value) is has_personal_data(f"(o número é {value}, viu?)") is True
+    assert has_personal_data(value) is has_personal_data(f"(anote: {value}, viu?)") is True
     held = shelf()
-    assert await cache(held).store(ANA, "opening hours", finished_turn(f"It is {value}.")) is False
+    assert await cache(held).store(ANA, "price of a pot", finished_turn(f"It is {value}.")) is False
     question = f"qual a matrícula de {value}"
     assert await cache(held).store(ANA, question, finished_turn()) is False
     typed = finished_turn()
     typed.user_input = question
-    assert await cache(held).store(ANA, "opening hours", typed) is False
-    assert await held.lookup(ANA.key, "opening hours") is None
+    assert await cache(held).store(ANA, "price of a pot", typed) is False
+    assert await held.lookup(ANA.key, "price of a pot") is None
     await held.put(ANA.key, question_key(question), response="r")          # by an older release
     assert await cache(held).lookup(ANA, question) is None
 
@@ -504,7 +524,7 @@ async def test_personal_data_is_not_stored_in_the_reply_nor_in_the_question(valu
 @pytest.mark.parametrize("value", NOBODYS, ids=repr)
 async def test_a_number_that_is_nobodys_is_no_personal_data(value):
     assert has_personal_data(value) is False
-    assert await cache().store(ANA, "opening hours", finished_turn(value or "Nine.")) is True
+    assert await cache().store(ANA, "price of a pot", finished_turn(value or "Clay.")) is True
 
 
 @pytest.mark.parametrize("risk, stored", [("NONE", True), ("LOW", False), ("MEDIUM", False), ("HIGH", False),
@@ -513,27 +533,91 @@ async def test_a_question_the_ner_found_personal_data_in_leaves_no_answer(risk, 
     ctx = finished_turn()
     ctx.intent = await intent_of(ctx)
     object.__setattr__(ctx.intent, "pii_risk", risk)
-    assert await cache().store(ANA, "opening hours", ctx) is stored
+    assert await cache().store(ANA, "price of a pot", ctx) is stored
 
 
-@pytest.mark.parametrize("text", [
-    "a loja abre HOJE?", "o que tem amanha", "Amanhã abrimos às dez.", "Ontem fechou.", "Tem vaga agora.",
-    "qual é a próxima aula?", "is the shop open today?", "Tomorrow, at ten.", "We are open now",
-    "the next class",
-    "¿la tienda abre mañana?", "Hoy no abrimos.", "ama\u0301nha"], ids=ascii)
-async def test_what_is_true_of_a_day_is_not_said_again_on_another(text):
-    assert speaks_of_a_moment(text) is True
+MOMENTS = {
+    "pt": ["a loja abre HOJE?", "abre hj?", "o que tem amanha", "Amanhã abrimos cedo.", "Ontem fechou.",
+           "Tem vaga agora.", "qual é a próxima aula?", "ama\u0301nha", "hoooje", "Abrimos em 40 minutos",
+           "Abrimos em quarenta minutos", "Faltam 40 min.", "daqui a pouco", "Voltamos daqui a 2 dias",
+           "em meia hora", "em uma hora", "Já abrimos", "Ainda não abriu", "Abre logo", "em breve",
+           "num instante", "neste momento", "no momento não", "por enquanto não", "por ora, não",
+           "mais tarde", "Fechamos mais cedo", "até as 18h", "até às seis", "até 18", "às 9", "as 9",
+           "à uma", "ao meio-dia", "à meia-noite", "a partir das 8", "depois das 10", "antes das 10",
+           "das 9h às 18h", "de 9 a 18", "nove da manhã", "9h30", "9:30", "9 h", "18.30h", "às 18.30",
+           "Acabou de fechar", "Acabamos de vender", "esta semana", "nesta tarde", "essa noite",
+           "neste sábado", "semana que vem", "semana passada", "no sábado que vem", "em 3 dias",
+           "em quinze dias", "dentro de vinte e uma semanas", "em alguns dias", "há 2 semanas",
+           "dois dias atrás", "Estamos abertos", "a loja está fechada", "estão abertos?",
+           "Estamos quase fechando", "tá aberto?", "Restam 3 vagas", "Voltamos na segunda", "o preço atual",
+           "atualmente não", "daqui a 40 metros", "recém chegou", "sala livre em ½ hora", "daqui 5 dias",
+           "Falta pouco", "há pouco", "Esgotou", "Está esgotado", "Estamos sem estoque", "Resta 1 vaga",
+           "Últimas vagas!", "Está chovendo", "O professor está em aula", "Estamos de férias", "Aberto!",
+           "Fechou.", "A promoção termina domingo", "válido até sexta", "até sábado", "a partir de segunda",
+           "Fechamos às dezoito", "até as vinte e duas", "São três e meia", "lá pelas 8", "umas 8",
+           "entre 8 e 9", "Chego em cinco", "Fechamos em 15'", "tem horário disponível"],
+    "en": ["is the shop open today?", "Tomorrow, we do.", "We are open now", "the next class",
+           "in 40 minutes", "We open in forty minutes", "in an hour", "in half an hour", "in a moment",
+           "in a few minutes", "in a while", "soon", "Shortly.", "We still have it", "It is already gone",
+           "Not yet", "later", "right away", "until 6", "till six", "until six", "by 6", "at 9", "at nine",
+           "at 9:30", "9am", "9 a.m.", "at 9 o'clock", "from 9 to 6", "nine to five", "9-18", "9 – 18",
+           "after five", "before 10", "half past nine", "quarter to nine", "at noon", "at midnight",
+           "nine in the morning", "this week", "this afternoon", "this Saturday", "last night",
+           "two days ago", "in 3 days", "within forty days", "in a couple of days", "within two weeks",
+           "We just closed", "It's just gone", "just arrived", "We are open", "We're closed",
+           "is the shop open?", "are you open", "It is closing", "currently", "at the moment", "for now",
+           "for the time being", "so far", "as of Monday", "any time", "no longer", "any more",
+           "2 remaining", "We reopen on Monday", "We'll be back", "tonight", "by Monday", "until Friday",
+           "Back in 5", "in ten", "in no time", "at present", "these days", "at this time", "Sold out",
+           "We are out of stock", "We are fully booked", "Only 2 left", "Last 2 places", "It's raining",
+           "He is out", "She is on vacation", "We're about to close", "It ended", "The sale ends Sunday",
+           "It's ten", "6ish", "between 9 and 10", "Open."],
+    "es": ["¿la tienda abre mañana?", "Hoy no abrimos.", "Abrimos en 40 minutos", "en un rato", "al rato",
+           "Ahorita", "ya abrimos", "Todavía no", "Aún no", "pronto", "enseguida", "luego", "más tarde",
+           "en una hora", "dentro de media hora", "dentro de dos días", "en cuarenta días", "hace un mes",
+           "a las 9", "a las nueve", "a la una", "hasta las 6", "hasta las seis", "desde las 8",
+           "de 9 a 18", "nueve de la mañana", "al mediodía", "esta semana", "este sábado",
+           "la semana que viene", "el mes pasado", "anoche", "Acaba de cerrar", "Estamos abiertos",
+           "está cerrado", "por ahora", "actualmente", "de aquí a dos meses", "Quedan 3 lugares",
+           "Volvemos el lunes", "recién llegó", "hace poco", "Falta poco", "Queda 1 lugar", "Está agotado",
+           "Está lloviendo", "hasta el lunes", "a las dieciocho", "a las 8 y media", "a eso de las 8",
+           "en seguida", "en estos días", "La promo termina el domingo", "Cerrado."],
+}
+
+
+@pytest.mark.parametrize("text", [text for language in MOMENTS.values() for text in language], ids=ascii)
+async def test_what_is_true_for_a_while_is_not_said_again(text):
+    assert speaks_of_a_moment(text) is speaks_of_a_moment(f"Oi, Ana! {text}, viu?") is True
     held = shelf()
     assert await cache(held).store(ANA, text, finished_turn()) is False
-    assert await cache(held).store(ANA, "opening hours", finished_turn(text)) is False
+    assert await cache(held).store(ANA, "price of a pot", finished_turn(text)) is False
     await held.put(ANA.key, question_key(text), response="r")          # by an older release
     assert await cache(held).lookup(ANA, text) is None
 
 
-@pytest.mark.parametrize("text", ["a loja abre de manhã?", "Abrimos no sábado.", "do you know?", "", None],
-                         ids=ascii)
-def test_what_is_true_of_every_day_does_not_speak_of_a_moment(text):
+@pytest.mark.parametrize("text", [
+    "a loja abre de manhã?", "Abrimos no sábado.", "Sim.",
+    "do you know?", "", None, "O vaso de barro custa R$ 45,00.", "Parcelamos em 12 vezes sem juros.",
+    "A sala tem 40 lugares.", "As aulas são em grupo, à tarde.", "Desconto acima de R$ 1.500.",
+    "São duas aulas por semana.", "Não entregamos fora da cidade.", "Aceitamos cartão, pix e dinheiro.",
+    "O curso vai até 10/12/2030.", "Desconto até 150 reais.", "The clay pot costs $45.",
+    "Yes, we deliver to the whole city.", "It is 30 cm tall and 1.5 kg.",
+    "Classes are in groups, on Saturdays.", "Yes, there is parking.", "Children under 6 enter free.",
+    "The course has two lessons a week.", "It's a gift for one or two people.",
+    "La maceta cuesta 45 pesos.", "Las clases son en grupo, por la tarde.",
+    "Los precios son iguales para todos.", "Se puede pagar con tarjeta."], ids=ascii)
+async def test_what_is_true_of_every_day_does_not_speak_of_a_moment(text):
     assert speaks_of_a_moment(text) is False
+    assert await cache().store(ANA, "price of a pot", finished_turn(text or "Clay.")) is True
+
+
+async def test_the_day_and_the_open_door_are_of_the_version():
+    mine = cache()
+    morning = replace(ANA, knowledge_version="kb7/2030-03-17/open")
+    assert await mine.store(morning, "dá para passar aqui na loja?", finished_turn("Dá, sim!")) is True
+    assert (await mine.lookup(morning, "dá para passar aqui na loja?")).response == "Dá, sim!"
+    for version in ("kb7/2030-03-17/closed", "kb7/2030-03-18/open"):
+        assert await mine.lookup(replace(ANA, knowledge_version=version), "dá para passar aqui na loja?") is None
 
 
 async def test_a_message_too_long_to_come_back_is_not_read():
@@ -546,13 +630,13 @@ async def test_a_message_too_long_to_come_back_is_not_read():
 
 @pytest.mark.parametrize("answer", [False, None, 1, "yes"], ids=repr)
 async def test_only_the_literal_true_of_the_policy_stores(answer):
-    assert await cache(cacheable=lambda ctx: answer).store(ANA, "Opening hours", finished_turn()) is False
+    assert await cache(cacheable=lambda ctx: answer).store(ANA, "Price of a pot", finished_turn()) is False
 
 
 async def test_the_policy_cannot_allow_a_turn_that_wrote():
     asked = []
     mine = cache(cacheable=lambda ctx: asked.append(ctx) or True)
-    assert await mine.store(ANA, "Opening hours", finished_turn(executions=[WRITE])) is False
+    assert await mine.store(ANA, "Price of a pot", finished_turn(executions=[WRITE])) is False
     assert asked == []
 
 
@@ -659,12 +743,12 @@ async def test_a_message_with_no_question_in_it_is_not_stored():
 async def test_an_answer_keeps_how_it_is_delivered():
     mine = cache()
     voice = {"voice_gender": "f", "text_only": True, "language": "en"}
-    await mine.store(ANA, "opening hours", finished_turn("Nine."), delivery=voice)
-    await mine.store(ANA, "Opening hours", finished_turn("At ten."))
-    hit = await mine.lookup(ANA, "opening hours")
-    assert (hit.response, hit.voice_gender, hit.text_only, hit.language) == ("At ten.", "f", True, "en")
-    await mine.store(ANA, "opening hours", finished_turn("Ten."), delivery={"voice_gender": None})
-    hit = await mine.lookup(ANA, "opening hours")
+    await mine.store(ANA, "price of a pot", finished_turn("Clay."), delivery=voice)
+    await mine.store(ANA, "Price of a pot", finished_turn("Glass pots."))
+    hit = await mine.lookup(ANA, "price of a pot")
+    assert (hit.response, hit.voice_gender, hit.text_only, hit.language) == ("Glass pots.", "f", True, "en")
+    await mine.store(ANA, "price of a pot", finished_turn("Glass."), delivery={"voice_gender": None})
+    hit = await mine.lookup(ANA, "price of a pot")
     assert (hit.voice_gender, hit.text_only, hit.language) == ("", False, "")
 
 
@@ -703,7 +787,7 @@ def test_a_limit_that_is_none_is_refused():
 
 class Down:
     async def lookup(self, *args, **kwargs):
-        raise OSError("ana asked when do you open")
+        raise OSError("ana asked do you sell pots")
 
     put = invalidate = lookup
 
@@ -731,9 +815,9 @@ async def test_a_failure_is_a_miss_and_never_the_turn(changes, step, error, capl
     async def use(mine):
         if step in ("lookup", "stamp"):
             if step == "stamp":
-                await mine.store(ANA, "when do you open", finished_turn())
-            return await mine.lookup(ANA, "when do you open", state=Shut())
-        return await mine.store(ANA, "when do you open", finished_turn())
+                await mine.store(ANA, "do you sell pots", finished_turn())
+            return await mine.lookup(ANA, "do you sell pots", state=Shut())
+        return await mine.store(ANA, "do you sell pots", finished_turn())
 
     seen = []
     with caplog.at_level(logging.DEBUG, logger="cogno_soma"):

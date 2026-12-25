@@ -28,7 +28,7 @@ def fold(text, *, punctuation=False, apostrophes=False):
     return flat
 
 
-def finished_turn(response="The shop opens at nine.", *, metadata=None, executions=(), held=None,
+def finished_turn(response="The shop sells clay pots.", *, metadata=None, executions=(), held=None,
                   blocked=False, stop_reason="completed"):
     ctx = PipelineContext(user_input="q", metadata=metadata or {})
     step = EgoStep(index=0, path="native", tool_calls=list(executions))

@@ -41,13 +41,13 @@ that holds something for confirmation, that was blocked, or that carries one of 
 ``forbidden_keys``. It refuses one that called a tool, on any attempt, unless the host lists that tool
 in ``cacheable_tools`` and the call worked: what a tool reads is a balance or somebody's appointments
 until the host says that it is not. It refuses personal data, in the reply or in the question
-(:func:`has_personal_data`), and a reply that says "today" or "now" (:func:`speaks_of_a_moment`),
-which is about another day tomorrow; a question that says so is not used either. ``cacheable`` is the
-host's own policy, required, and it can only refuse more.
+(:func:`has_personal_data`), and a reply that says "today", "in 40 minutes" or "until six"
+(:func:`speaks_of_a_moment`), which is about another moment when it is said again; a question that says
+so is not used either. ``cacheable`` is the host's own policy, required, and it can only refuse more.
 
-**What a failure costs.** The store being down is a miss, or an answer not stored,
-never the contact's turn. A line names the step and the class of the exception, never the question,
-the scope or what the exception said.
+**What a failure costs.** The store being down is a miss, or an answer not stored, never the contact's
+turn. A line names the step and the class of the exception, never the question, the scope or what the
+exception said.
 """
 
 from __future__ import annotations
@@ -97,10 +97,17 @@ class AnswerScope:
     is then not used.
 
     ``knowledge_version`` is a text of the host's that changes whenever the answer could: with the
-    knowledge the persona reads, its instructions, what this contact may read of them, the language
-    it answers in. It is taken when the turn BEGINS, for the lookup and for the store: an answer
-    written while the knowledge was changing then stays under the old version, where nobody looks.
-    A host that has no such text has no cache."""
+    knowledge the persona reads, its instructions, what this contact may read of them, what the host
+    knows about the contact, the language it answers in.
+
+    It MUST hold the contact's local date and whether the place is open or closed, for example
+    ``"kb7/perm3/ana2/pt/2030-03-17/open"``. "Can I come by?" has one answer in the morning and another
+    in the evening, and neither says so. What depends on the time of the day in some other way ("is there
+    still time for lunch?") no version tells: the caller marks it ``context_dependent``.
+
+    It is taken when the turn BEGINS, for the lookup and for the store: an answer written while the
+    knowledge was changing then stays under the old version, where nobody looks. A host that has no such
+    text has no cache."""
 
     tenant_id: str
     persona_id: str
@@ -218,7 +225,8 @@ class InMemoryAnswerStore:
         said = answers.pop(question, None) or AnswerHit(response=response, question=question, scope=scope)
         if delivery:          # a refresh that brings none keeps the delivery already there
             said = replace(said, voice_gender=_text(delivery.get("voice_gender")),
-                           text_only=bool(delivery.get("text_only")), language=_text(delivery.get("language")))
+                           text_only=bool(delivery.get("text_only")),
+                           language=_text(delivery.get("language")))
         answers[question] = replace(said, response=response, stored_at=stored_at)
         if len(answers) > self._max:
             del answers[next(iter(answers))]
@@ -320,49 +328,161 @@ def _says_nothing(word: str) -> bool:
     return len(bare) < 2 or bare in _BARE or any(char.isnumeric() for char in word)
 
 
-# "Today" and its like (pt, en, es, without accents).
+# What is true now and may not be in an hour, or tomorrow (pt, en, es, without accents). A word too many
+# costs a turn. A word too few says "we open in 40 minutes" to somebody who asks at night.
 _MOMENTS = frozenset(_bare(word) for word in """
-    hoje amanha ontem anteontem agora proximo proxima proximos proximas
-    today tonight tomorrow yesterday now next
-    hoy manana ayer anoche ahora""".split())
+    hoje hj amanha amn amnh ontem anteontem agora agr agorinha ja jaja ainda logo breve brevemente instante
+    instantes instantinho momento momentos momentinho atual atuais atualmente recem recentemente atras daqui
+    proximo proxima proximos proximas ultimo ultima ultimos ultimas minuto minutos minutinho minutinhos hora
+    horas horinha segundos quase almoco falta faltam resta restam sobrou sobram esgotou esgotado esgotada
+    esgotados esgotadas estoque disponivel disponiveis termina terminam terminou acaba acabam acabou acabaram
+    acabamos encerra encerram encerrou vence vencem valido valida voltamos retornamos reabre reabrem reabrimos
+    ferias
+    today tonight tomorrow yesterday now nowadays next shortly current currently still already yet later
+    earlier late ago moment moments momentarily presently recently lately anymore minute minutes min mins hour
+    hours hr hrs hs secs seconds remaining oclock clock midday midnight almost stock booked available ends
+    ended expires valid lunch reopen reopens
+    hoy manana ayer anteayer anoche ahora ahorita ya todavia aun pronto enseguida luego rato ratito actual
+    actuales actualmente recien proximamente minutito minutitos horita momentito casi almuerzo faltan queda
+    quedan restan agotado agotada agotados agotadas disponible disponibles acaban acabaron vencen volvemos
+    mediodia medianoche vacaciones""".split())
+# In Portuguese and in Spanish "estar" is the verb of what does not last. With its accent: "esta" is "this".
+_FOR_NOW = frozenset("""está estás estão estou estamos estava estavam esteve tá están estoy estaba
+    estaban estuvo""".split())
+
+
+def _any(words: str) -> str:
+    """One of these words, for a verbose pattern."""
+    return "(?:" + "|".join(words.split()) + ")"
+
+
+_COUNT = _any(r"""\d+ uma? uns umas dois duas tres quatro cinco seis sete oito nove dez onze doze poucos poucas
+    alguns algumas varios varias an? one two three four five six seven eight nine ten eleven twelve few couple
+    several una? unos unas dos cuatro siete ocho nueve diez once pocos pocas algunos algunas quinze vinte trinta
+    quarenta cinquenta sessenta noventa fifteen twenty thirty forty fifty sixty ninety quince veinte treinta
+    cuarenta cincuenta sesenta""")
+# A number up to 24 where an hour would be. "1.500", "10/12" and "150" are none.
+_HOUR = _any(r"""[01]?\d 2[0-4] uma duas tres quatro cinco seis sete oito nove dez onze doze treze catorze
+    quatorze quinze dezesseis dezessete dezoito dezenove vinte one two three four five six seven eight nine ten
+    eleven twelve una dos cuatro siete ocho nueve diez once doce trece quince dieciseis diecisiete dieciocho
+    diecinueve veinte veinti\w+""") + r"\b(?!\d|[,/]\d|\.\d{3})"
+_WEEKDAY = _any("""segunda terca quarta quinta sexta sabado domingo lunes martes miercoles jueves viernes
+    monday tuesday wednesday thursday friday saturday sunday""")
+_PERIOD = _any(rf"""{_WEEKDAY} semanas? mes meses ano manha tarde noite noche madrugada dias? fim fin feriado
+    weeks? months? year morning afternoon evening night weekend days? time point""")
+_BEFORE_AN_HOUR = _any(r"""as das pelas umas ate las unas a\s+la hasta desde apos entre partir\s+das?
+    (?:antes|depois|despues)\s+d\w+ at until till? by from after before past around since between it['\u2019]?s""")
+_WITHIN = _any(r"em en in within dentro\s+de ha faz fazem hace tras mais another")
+_SPAN = _any("dias? semanas? mes meses anos? days? weeks? months? years?")
+_THIS = _any(r"[nd]?est[aeo]s? [nd]?ess[aeo]s? this these last the\s+other the\s+coming")
+_UP_TO = _any(r"ate hasta partir\s+de desde until till? by before starting since from back")
+_IS = _any(r"est\w+ t[ao]o? tamos? is are am was were im segue\w* sigue\w* continua\w*")
+_OPEN = _any("aberto aberta abertos abertas fechado fechada fechados fechadas fechou abriu abierto abierta "
+             "abiertos abiertas cerrado cerrada cerrados cerradas open closed")
+_AS_IT_IS = _any(r"""encerrad\w+ lotad\w+ llen[ao]s? fechando abrindo encerrando cerrando abriendo full away out
+    off busy gone over ready (?!parking|training|building)\w{2,}ing""")
+_SHORT_WAY = _any(r"""por\s+(?:ora|enquanto|ahora) en\s+seguida al\s+tiro a\s+la\s+brevedad de\s+aqui\s+a
+    mai?s\s+(?:tarde|cedo|temprano) que\s+(?:vem|viene|entra) meio\W+dia meia\W+noite noo+n soo+n
+    quarter\s+(?:to|past) in\s+a\s+(?:while|bit|sec|second|jiffy) in\s+no\s+time right\s+(?:away|back)
+    back\s+(?:in|at|on|by) be\s+back hold\s+on as\s+we\s+speak for\s+the\s+time\s+being at\s+present
+    so\s+far as\s+of no\s+longer any\s+(?:time|day|second|more) about\s+to out\s+of\s+stock sold\s+out
+    on\s+(?:vacation|holiday|leave) \d+\s+(?:\w+\s+)?left (?:have|has|had|we|they|i|it|he|she)\s+just
+    just\s+(?:a|\w+ed|left|gone|sold|about)""")
+_FOR_A_WHILE = re.compile(rf"""
+      \b \d+ \s? (?: hs? | hrs? | min\w* | segs? | secs? | ish ) \b            # 9h, 40 min
+    | \b \d{{1,2}} (?: [:h] \d\d | (?: [:.] \d\d )? \s? [ap] \.? \s? m ) \b     # 10:30, 9 a.m.
+    # At, until or from an hour, from one hour to another, an hour of the morning.
+    | \b {_BEFORE_AN_HOUR} \s+ (?: (?: as | a | las? | about | around | cerca\s+das ) \s+ )? {_HOUR}
+    | \b {_HOUR} \s* (?: a | as | ate | hasta | to | till? | until | [-\u2013\u2014] ) \s*
+      (?: (?: as | las? ) \s+ )? {_HOUR}
+    | \b {_HOUR} \s+ (?: (?: da | de\s+la | in\s+the | at ) \s+ {_PERIOD} | [ey] \s+ (?: meia | media | cuarto ) )
+    # In three days, two weeks ago, in ten, a little while ago.
+    | \b {_WITHIN} \s+ (?: (?: {_COUNT} | of | de | os | the | coming | half | me[id]i?[ao] | e | y | and ) \s+ ){{1,4}}
+      {_SPAN} \b
+    | \b (?: em | en | in ) \s+ {_COUNT} \s* (?: [.,;:!?'\u2032"] | $ )
+    | \b {_WITHIN} \s+ (?: muito \s+ | muy \s+ )? pou?co \b
+    # This week, the last two, the Saturday that passed, until Monday.
+    | \b (?: {_THIS} \s+ {_PERIOD} | last \s+ {_COUNT} ) \b
+    | \b {_PERIOD} \s+ (?: passad | pasad | seguinte | siguiente )
+    | \b {_UP_TO} \s+ (?: (?: o | a | el | la ) \s+ )? {_WEEKDAY} \b
+    | \b {_SHORT_WAY} \b
+    | ['\u2019] (?: ve | re | s | d | m ) \s+ just \b
+    # "The shop is open" and "it is raining" are about now, whatever the clock says. So is "Closed."
+    | (?: \b {_IS} | ['\u2019] (?: s | re | m ) ) \s+ (?: \w+ \s+ ){{0,2}} (?: {_OPEN} | {_AS_IT_IS} ) \b
+    | (?: ^ | [.!?\n] ) \W* (?: \w+ [^\w.!?\n]+ ){{0,2}} {_OPEN} [^\w.!?\n]* (?: $ | [.!?\n] )
+    """, re.VERBOSE)
 
 
 def speaks_of_a_moment(message: Any) -> bool:
-    """Does the text say "today", "tomorrow", "now", "next" or the like (pt, en, es)? The same words
-    are about another day when the day is another, however young the answer is."""
-    words = _WORD.findall(unicodedata.normalize("NFC", _text(message)).lower())
-    return not _MOMENTS.isdisjoint(map(_bare, words))
+    """Does the text say something that is true for a while (pt, en, es)? "Today", "still", "in 40
+    minutes", "until six", "next week", "we are open", "it is sold out": the same words are about another
+    moment when they are said again, however young the answer is.
+
+    An hour is one of them, because no word tells the hours of every day from those of today, and so is a
+    number up to 24 after "at" or "until". A reply that says when the shop opens is never stored."""
+    written = unicodedata.normalize("NFC", _text(message)).lower()
+    words = _WORD.findall(written)
+    if not _FOR_NOW.isdisjoint(words) or not _MOMENTS.isdisjoint(map(_bare, words)):
+        return True
+    # "à uma" is at one and "a uma" is "to a": without the accent they would be the same.
+    return _FOR_A_WHILE.search(_plain(written.replace("à ", "as "))) is not None
+
+
+def _plain(text: str) -> str:
+    """The text without its accents, and with nothing else changed."""
+    return "".join(char for char in unicodedata.normalize("NFD", text) if not unicodedata.combining(char))
 
 
 _DETECTOR = default_detector(extra=US_PATTERNS)
-_GROUPS_OF_DIGITS = re.compile(r"\d+(?:[\s./-]+\d+)+")
+_DATE = re.compile(r"\b(?:0?[1-9]|[12]\d|3[01])/(?:0?[1-9]|1[0-2])/(?:20)?\d\d\b")
+# Eight digits with nothing between them but spaces, dashes, dots, brackets, slashes: a comma, a colon or
+# the sign of a currency makes them several numbers. And the seven of a telephone without its area.
+_LONG_NUMBER = re.compile(r"\d(?:(?:[^\w,;:$€£%]|_)*\d){7}|\b(?:\d{3}[-\s]?\d{4}|\d{4}[-\s]\d{3})\b")
+_STREET = _any(r"""rua avenida av(?:da?)? alameda travessa rodovia estr(?:ada)? viela beco praca calle cll
+    carrera cra plaza paseo camino carretera callejon street avenue ave road lane boulevard blvd endereco
+    address direccion domicilio""")
+_PLACE = _any("""r vila jardim sitio chacara fazenda largo bairro barrio colonia edificio ed condominio cond
+    urb""")
+_NUMBERED = _any("""quadra bloco bloque block apartamento apartment apto?s? depto casa house flat suite unit floor
+    piso km box postal matricula protocolo pedido order ticket reserva booking ramal ext extension""")
+_WHOSE = _any(r"""cpf rg cnpj cnh passaporte pasaporte passport dni nie nif ssn conta cuenta agencia account placa
+    plate codigo code pin tel telefone telefono fone phone celular cel movil whats\w* zap nasc\w* nacid\w*
+    nacimiento born birth\w* aniversario cumple\w*""")
+_DIGIT = _any("""zero cero um dois tres quatro cinco seis meia sete oito nove one two three four five six seven
+    eight nine uno dos cuatro siete ocho nueve""")
+_WHERE_OR_WHO = re.compile(rf"""
+    # Rua das Flores, 120. Rua do Sol. R Azul 12. Vila Nova. 12 Garden Street.
+      \b (?: {_STREET} \b | (?: r | al | tv | rod ) \. | c/ ) [^\n]{{0,60}}? \d
+    | \b (?: {_STREET} | {_PLACE} ) \b \.? \s+ (?: (?: d[aeo]s? | del | de\s+l[ao]s? ) \s+ )? (?-i: [A-Z] )
+    | \d [\w-]* \s+ (?: [\w.'-]+ \s+ ){{0,3}} (?: street | st | avenue | ave | road | rd | lane | ln | boulevard
+        | blvd | drive | court | way | place | terrace | close | sq | square (?! \s+ [mfcik] ) ) \b
+    # Casa 12, order no. 4432, nº 120, 3º andar.
+    | \b {_NUMBERED} \b \.? \s* (?: n[\w.º°]{{0,6}} \s* )? \d
+    | \b (?: n | num | numero ) \s? [º°.]? \s* \d
+    | \b \d+ \s? [ºª°a-z]{{0,2}} \s+ (?: andar | floor | piso ) \b
+    # A document, an account, a telephone or a birth, with a number after it. A password, whatever follows.
+    | \b {_WHOSE} \b \W* (?: [^\W\d]+ \W+ ){{0,3}} [\w-]* \d
+    | \b (?: senha | password | pwd | contrasena | chave\s+pix | arroba | (?: ponto | punto | dot ) \s+ com ) \b
+    | \b (?: final | ending | terminad\w+ ) \s+ (?: (?: em | en | in ) \s+ )? \d{{4}} \b
+    | (?: \b {_DIGIT} \b \W* ){{5}}                                         # a telephone, spelled out
+    | \b [a-z]{{3}} -? \d [a-z\d] \d\d \b                                    # a plate
+    | \b \d{{1,2}} / \d{{1,2}} / 19 \d\d \b                                  # a birthday
+    """, re.VERBOSE | re.IGNORECASE)
 
 
 def has_personal_data(message: Any) -> bool:
-    """Does ``cogno_anima``'s own detector find anything in this text, whatever its risk? A document,
-    a card, a phone, an e-mail, a postal code, a password.
+    """Is there something in this text that may be somebody's? What ``cogno_anima``'s own detector finds,
+    whatever its risk (a document, a card, a phone, an e-mail, a postal code, a password), and the shapes
+    it does not know: eight digits or more with spaces, dashes or the like between them, a street or a
+    house with its number or its name, a document, an account, a telephone or a birth with a number after
+    it, and an "@".
 
-    A number with the shape of a document counts when its check digit is wrong, because one digit
-    typed wrong does not make it nobody's, and so does a document whose digits are grouped in some
-    other way ("529 982 247 25"), if the check digit is right. The phone of the shop is a phone. A name is not looked for, and neither is
-    the document of a country the detector does not know: that is the host's policy to refuse."""
+    It would rather refuse: a number with the shape of a document counts when its check digit is wrong, and
+    the phone and the address of the shop are a phone and an address. The name of a person is not looked
+    for: that is the host's policy to refuse."""
     written = _text(message)
-    return bool(_DETECTOR.detect(written) or _DETECTOR.checksum_rejected(written)
-                or any(map(_hides_a_document, _GROUPS_OF_DIGITS.findall(written))))
-
-
-def _hides_a_document(run: str) -> bool:
-    """Is there a document of 11 or 14 digits in this run of numbers, with others beside it or not?"""
-    groups = re.findall(r"\d+", run)
-    for first in range(len(groups)):
-        digits = ""
-        for group in groups[first:]:
-            digits += group
-            if len(digits) in (11, 14) and _DETECTOR.detect(digits):
-                return True
-            if len(digits) >= 14:
-                break
-    return False
+    return bool("@" in written or _DETECTOR.detect(written) or _DETECTOR.checksum_rejected(written)
+                or _LONG_NUMBER.search(_DATE.sub("|:|", written)) or _WHERE_OR_WHO.search(_plain(written)))
 
 
 def safe_to_store(ctx: PipelineContext, *, forbidden_keys: "Collection[str]",
