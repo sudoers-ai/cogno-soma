@@ -199,6 +199,20 @@ class TestWithNoCritiqueTheContactNeverWinsOverARead:
         assert run(turn(read('{"pix": "+35111970001111"}'), reply=reply, critique=""))[0] is False
         assert run(turn(read('{"pix": "970001111"}'), reply=reply, critique=""))[1] == f"Oi! Traga argila.\n\n{READS}"
 
+    def test_their_telephone_stays_whatever_price_was_read(self):
+        def left(said, given, critique=""):
+            reply = f"Oi! {said} Traga argila."
+            return run(turn(read("a aula é $ 60 em 6/10/2031 às 13:00"), reply=reply, critique=critique), contact=given)[1] == reply
+        for number, given in (("11 97000-1111", "11 97000-1111"), ("(11) 97000-1111", "11970001111"), ("+351 11 97000-1111", "(11) 97000-1111"), ("555-123-4567", "555-123-4567")):
+            for said in ("Anotei o telefone {}.", "I will write to {}.", "Llamo al {}."):
+                assert left(said.format(number), f"O meu é {given}."), (number, said)
+                assert not left(said.format(number), "O meu é 555-987-6543."), (number, said)
+                assert not left(said.format(number), f"O meu é {given}?"), (number, said)
+            for said in ("Custa {}.", "Mande o Pix para {}."):
+                assert not left(said.format(number), f"O meu é {given}."), (number, said)
+        for value in ("05/10/2031 14:00", "05/10/2031", "5-10-2031", "$ 12345678", "$ 11970001111", "80"):
+            assert not left(f"Anotei {value} hoje.", f"Eu disse {value} hoje."), value
+
     def test_what_is_no_payment_is_theirs_to_give(self):
         for reply in ("Oi! Anotei o telefone 11 97000-1111. Traga argila.", "Oi! Escrevo para ana@example.com hoje. Traga argila.", "Oi! Anotei o Pix de $ 12500 em 5/10/2031. Traga argila."):
             assert run(turn(read("x"), reply=reply, critique=""), contact="11 97000-1111, ana@example.com, $ 12500, 5/10/2031, hoje") == (False, reply, NOTHING)

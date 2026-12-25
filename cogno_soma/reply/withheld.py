@@ -33,7 +33,7 @@ something could not be confirmed.
   ``known_names`` are the names the application vouches for.
 * **What the contact wrote is no source of a value the judge refused.** They may say "$ 10" where the
   read says "$ 60", and the judge had both in view. With no critique to go by nobody has refused the
-  value, and one the contact GAVE then stays: the amount they said they paid. Never against a read:
+  value, and one the contact GAVE then stays: the amount they said they paid, their own telephone. Never against a read:
   where one has an amount, theirs is no source of another, and neither is it of a price where the
   application declares prices. A value they only ASKED about ("is it
   $ 95?") was not given.
@@ -444,6 +444,9 @@ _A_KEY = re.compile(
     r"(?<![\w-])(?<![$€])(?<![$€]\s)(?:[0-9a-f]{8}(?:-?[0-9a-f]{4}){3}-?[0-9a-f]{12}|[a-z]{2}\d{2}(?:\s?[a-z\d]{4}){3,7}(?:\s?[a-z\d]{1,3})?|"
     r"\+?\(?\d(?:[().\s/-]{0,2}\d){4,24})(?![\w-])", re.IGNORECASE)
 
+# A telephone as one is written, and no date and no amount: eight digits or more, the last four or more together.
+_A_TELEPHONE = re.compile(r"\+?(?=(?:\D{0,2}\d){8,15}$)[\d() -]*\d{3,5}[ -]?\d{4}")
+
 
 def _of_a_name(field: str) -> "list[str]":
     """The words of a field, unless one of them is no part of a name: "a cor rosa" is a colour."""
@@ -508,6 +511,7 @@ class _Known(_Read):
         for key in self.payment_keys:
             if len(key) >= 10 and key.isdigit():
                 self._telephones.setdefault(key[-10:], []).append(key)
+        self._their_telephones: "set[str]" = set()
         self.mail_given: "set[str]" = set()
         self._gave: "Optional[_Read]" = None
         if gave:
@@ -518,12 +522,20 @@ class _Known(_Read):
             self.numbers |= (said.numbers - _numbers(against)) | _day_and_hour(stands)
             self.days |= {day for day in said.days if day[0] not in {kind for kind, _ in found.days}}
             self.mail_given = {address for address in said.addresses if not _is_link(address)}
+            self._their_telephones = {_payment_key(key) for text, _ in said._written for key in _A_KEY.findall(text)
+                                      if _A_TELEPHONE.fullmatch(key)}
 
     def has_key(self, written: str, at_least: int = 0) -> bool:
         """A telephone may be written with its country code or without."""
         key = _payment_key(written)
         return len(key) >= at_least and (key in self.payment_keys or any(
             key.endswith(one) or one.endswith(key) for one in self._telephones.get(key[-10:], ())))
+
+    def is_their_telephone(self, written: str) -> bool:
+        """The contact's own, as they gave it. Whatever a read has, it is no amount that speaks against it."""
+        key = _payment_key(written)
+        return _A_TELEPHONE.fullmatch(written) is not None and (key in self._their_telephones or len(key) >= 10 and any(
+            len(one) >= 10 and (key.endswith(one) or one.endswith(key)) for one in self._their_telephones))
 
     def holds(self, literal: str, key: ValueKey) -> bool:
         return super().holds(literal, key) or (
@@ -626,10 +638,14 @@ def _screen(reply: str, critique: "Optional[str]", evidence: str,
     def contested(at: int) -> bool:
         passage = texts[at]
         # A long number that is known whole is no amount, and neither are its pieces.
-        written = _A_KEY.sub(lambda key: " " if known.has_key(key[0], 8) else key[0], _written(passage))
+        written = _written(passage)
+        costs = _A_PRICE.search(plain(passage)) is not None
+        amounts = " ".join(literal for literal, key in reader.values(written) if key[0] == "money")
+        written = _A_KEY.sub(lambda key: " " if known.has_key(key[0], 8) or not (pays or costs or key[0] in amounts)
+                             and known.is_their_telephone(key[0]) else key[0], written)
         meant = hours_meant(passage)
         stated, prices = reader.values(written), announced_prices(written)
-        priced = cited.everything and _A_PRICE.search(plain(passage)) is not None
+        priced = cited.everything and costs
         with_a_unit, rest = {key for _, key in stated}, written
         for literal, key in sorted(stated, key=lambda value: len(value[0]), reverse=True):
             if key[0] in ("date", "time", "unit"):
