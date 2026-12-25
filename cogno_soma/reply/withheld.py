@@ -220,6 +220,7 @@ class _Totals:
         self._totals: "Optional[frozenset[tuple[str, Decimal]]]" = None
         self._read_total: "frozenset[tuple[str, Decimal]]" = frozenset()
         self._unread: "set[tuple[str, Decimal]]" = set()               # neither a part nor a total
+        self._said_again: "set[str]" = set()                          # units with a part said more often than known
 
     def derives(self, key: ValueKey, sentence: str) -> bool:
         target = _quantity(key, self._reader)
@@ -234,6 +235,7 @@ class _Totals:
                 self._read_total = frozenset((unit, sum(ns, Decimal(0))) for unit, ns in parts.items() if len(ns) > 1)
         return target in self._totals or (
             target in self._read_total and _A_TOTAL.search(plain(sentence)) is not None
+            and target[0] not in self._said_again
             and not any(unit == target[0] and number != target[1] for unit, number in self._unread))
 
     def _sums(self, unit: str) -> "Iterable[tuple[str, Decimal]]":
@@ -262,6 +264,8 @@ class _Totals:
             else:
                 since.known = all_of_them.known = False
                 self._unread.add((unit, number))
+        if all_of_them.again:
+            self._said_again.add(unit)
 
     def _products(self) -> "Iterable[tuple[str, Decimal]]":
         distinct = list(dict.fromkeys(self._factors))
@@ -281,7 +285,7 @@ class _Parts:
     def __init__(self, unit: str, times: "Mapping[tuple[str, Decimal], int]") -> None:
         self._unit, self._times = unit, times
         self._said: "Counter[Decimal]" = Counter()
-        self._sum, self._counted, self._again = Decimal(0), 0, False
+        self._sum, self._counted, self.again = Decimal(0), 0, False
         self.known = True                                             # no part among them that nobody read
 
     @property
@@ -294,12 +298,12 @@ class _Parts:
             self._sum += number
             self._counted += 1
         else:
-            self._again = True
+            self.again = True
 
     def total(self, restated: "Mapping[Decimal, int]") -> "Optional[Decimal]":
         """Their sum, and ``None`` when it is not known. ``restated``: what the sentence of the total
         lists itself."""
-        if not self.known or self._counted < 2 or self._again and any(
+        if not self.known or self._counted < 2 or self.again and any(
                 restated.get(number, 0) != min(times, self._times.get((self._unit, number), 0))
                 for number, times in self._said.items()):
             return None

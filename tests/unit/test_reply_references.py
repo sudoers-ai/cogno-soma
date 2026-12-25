@@ -119,6 +119,12 @@ class TestADenialWithNoDayOfItsOwnGoesWithTheDayItWasAbout:
                 # Between the denial and the day it may also be about the sentence that goes before it.
                 assert no not in run(ctx)[1] and run(ctx)[1].startswith(f"Oi! {other} "), told
 
+    @pytest.mark.parametrize("no", NO)
+    def test_it_goes_with_the_sentence_before_it_too(self, no):
+        for other, _ in self.DAYS:
+            ctx = turn(read("3/10, sexta"), reply=f"Oi! {other} A oficina custa $ 95. {no} Traga argila.", critique="$ 95 is wrong")
+            assert run(ctx)[1] == f"Oi! {other} Traga argila.\n\n{READS}"
+
     def test_two_days_in_one_passage_go_with_it(self):
         ctx = turn(read("3/10"), reply="Aula 3/10. 5/10 é feriado. Não abrimos.", critique="5/10 is wrong")
         assert run(ctx)[1] == READS

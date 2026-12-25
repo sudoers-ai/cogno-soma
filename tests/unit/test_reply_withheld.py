@@ -714,9 +714,21 @@ class TestATotalIsTheSumOfAllItsParts:
         for claimed, stays in ((160, False), (240, False)):
             reply = f"A aula custa $ 80. Os $ 80 incluem argila. No total, $ {claimed}."
             assert run(turn(read("$ 80"), reply=reply, critique=f"{claimed}?"))[0] is not stays
+        for claimed in (120, 200):                         # one part twice, or a price said again: nobody can say
+            reply = f"A aula custa $ 80. O kit custa $ 40. O forno custa $ 80. No total, $ {claimed}. Traga argila."
+            assert run(turn(read("aula e forno: $ 80; kit: $ 40"), reply=reply, critique=f"{claimed}?"))[1] == f"{reply.partition(' No total')[0]} Traga argila.\n\n{READS}"
         reply = "A aula custa $ 80. O kit custa $ 40. Somando $ 80 e $ 40, fica $ 120."
         assert run(turn(read("$ 80, $ 40"), reply=reply, critique="120?"))[0] is False
         assert run(turn(read("$ 80, $ 40, $ 80"), reply=reply, critique="120?"))[1] == f"A aula custa $ 80. O kit custa $ 40.\n\n{READS}"
+
+    def test_the_same_read_made_twice_is_one(self):
+        for claimed, stays in ((120, True), (240, False)):
+            ctx = turn(read("$ 80 and $ 40"), read("$ 80 and $ 40"), reply=f"No total, $ {claimed}.", critique=f"{claimed}?")
+            assert run(ctx)[0] is not stays
+
+    def test_a_price_that_goes_takes_no_product_with_it(self):
+        ctx = turn(read("$ 80 a day, 3 days"), reply="É $ 80 por dia. São 3 days, $ 240. O curso custa $ 500.", critique="500?")
+        assert run(ctx)[1] == f"É $ 80 por dia. São 3 days, $ 240.\n\n{READS}"
 
     def test_when_the_total_goes_no_sum_of_some_of_its_parts_is_left(self):
         for word, end in (("Com o forno, no total,", "Traga argila."), ("In total, with the kiln,", "Bring clay."), ("Con el horno, en total,", "Trae arcilla.")):
