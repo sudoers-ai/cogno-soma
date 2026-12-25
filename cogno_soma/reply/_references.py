@@ -9,6 +9,8 @@ says it of another day. So what goes takes along:
   the one right before;
 * the answer to a question, and the question of an answer;
 * a yes or a no that has nothing else to say ("Sim! Custa R$ 95."), with the sentence that said what of;
+* a denial that does not say of when or of what ("Não abrimos.", "There is no class."), with the sentence
+  before it, with the last one that names a day, and with the one after it when that names a day;
 * what a sentence that goes was TAKING BACK. "It opens on Friday. That day there is no class at 14h."
   says less without its second sentence than it did, and may say the opposite;
 * the items under a heading that denies them ("Cancelled on 5/10"), and that heading with its items.
@@ -77,7 +79,8 @@ _REFERS = re.compile(
     r"|\b(?:until|till|by|since|before|from)\s+then\b|\bthen\b"
     r"|\bthere(?=\W*$|\s*[.,;!?])"
     r"|(?<!\bis )(?<!\bare )(?<!\bwas )(?<!\bwere )(?<!\bwill )(?<!\bhas )(?<!\bcan )\bthere\b"
-    r"(?!['’]|\s+(?:is|are|was|were|will|has|have|had|isnt|may|might|can|could|should|would|wont)\b)", re.IGNORECASE)
+    r"(?!['’]|\s+(?:is|are|was|were|will|has|have|had|may|might|can|could|should|would|"
+    r"(?:is|are|was|were|wo|has|have|had|ca|could|should|would)n\W?t)\b)", re.IGNORECASE)
 # A pronoun that opens a clause near the start: "If it rains", "Quando ela abrir".
 _PRONOUNS = frozenset("it its they them he she him her ele ela eles elas ella ellos ellas".split())
 _NEAR = 5                      # words
@@ -113,6 +116,23 @@ _NO = re.compile(r"\bno\b(?!\s+(?:dias?|sabado|domingo|mes|ano|horario|valor|pre
                  r"fim|final|inicio|mesmo|proximo|grupo|whatsapp|e-?mail)\b)")
 _CALLED_OFF = re.compile(r"\b(?:cancel|suspen[ds]|adiad|adiou|encerrad|esgotad|lotad|fechad|cerrad|closed|postpon|called off|"
                          r"agotad|anulad|sold out|fully booked)")
+
+# A denial that is about some day: nobody opens or works, there is no class and no room, it is closed or full.
+_NOTHING_THERE = (r"(?:ha|havera|houve|tem|temos|tera|teremos|vai|vamos|ter|haver|mais|hay|habra|tenemos|tendremos|va|a|haber|mas|be|an|any|there|"
+                  r"is|are|have|more|been|will|nenhuma?|uma?|una?|ninguna?|outra|otra)")
+_DOES_NOT_OPEN = re.compile(
+    r"\b(?:abr[aeio]\w*|open\w*|atend\w+|atiend\w+|funcion\w+|trabalh\w+|trabaj\w+|work(?:s|ing)?|run(?:s|ning)?|operat\w+|available|disponiv\w+|"
+    r"disponib\w+|expediente)\b")
+_NO_CLASS = re.compile(
+    rf"(?:\b(?:nao|no|sem|sin|not|nenhuma?|ninguna?|nunca|never|without)|n\W?t)\s+(?:{_NOTHING_THERE}\s+){{0,4}}(?:aulas?|class(?:es)?|clases?|turmas?|grupos?|"
+    r"groups?|vagas?|vacanc(?:y|ies)|vacantes?|seats?|spots?|slots?|room|space|cupos?|plazas?|lugar(?:es)?|encontros?|encuentros?|sess(?:ao|oes)|"
+    r"sesion(?:es)?|sessions?|cursos?|courses?|oficinas?|taller(?:es)?|workshops?|horarios?|atividades?|actividad(?:es)?|activit(?:y|ies)|events?|"
+    rf"eventos?|nada|nothing)\b|^\W*(?:nao|no)\s+(?:{_NOTHING_THERE}\s*)+\W*$")
+_SHUT = re.compile(
+    r"\b(?:fecha(?:mos|m|remos|d[oa]s?)?|cerramos|cierra\w*|cerrad[oa]s?|closed|closes|we(?:\s+will)?\s+close|feriado|recesso|holiday|"
+    r"cancelad[oa]s?|cancell?ed|suspens[oa]s?|suspendid[oa]s?|suspended|adiad[oa]s?|postponed|called off|lotad[oa]s?|lotou|lotaram|esgotad[oa]s?|"
+    r"esgotou|esgotaram|agotad[oa]s?|sold out|booked|(?:esta\w*|is|are|re|turmas?|salas?|aulas?|class(?:es)?)\s+(?:cheias?|cheios?|llen[oa]s?|"
+    r"full|complet[oa]s?))\b")
 
 
 def _head(passage: str) -> "list[str]":
@@ -177,6 +197,18 @@ def _only_answers(passage: str) -> bool:
             and not asks(passage) and not _names_a_value(passage))
 
 
+def _denies_all(passage: str) -> bool:
+    """"Não abrimos.", "We are closed.", "Sem vagas.": a denial with no day, no hour and no other value."""
+    folded = plain(passage)
+    return ((_SHUT.search(folded) is not None or _NO_CLASS.search(folded) is not None
+             or _DOES_NOT_OPEN.search(folded) is not None and denies(passage))
+            and not asks(passage) and not _names_a_value(passage))
+
+
+def _names_a_day(passage: str) -> bool:
+    return _KINDS[0][1].search(plain(passage)) is not None or bool(day_names(passage))
+
+
 def _next_that_says(parts: "list[str]", at: int) -> int:
     """The passage after ``at`` that is no exclamation of a few words, or ``at`` when there is none."""
     after = at + 1
@@ -201,6 +233,17 @@ def _speaks_of(parts: "list[str]", at: int) -> int:
     return back
 
 
+def _what_was_denied(parts: "list[str]", at: int) -> "set[int]":
+    """The passages a denial at ``at`` may be about: the one before it, the last one before it that names
+    a day, and the one after it when that names a day ("We are closed. 5/10 is a holiday.")."""
+    before = at - 1
+    while before > 0 and _exclaims(parts[before]):
+        before -= 1
+    day = next((back for back in range(at - 1, max(-1, at - 1 - _FAR), -1) if _names_a_day(parts[back])), before)
+    after = _next_that_says(parts, at)
+    return {i for i in (before, day, after if _names_a_day(parts[after]) else before) if i >= 0}
+
+
 def _under(parts: "list[str]", heading: int) -> "range":
     """The items under a heading that denies them: a line with no full stop, and what follows it for as
     long as it reads as an item."""
@@ -215,6 +258,7 @@ def with_what_goes(parts: "list[str]", gone: "list[bool]") -> "list[bool]":
     """``gone``, and every passage that would say something else without the ones that go."""
     out = list(gone)
     needs = {i: _speaks_of(parts, i) for i in range(1, len(parts)) if leans(parts[i]) or refers_back(parts[i])}
+    denied = {i: _what_was_denied(parts, i) for i, part in enumerate(parts) if _denies_all(part) and not refers_back(part)}
     under = [(i, items) for i in range(len(parts)) if (items := _under(parts, i))]
     question = [asks(part) for part in parts]
     explained = {i: _next_that_says(parts, i) for i, part in enumerate(parts)
@@ -228,6 +272,8 @@ def with_what_goes(parts: "list[str]", gone: "list[bool]") -> "list[bool]":
             out[i] = out[i] or i in needs and out[needs[i]] or out[i - 1] and question[i - 1]
         for i, after in explained.items():
             out[i] = out[i] or out[after]
+        for i, about in denied.items():
+            out[i] = out[i] or any(out[j] for j in about)
         for i in range(len(parts) - 1, 0, -1):
             if out[i]:
                 out[i - 1] = out[i - 1] or takes_back[i] or question[i - 1]

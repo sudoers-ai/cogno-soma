@@ -101,6 +101,38 @@ class TestAYesWithNothingElseToSayGoesWithWhatItAgreedTo:
                 f"{reply.partition(' Custa')[0].partition(' It is')[0]}\n\n{READS}")
 
 
+class TestADenialWithNoDayOfItsOwnGoesWithTheDayItWasAbout:
+    NO = ["Não abrimos.", "Não haverá aula.", "Não há vagas.", "Sem aula.", "Não vai ter aula.", "Não teremos nenhuma turma.", "Estamos fechados.", "Fechamos.", "Não atendemos.",
+          "O ateliê não funciona.", "Turma lotada.", "Não haverá.", "We are closed.", "We do not open.", "We don't open.", "There is no class.", "There will be no class.", "No seats left.",
+          "There won't be a class.", "The studio is closed.", "The class is full.", "Sold out.", "No abrimos.", "No hay clase.", "No habrá clases.", "Sin cupos.", "Estamos cerrados.", "Está lleno."]
+    DAYS = [("Aula 3/10 na sala grande.", "5/10 é feriado."), ("Aula na sexta.", "5/10 é feriado."), ("Class on 3/10 in the studio.", "5/10 is a holiday."),
+            ("Clase el 3/10 en la sala grande.", "El 5/10 es feriado.")]
+
+    @pytest.mark.parametrize("no", NO)
+    def test_it_does_not_stay_to_deny_another_one(self, no):
+        for (other, day), kit in itertools.product(self.DAYS, ("", "Que bom! ", "O kit é novo. ")):
+            for told in (f"{day} {kit}{no}", f"{no} {day} {kit}".strip()):
+                ctx = turn(read("3/10, sexta"), reply=f"Oi! {other} {told} Traga argila.", critique="5/10 is wrong")
+                # Between the denial and the day it may also be about the sentence that goes before it.
+                assert no not in run(ctx)[1] and run(ctx)[1].startswith(f"Oi! {other} "), told
+
+    def test_two_days_in_one_passage_go_with_it(self):
+        ctx = turn(read("3/10"), reply="Aula 3/10. 5/10 é feriado. Não abrimos.", critique="5/10 is wrong")
+        assert run(ctx)[1] == READS
+
+    @pytest.mark.parametrize("no", NO)
+    def test_it_stays_with_it(self, no):
+        for other, day in self.DAYS:
+            reply = f"Oi! It is $ 95. {other} {day} {no} Traga argila."
+            assert run(turn(read("3/10, 5/10, sexta"), reply=reply, critique="$ 95 is wrong"))[1] == f"{reply.replace(' It is $ 95.', '')}\n\n{READS}"
+
+    @pytest.mark.parametrize("no", ["Não abrimos aos domingos.", "Não há aula em 7/10.", "We do not open on Sunday.", "There is no class at 14h.", "No abrimos el domingo.",
+                                    "A aula não inclui argila.", "Não traga argila para a aula.", "The class does not include clay.", "Pode cancelar quando quiser.", "Is there no class?"])
+    def test_one_that_says_of_when_or_denies_something_else_is_a_sentence_like_any_other(self, no):
+        ctx = turn(read("7/10 domingo 14h"), reply=f"Oi, Bia! 5/10 é feriado. {no}", critique="5/10 is wrong")
+        assert run(ctx)[1] == f"Oi, Bia! {no}\n\n{READS}"
+
+
 class TestAHeadingThatDeniesItsItems:
     @pytest.mark.parametrize("heading", ["Não haverá aula em 5/10", "Canceladas em 5/10", "Closed on 5/10", "No class on 5/10", "Sin clase el 5/10"])
     def test_its_items_go_with_it(self, heading):
