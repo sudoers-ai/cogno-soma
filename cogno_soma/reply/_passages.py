@@ -24,7 +24,7 @@ import re
 import unicodedata
 
 # Before a dot, none of these ends a sentence.
-_ABBREVIATIONS = frozenset(
+ABBREVIATIONS = frozenset(
     "sr sra srs sras srta srtas sto sta dr dra drs dras prof profa profs mr mrs ms mx messrs st rev "
     "fr pe ir eng enga arq adv exmo exma ilmo ilma cel cap capt col ten maj sgt cb gal gen gov pres "
     "pref ver dep sen min des hon jr snr dna dn coord dir psic enf ud uds vd vds lic ing "
@@ -89,11 +89,11 @@ def _dot_closes(body: str, first: bool) -> bool:
         return bool(body)
     token = found.group(0)
     if body.lstrip(_BEFORE_A_WORD) != token:               # "example.com/a.", "14:30."
-        return plain(token) not in _ABBREVIATIONS
+        return plain(token) not in ABBREVIATIONS
     if len(token) == 1 and not token.isdigit() or _LETTERS_WITH_DOTS.fullmatch(token):
         return False
     folded = plain(token)
-    if folded in _ABBREVIATIONS:
+    if folded in ABBREVIATIONS:
         return False
     if not token.isalpha():
         return not (first and is_marker(f"{token}."))

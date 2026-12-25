@@ -206,6 +206,7 @@ line carries").
 - `cogno_soma.repeated_question`
 - `cogno_soma.reply`
 - `cogno_soma.reply._dictation_words`
+- `cogno_soma.reply._in_digits`
 - `cogno_soma.reply._passages`
 - `cogno_soma.reply.entity_focus`
 - `cogno_soma.self_reads`

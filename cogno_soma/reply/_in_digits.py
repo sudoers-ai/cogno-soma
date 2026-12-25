@@ -1,0 +1,284 @@
+"""The values a text writes in WORDS, written in digits, so that one grammar reads both.
+
+"ninety-five dollars" is "95 dollars", "duas e meia da tarde" is "14:30", "the fifth of October" is "5/10"
+and "2,5 mil" is "2500". A critique says "95" and the reply says "noventa e cinco": without this the
+second one is no value at all to a grammar that reads digits.
+
+:func:`in_digits` rewrites a text to COMPARE it, and never one that a person will read.
+:func:`day_names` gives what has no digits to be written in: the weekdays, the months on their own
+and the relative days.
+
+LANGUAGE data, in Portuguese, English and Spanish, lower case and without accents. It is not
+complete. A word that is also something else in one of the three ("once", "dos", "doce") is left out,
+and so are fractions other than a half hour, and Roman numerals.
+"""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+from datetime import date
+from typing import Iterable, Optional
+
+from cogno_soma.reply._passages import plain
+
+__all__ = ["WORDS_OF_VALUES", "day_names", "days_of", "in_digits"]
+
+
+def _table(**rows: str) -> "dict[str, int]":
+    return {word: int(key[1:]) for key, row in rows.items() for word in row.split()}
+
+
+_UNITS = _table(
+    n0="zero cero", n1="um uma un una uno one", n2="dois duas two", n3="tres three",
+    n4="quatro cuatro four", n5="cinco five", n6="seis six", n7="sete siete seven",
+    n8="oito ocho eight", n9="nove nueve nine", n10="dez diez ten", n11="onze eleven",
+    n12="twelve doze", n13="treze trece thirteen", n14="catorze quatorze catorce fourteen",
+    n15="quinze quince fifteen", n16="dezesseis dezasseis dieciseis sixteen",
+    n17="dezessete dezassete diecisiete seventeen", n18="dezoito dieciocho eighteen",
+    n19="dezenove dezanove diecinueve nineteen", n21="veintiuno veintiun veintiuna",
+    n22="veintidos", n23="veintitres", n24="veinticuatro", n25="veinticinco", n26="veintiseis",
+    n27="veintisiete", n28="veintiocho", n29="veintinueve")
+_TENS = _table(
+    n20="vinte veinte twenty", n30="trinta treinta thirty", n40="quarenta cuarenta forty",
+    n50="cinquenta cincoenta cincuenta fifty", n60="sessenta sesenta sixty",
+    n70="setenta seventy", n80="oitenta ochenta eighty", n90="noventa ninety")
+_HUNDREDS = _table(
+    n100="cem cento cien ciento", n200="duzentos duzentas doscientos doscientas",
+    n300="trezentos trezentas trescientos trescientas",
+    n400="quatrocentos quatrocentas cuatrocientos cuatrocientas",
+    n500="quinhentos quinhentas quinientos quinientas",
+    n600="seiscentos seiscentas seiscientos seiscientas",
+    n700="setecentos setecentas setecientos setecientas",
+    n800="oitocentos oitocentas ochocientos ochocientas",
+    n900="novecentos novecentas novecientos novecientas")
+_SCALES = _table(n1000="mil thousand", n1000000="milhao milhoes million millions millon millones")
+_BELOW_A_THOUSAND = {**_UNITS, **_TENS, **_HUNDREDS}
+_AND = frozenset(("e", "and", "y"))
+_NUMBER_WORDS = frozenset({*_BELOW_A_THOUSAND, *_SCALES, "hundred", "hundreds"})
+
+_MONTHS = _table(
+    n1="janeiro january enero", n2="fevereiro february febrero", n3="marco march marzo",
+    n4="abril april", n5="maio mayo may", n6="junho june junio", n7="julho july julio",
+    n8="agosto august", n9="setembro september septiembre setiembre", n10="outubro october octubre",
+    n11="novembro november noviembre", n12="dezembro december diciembre")
+_WEEKDAYS = _table(
+    n0="segunda segundas monday mondays lunes", n1="terca tercas tuesday tuesdays martes",
+    n2="quarta quartas wednesday wednesdays miercoles", n3="quinta quintas thursday thursdays jueves",
+    n4="sexta sextas friday fridays viernes", n5="sabado sabados saturday saturdays",
+    n6="domingo domingos sunday sundays")
+#: Weekday words that also count or order things ("a segunda turma").
+_ORDER_TOO = frozenset({"segunda", "segundas", "quarta", "quartas", "quinta", "quintas", "terca",
+                        "tercas", "sexta", "sextas"})
+_RELATIVE = _table(n0="hoje today hoy tonight", n1="amanha tomorrow")
+_YESTERDAY = frozenset({"ontem", "yesterday", "ayer"})
+
+_ORDINALS = _table(
+    n4="fourth", n5="fifth", n6="sixth", n7="seventh", n8="eighth", n9="ninth", n10="tenth",
+    n11="eleventh", n12="twelfth", n13="thirteenth", n14="fourteenth", n15="fifteenth",
+    n16="sixteenth", n17="seventeenth", n18="eighteenth", n19="nineteenth", n20="twentieth",
+    n30="thirtieth")
+_FIRST = _table(n1="primeiro primero first", n2="second", n3="third")
+
+# After a lone "one"/"um", what makes it a number and not an article.
+_COUNTED = (r"reais|real|centavos?|cents?|dollars?|d[oó]lar(?:es)?|euros?|pesos?|horas?|hours?|"
+            r"minutos?|minutes?|dias?|d[ií]as?|days?|semanas?|weeks?|m[eê]s(?:es)?|months?|anos?|"
+            r"años?|years?|mil|thousand|h\b|%|por\s+cento|percent|por\s+ciento")
+_WORD = re.compile(r"[^\W\d_]+|\d[\d.,]*(?<![.,])")
+_INVISIBLE = re.compile("[\u00ad\u200b-\u200f\u2060\ufeff]")
+_ONE_COUNTS = re.compile(rf"[\s-]*(?:{_COUNTED})", re.IGNORECASE)
+
+_MONTH = "|".join(sorted((*_MONTHS, "março"), key=len, reverse=True))
+_YEAR = r"(?:,?\s+(?:de\s+|del\s+|of\s+)?(\d{4})(?!\d))?"
+_DAY_MONTH = re.compile(
+    rf"(?<![\d.,/:])(\d{{1,2}})\s?(?:º|°|ª|st|nd|rd|th)?\s+(?:de\s+|of\s+)?({_MONTH})\b{_YEAR}",
+    re.IGNORECASE)
+_MONTH_DAY = re.compile(
+    rf"\b({_MONTH})\s+(?:the\s+)?(\d{{1,2}})(?:st|nd|rd|th)?(?![\d:/%h]|[.,]\d){_YEAR}", re.IGNORECASE)
+_DOTTED_DATE = re.compile(r"(?<![\d./-])(\d{1,2})([.-])(\d{1,2})\2(\d{4})(?![\d./-])")
+_CENTS = re.compile(
+    r"(?<!\d)(\d+)\s+(reais|real|d[oó]lares|d[oó]lar|dollars?|euros?)\s+(?:e|and|y|con)\s+(\d{1,2})\s+"
+    r"(?:centavos?|cents?|c[eé]ntimos?)\b", re.IGNORECASE)
+_SCALED = re.compile(r"(?<![\d.,])(\d{1,3})(?:[.,](\d{1,2}))?\s*(mil|thousand|k|milh(?:[aã]o|[oõ]es)|"
+                     r"millions?|mill[oó]n(?:es)?)\b", re.IGNORECASE)
+_PERCENT = re.compile(r"(?<!\s)\s+(?:por\s+ci?ento|per\s?cent)\b", re.IGNORECASE)
+_PERIOD = (r"(?:(?P<pm>p\.\s?m\b\.?|pm\b|(?:da|de\s+la)\s+(?:tarde|noite|noche)\b|"
+           r"in\s+the\s+(?:afternoon|evening)\b|at\s+night\b)"
+           r"|(?P<am>a\.\s?m\b\.?|am\b|da\s+(?:manh[aã]|madrugada)\b|"
+           r"de\s+la\s+(?:ma[nñ]ana|madrugada)\b|in\s+the\s+morning\b))")
+_HOUR_OF_THE_DAY = re.compile(
+    r"(?<![\d.,:/])(?P<h>\d{1,2})(?:\s?[:h]\s?(?P<m>[0-5]\d))?"
+    rf"(?:\s?h(?:oras?|ours?|rs?)?\b)?(?:\s+em\s+ponto|\s+o'?clock)?\s*{_PERIOD}", re.IGNORECASE)
+_AT_AN_HOUR = re.compile(
+    r"\b(às|à|at|a\s+las|until)\s+(\d{1,2})(?:\s*h(?:oras?|ours?|rs?)?\b)?(?:\s+(?:e|y)\s+(\d{1,2}))?(?:\s+o'?clock)?"
+    r"(?=[.,;!?)]?(?:\s*$|\s*\n|\s+(?:da|de|do|e|em|na|no|com|para|pra|on|in|for|and|with|hoje|"
+    r"amanh[aã]|today|tomorrow|(?-i:[A-ZÀ-Þ]))))", re.IGNORECASE)
+_NOON = re.compile(r"\b(?:meio[\s-]dia|noon|midday|mediod[ií]a)\b(?P<half>\s+e\s+(?:meia?|30)\b)?",
+                   re.IGNORECASE)
+_MIDNIGHT = re.compile(r"\b(?:meia[\s-]noite|midnight|medianoche)\b", re.IGNORECASE)
+_AND_A_HALF = re.compile(r"\b(\d{1,2})(?:\s*h(?:oras?)?)?\s+(?:e\s+meia|y\s+media)\b", re.IGNORECASE)
+_HALF_PAST = re.compile(r"\bhalf\s+past\s+(\d{1,2})\b", re.IGNORECASE)
+_HALF_HOUR = re.compile(r"\b(?:meia\s+hora|half\s+an\s+hour|media\s+hora)\b", re.IGNORECASE)
+_DOZEN = re.compile(r"\b(?:(?P<half>meia|half\s+a|media)\s+|(?:uma|a|una)\s+)?(?:d[uú]zia|dozen|docena)\b",
+                    re.IGNORECASE)
+
+
+class _Number:
+    """One number being read, word by word."""
+
+    def __init__(self) -> None:
+        self.total, self.group = 0, 0
+        self.scale = 10 ** 9        # the next scale has to be smaller
+        self.room = 1000            # and so does the next word of this group
+
+    def take(self, word: str) -> bool:
+        """Read ``word`` into the number, or say that it does not continue it."""
+        value = _BELOW_A_THOUSAND.get(word)
+        if value is not None and value < self.room:
+            self.group += value
+            self.room = 100 if value >= 100 else 10 if word in _TENS else 0
+        elif word in ("hundred", "hundreds") and (self.room == 1000 or 0 < self.group < 20):
+            self.group, self.room = (self.group or 1) * 100, 100
+        elif word in _SCALES and _SCALES[word] < self.scale:
+            self.scale = _SCALES[word]
+            self.total += (self.group or 1) * self.scale
+            self.group, self.room = 0, 1000
+        else:
+            return False
+        return True
+
+    @property
+    def value(self) -> int:
+        return self.total + self.group
+
+
+def _numbers(text: str) -> str:
+    words = [(m.start(), m.end(), plain(m.group(0))) for m in _WORD.finditer(text)]
+    out: "list[str]" = []
+    done = i = 0
+    while i < len(words):
+        if words[i][2] not in _NUMBER_WORDS:
+            i += 1
+            continue
+        number, start, last = _Number(), i, i
+        while i < len(words):
+            word = words[i][2]
+            between = text[words[i - 1][1]:words[i][0]] if i > start else ""
+            if between.strip(" \t\n-") or between.count("\n") > 1:
+                break
+            if word in _AND and i + 1 < len(words) and words[i + 1][2] in _NUMBER_WORDS:
+                i += 1
+                continue
+            if not number.take(word):
+                break
+            last, i = i, i + 1
+        i = max(i, last + 1)
+        begin, end = words[start][0], words[last][1]
+        if last == start and _UNITS.get(words[start][2]) == 1 and not _ONE_COUNTS.match(text, end):
+            continue                                                    # an article
+        out += [text[done:begin], str(number.value)]
+        done = end
+    return "".join(out) + text[done:]
+
+
+def _ordinal(word: "re.Match[str]") -> str:
+    tens = plain(word["tens"] or "")
+    key = plain(word["ordinal"])
+    value = _ORDINALS.get(key) or _FIRST.get(key)
+    if value is None or (key in _FIRST and not tens and not word["of"]):
+        return word.group(0)
+    return f"{_TENS.get(tens, 0) + value}{word['of'] or ''}"
+
+
+_ORDINAL = re.compile(
+    rf"\b(?:(?P<tens>twenty|thirty)[\s-]+)?(?P<ordinal>{'|'.join([*_ORDINALS, *_FIRST])})\b"
+    rf"(?P<of>\s+(?:de\s+|of\s+)?(?:{_MONTH})\b)?", re.IGNORECASE)
+_MONTH_ORDINAL = re.compile(rf"\b({_MONTH})\s+(?:the\s+)?(first|second|third)\b", re.IGNORECASE)
+
+
+def _date(day: str, month: str, year: Optional[str]) -> str:
+    return f"{int(day)}/{_MONTHS[plain(month)]}" + (f"/{year}" if year else "")
+
+
+def _day_month(m: "re.Match[str]") -> str:
+    return _date(m[1], m[2], m[3]) if 1 <= int(m[1]) <= 31 else m.group(0)
+
+
+def _month_day(m: "re.Match[str]") -> str:
+    return _date(m[2], m[1], m[3]) if 1 <= int(m[2]) <= 31 else m.group(0)
+
+
+def _clock(m: "re.Match[str]") -> str:
+    hour, minute = int(m["h"]), m["m"] or "00"
+    if hour > 23:
+        return m.group(0)
+    if m["pm"]:
+        hour += 12 if hour < 12 else 0
+    elif hour == 12:
+        hour = 0
+    return f"{hour}:{minute} "
+
+
+def _at_an_hour(m: "re.Match[str]") -> str:
+    hour, minute = int(m[2]), int(m[3] or 0)
+    return m.group(0) if hour > 24 or minute > 59 else f"{m[1]} {hour}:{minute:02d}"
+
+
+def _scaled(m: "re.Match[str]") -> str:
+    times = 1000 if m[3].lower() in ("mil", "thousand", "k") else 1_000_000
+    decimals = m[2] or ""
+    return str(int(m[1] + decimals) * times // 10 ** len(decimals))
+
+
+def in_digits(text: str) -> str:
+    """``text`` with its numbers, dates and hours in digits: ``95``, ``5/10/2031``, ``14:30``."""
+    text = _INVISIBLE.sub("", unicodedata.normalize("NFC", text))
+    text = _SCALED.sub(_scaled, _PERCENT.sub("%", text))
+    text = _DOZEN.sub(lambda m: "6" if m["half"] else "12", text)
+    text = _HALF_HOUR.sub("30 min", text)
+    text = _NOON.sub(lambda m: "12:30" if m["half"] else "12:00", text)
+    text = _MIDNIGHT.sub("0:00", text)
+    text = _MONTH_ORDINAL.sub(lambda m: f"{m[1]} {_FIRST[m[2].lower()]}", _ORDINAL.sub(_ordinal, text))
+    text = _numbers(text)
+    text = _CENTS.sub(lambda m: f"{m[1]}.{int(m[3]):02d} {m[2]}", text)
+    text = _DOTTED_DATE.sub(lambda m: f"{m[1]}/{m[3]}/{m[4]}", text)
+    text = _MONTH_DAY.sub(_month_day, _DAY_MONTH.sub(_day_month, text))
+    text = _AND_A_HALF.sub(lambda m: f"{m[1]}:30", text)
+    text = _HALF_PAST.sub(lambda m: f"{m[1]}:30", text)
+    return _AT_AN_HOUR.sub(_at_an_hour, _HOUR_OF_THE_DAY.sub(_clock, text))
+
+
+def day_names(text: str, *, certain: bool = False) -> "set[tuple[str, int]]":
+    """The days ``text`` names with no digits: ``("weekday", 0 for Monday)``, ``("month", 10)`` and
+    ``("relative", 1)``. ``certain`` leaves out the months, the relative days and the Portuguese
+    weekdays that are also ordinals, unless they are written with "-feira"."""
+    out: "set[tuple[str, int]]" = set()
+    for found in re.finditer(r"[^\W\d_]+(?:-feiras?)?", text):
+        word, _, feira = plain(found.group(0)).partition("-")
+        if word in _WEEKDAYS and (feira or not certain or word not in _ORDER_TOO):
+            out.add(("weekday", _WEEKDAYS[word]))
+        elif not certain and word in _MONTHS and found.group(0) != "may":
+            out.add(("month", _MONTHS[word]))
+        elif not certain and (word in _RELATIVE or word in _YESTERDAY):
+            out.add(("relative", _RELATIVE.get(word, -1)))
+    return out
+
+
+def days_of(keys: "Iterable[tuple[object, ...]]") -> "set[tuple[str, int]]":
+    """The days the full dates among these keys fall on, and the months of all of them."""
+    out: "set[tuple[str, int]]" = set()
+    for key in keys:
+        if key[0] != "date":
+            continue
+        day, month, year = (int(str(part)) if part is not None else 0 for part in key[1:4])
+        out.add(("month", month))
+        try:
+            out.add(("weekday", date(year, month, day).weekday()))
+        except ValueError:                       # no year, or no such day
+            pass
+    return out
+
+
+#: Every word this module reads as a value. A capital does not make a name of one.
+WORDS_OF_VALUES = frozenset({*_NUMBER_WORDS, *_MONTHS, *_WEEKDAYS, *_RELATIVE, *_YESTERDAY,
+                             *_ORDINALS, "feira"})

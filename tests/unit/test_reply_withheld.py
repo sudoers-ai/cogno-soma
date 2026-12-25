@@ -126,6 +126,71 @@ def test_a_declared_text_over_the_scan_ceiling_holds_what_was_read_of_it():
         assert run(ctx, use)[0] is not stays
 
 
+# -- however it is written ---------------------------------------------------------------------
+
+@pytest.mark.parametrize("written,cited", [
+    ("ninety-five dollars", "$ 95"), ("noventa e cinco reais", "95"), ("$ 95", "ninety-five"),
+    ("95%", "$ 95"), ("95 lustra", "95"), ("on the 5th", "5/10"), ("5/10", "the 5th"),
+    ("on Friday", "sexta-feira"), ("na sexta", "Friday"), ("tomorrow", "amanhã"), ("em outubro", "October"),
+    ("às duas da tarde", "14h"), ("at 2 p.m.", "14:00"), ("at 2", "14:00"), ("at 14:00", "2h"), ("at noon", "12h"),
+    ("with Rafaela", "Rafaela"), ("with Rafaela Prado", "'Prado'"), ("in the Vulcano class", "vulcano"),
+    ("in the vulcano class", "the Vulcano class"),
+])
+def test_a_contested_value_goes_however_it_is_written(written, cited):
+    ctx = turn(read("rooms 7 and 8"), reply=f"Hi, Bia! The class is {written}. Bring clay.",
+               critique=f"The reply says {cited} and no result does")
+    assert run(ctx)[1] == f"Hi, Bia! Bring clay.\n\n{READS}"
+
+
+@pytest.mark.parametrize("written,cited,found", [
+    ("ninety-five dollars", "$ 95", "$ 95"), ("$ 95", "95", "noventa e cinco"), ("on the 5th", "5/10", "5/10"),
+    ("on Sunday", "domingo", "5/10/2031"), ("em outubro", "October", "5/10"), ("at 2", "14h", "14:00"),
+    ("at 2 p.m.", "14:00", "14h"), ("with Rafaela", "Rafaela", "teacher: RAFAELA"), ("tomorrow", "amanhã", "amanhã"),
+    ("at 14:30 on 5/10/2031", "14:30, 5/10/2031, 30 and 2031", "2031 5/10/2031 14:30"),
+])
+def test_a_value_a_read_holds_stays_however_it_is_written(written, cited, found):
+    reply = f"Hi, Bia! The class is {written}. Bring clay."
+    assert run(turn(read(found), reply=reply, critique=f"{cited} is wrong")) == (False, reply, NOTHING)
+
+
+def test_an_hour_of_the_night_is_not_the_one_of_the_day():
+    ctx = turn(read("it opens at 2:00"), reply="Hi, Bia! It is at 14:00.", critique="14:00?")
+    assert run(ctx)[0] is True
+
+
+@pytest.mark.parametrize("reply,critique", [
+    ("Hi! Class is on. Bring clay.", "The class is described in a cold tone"),        # not a name
+    ("Hi! Clay for all. The clay is dry.", "Clay is not the subject"),
+    ("The kiln is on. It is NOT off.", "It is NOT what was asked"),
+    ("Ana. Clay.", "The Reply is cold"), ("R$ is a sign.", "R$ is not said"),
+])
+def test_a_capital_that_does_not_make_a_name(reply, critique):
+    assert run(turn(read("x"), reply=reply, critique=critique)) == (False, reply, NOTHING)
+
+
+def test_a_name_that_opens_both_sentences_may_be_one():
+    ctx = turn(read("x"), reply="Hi! Rafaela teaches it. Bring clay.", critique="Rafaela is in no result")
+    assert run(ctx)[1] == f"Hi! Bring clay.\n\n{READS}"
+
+
+def test_a_name_the_application_vouches_for_stays():
+    reply = "Hi, Bia! The class is $ 95."
+    critique = "The reply tells Bia $ 95, which is in no result"
+    assert run(turn(read("x"), reply=reply, critique=critique))[1] == READS
+    ctx = turn(read("x"), reply=reply, critique=critique)
+    assert wh.withhold_rejected_claims(ctx, spec(), already_replaced=False, contact="",
+                                       known_names=["Bia Lemos"]) is True
+    assert ctx.superego_result.response == f"Hi, Bia!\n\n{READS}"
+    assert run(turn(read("x"), reply=reply, critique=critique), contact="It is Bia.")[1] == (
+        f"Hi, Bia!\n\n{READS}")
+
+
+def test_with_no_reason_to_go_by_a_weekday_is_a_value_and_a_name_is_not():
+    reply = "Hello! How are you today? The class is with Rafaela. Kilns open on Friday."
+    assert run(turn(read("x"), reply=reply))[1] == f"{reply.partition(' Kilns')[0]}\n\n{READS}"
+    assert run(turn(read("on friday"), reply=reply))[0] is False
+
+
 # -- totals ------------------------------------------------------------------------------------
 
 LISTED = "They are $ 110, $ 270 and $ 330. Adding up:\n"
@@ -159,10 +224,11 @@ def test_a_total_of_what_was_read_stays_with_no_part_listed():
     ("room 12, day 83", "In all, $ 95."), ("room 12, $ 83", "In all, $ 95."),
     ("12 days, $ 83", "In all, $ 95."), ("room 12, day 83", "Room 12, day 83. In all, $ 95."),
     ("$ 40 and $ 55", "They are $ 40 and $ 55. Room 95."),                    # the total has none
+    ("$ 40 and $ 55", "The class is $ 95."),                                  # nobody says it is one
     ("$ 40, $ 55 and $ 7", "In all, $ 95."),                                  # some of the read ones
     ("$ 40, $ 7 and $ 55", "They are $ 40, $ 7 and $ 55. In all, $ 95."),     # not one after the other
     ("9h, 5h", "At 9h and 5h. Until 14h."), ("$ 5 and $ 19", "It is $ 5 and $ 19. Together $ 95."),
-], ids=[str(n) for n in range(9)])
+], ids=[str(n) for n in range(10)])
 def test_numbers_that_only_happen_to_add_up_are_no_total(result, reply):
     ctx = turn(read(result), reply=f"Hello, Bia!\n\n{reply}", critique="95 and 14h are in no result")
     changed, left, _ = run(ctx)
@@ -267,7 +333,7 @@ def money(*amounts):
 ], ids=[str(n) for n in range(18)])
 def test_which_totals_the_values_of_one_unit_give(listed, found, target, derived):
     totals = wh._Totals(money(*listed), money(*found), reader())
-    assert totals.derives(("money", Decimal(target))) is derived
+    assert totals.derives(("money", Decimal(target)), "in all") is derived
 
 
 def test_what_counts_as_a_quantity():
@@ -287,8 +353,8 @@ def test_what_counts_as_a_quantity():
 ])
 def test_a_product_has_one_amount(factors, target, derived):
     totals = wh._Totals([*money(80), *factors], [], reader())
-    assert totals.derives(("money", Decimal(target))) is derived
-    assert wh._Totals([], [*money(80), *factors], reader()).derives(("money", Decimal(target))) is False
+    assert totals.derives(("money", Decimal(target)), "in all") is derived
+    assert wh._Totals([], [*money(80), *factors], reader()).derives(("money", Decimal(target)), "in all") is False
 
 
 # -- addresses ---------------------------------------------------------------------------------

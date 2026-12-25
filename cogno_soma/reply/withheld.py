@@ -6,11 +6,15 @@ more, without a model. A sentence that states a VALUE the last critique cites, a
 successful read of the turn holds, is withheld, and one sentence of the application's says that
 something could not be confirmed.
 
+* **A value is a value however it is written.** "noventa e cinco reais" is the 95 of the critique, "às
+  duas da tarde" its 14h and "sexta" its Friday (``_in_digits``). A number the critique cites is
+  contested under any unit, and a NAME it cites is contested when nothing the turn has says it.
 * **The critique is read for its set of values, never for its meaning.** Telling an endorsement
   from an objection is not something a deterministic rule reads safely. A value the critique cites
   and a read holds STAYS, whatever the critique says about it.
 * **A total stays when the arithmetic comes out**, over values written with the SAME unit: the sum
-  of values the reply lists one after the other and a read holds, or of all the ones that were read.
+  of values the reply lists one after the other and the turn holds, or of all the ones that were
+  read, in a sentence that says it is a total.
   An amount the reply lists times the units of time it lists ("$ 80 an hour, 3 hours") counts too. A
   room number and a day are no price, whatever they add up to, and neither is a number with no unit.
 * **A sentence goes whole or stays whole**, and it only ends where that is sure (``_passages``): the
@@ -23,7 +27,7 @@ something could not be confirmed.
   sentence whose correction or condition is withheld ("..., but only for $ 95").
 * **What the application declared and what the contact gave stay too**: the price in the persona's
   configuration, the clock, the amount the contact said they paid. A value the contact only ASKED
-  about ("is it $ 95?") was not given.
+  about ("is it $ 95?") was not given. ``known_names`` are the names the application vouches for.
 * A rejection that cites no value (a matter of style, a rule) withholds nothing.
 * **When nobody can say what was contested, every value no read holds is.** That is a judge that did
   not answer or could not be understood, a rejection with no reason, and a turn with no verdict at
@@ -44,13 +48,15 @@ import logging
 import re
 from dataclasses import dataclass
 from decimal import Context, Decimal, localcontext
-from typing import Any, Iterable, Mapping, Optional, Sequence
+from typing import Any, Callable, Iterable, Mapping, Optional, Sequence
 
 from cogno_anima import metakeys as mk
 from cogno_anima.verdict import VERDICT_BOOLEAN
 
 from cogno_soma.pipeline import LEDGER_REPAIRS, LEDGER_VERDICT_READ
-from cogno_soma.reply._passages import asks, passages, with_what_goes, without_numbering
+from cogno_soma.reply._in_digits import WORDS_OF_VALUES, day_names, days_of, in_digits
+from cogno_soma.reply._passages import (ABBREVIATIONS, asks, passages, plain, with_what_goes,
+                                        without_numbering)
 from cogno_soma.reply.protocols import (Executions, RecordNet, count_net, judge_exhausted,
                                         positive_int)
 from cogno_soma.reply.provenance import ValueKey, ValueReader, declared_texts
@@ -58,8 +64,7 @@ from cogno_soma.reply.provenance import ValueKey, ValueReader, declared_texts
 logger = logging.getLogger(__name__)
 
 __all__ = ["EXHAUSTION_RETENTION_KEY", "OUTCOME_NOTHING", "OUTCOME_UNCHECKED", "OUTCOME_UNJUDGED",
-           "OUTCOME_WITHHELD",
-           "VALID_RETENTION_OUTCOMES", "WithholdingSpec",
+           "OUTCOME_WITHHELD", "VALID_RETENTION_OUTCOMES", "WithholdingSpec",
            "retention_trace_section", "withheld_this_turn", "withhold_rejected_claims"]
 
 #: ``ctx.metadata``: ``{"outcome": <one of VALID_RETENTION_OUTCOMES>, "withheld": <count>}``.
@@ -77,6 +82,20 @@ _URL = re.compile(r"\bhttps?://[^\s)>\]]+", re.IGNORECASE)
 _LOCAL_PART = re.compile(r"[\w.+-]")
 _DOMAIN = re.compile(r"[\w-]+\.[\w.-]+\b")
 
+# A sentence that says it adds up. Portuguese, English and Spanish, without accents.
+_A_TOTAL = re.compile(r"\b(?:tota(?:l|is|les|ls|liza\w*)|soma\w*|sum\w*|suma\w*|juntos?|juntas?|together|"
+                      r"altogether|(?:in|ao|en)\s+(?:all|todo|total)|add\w*\s+up)\b")
+_A_WORD = re.compile(r"[^\W\d_]{2,}")
+# Words that a capital at the start of a sentence does not make a name. Portuguese, English, Spanish.
+_NOT_A_NAME = WORDS_OF_VALUES | ABBREVIATIONS | frozenset(
+    "a an the o os as um uma uns umas el la los las un una unos unas and or but e ou mas y pero of de "
+    "do da dos das del to in on at em no na nos nas por para pra com con sem sin with without for from "
+    "by is are was were be been it its this that these those there here he she they we you i me my "
+    "your our his her their eu tu ele ela eles elas nos voce voces isso isto esse essa este esta que "
+    "se si not nao yes sim if when quando where onde who quem what how como why so then also ja ainda "
+    "hi hello oi ola hola bom boa dia tarde noite good morning afternoon evening obrigado obrigada "
+    "thanks please favor all any some each every none nenhum nenhuma todo toda todos todas ha tem "
+    "reply response resposta judge result results resultado resultados tool tools value valor".split())
 # Above this many values with one unit, only the sum of ALL of them is tried.
 _PARTS_MAX = 100
 # The same for the parts of a product.
@@ -139,22 +158,30 @@ def _quantity(key: ValueKey, reader: ValueReader) -> "Optional[tuple[str, Decima
 
 class _Totals:
     """What the values the reply ``listed``, in its order, and the ones that were ``read`` add up
-    to. Built once per reply."""
+    to. Built once per reply.
+
+    The sum of ALL the read ones is a total only where the sentence calls it one: the two prices of
+    a list also add up to something."""
 
     def __init__(self, listed: "Iterable[ValueKey]", read: "Iterable[ValueKey]",
                  reader: ValueReader) -> None:
         self._listed, self._read = list(dict.fromkeys(listed)), list(dict.fromkeys(read))
         self._reader = reader
         self._totals: "Optional[frozenset[tuple[str, Decimal]]]" = None
+        self._read_total: "frozenset[tuple[str, Decimal]]" = frozenset()
 
-    def derives(self, key: ValueKey) -> bool:
+    def derives(self, key: ValueKey, sentence: str) -> bool:
         target = _quantity(key, self._reader)
         if target is None:
             return False
         if self._totals is None:
             with localcontext(_ARITHMETIC):
                 self._totals = frozenset(t for t in self._all() if t[1].is_finite())
-        return target in self._totals
+                self._read_total = frozenset(
+                    (unit, sum(parts, Decimal(0))) for unit, parts in self._by_unit(self._read).items()
+                    if len(parts) > 1)
+        return target in self._totals or (
+            target in self._read_total and _A_TOTAL.search(plain(sentence)) is not None)
 
     def _by_unit(self, keys: "list[ValueKey]") -> "dict[str, list[Decimal]]":
         out: "dict[str, list[Decimal]]" = {}
@@ -166,7 +193,7 @@ class _Totals:
 
     def _all(self) -> "Iterable[tuple[str, Decimal]]":
         listed = self._by_unit(self._listed)
-        for unit, parts in [*self._by_unit(self._read).items(), *listed.items()]:
+        for unit, parts in listed.items():
             if len(parts) > 1:
                 yield unit, sum(parts, Decimal(0))
         for unit, parts in listed.items():
@@ -268,42 +295,129 @@ def _given(said: str) -> str:
     return "\n".join(passage for passage, _ in passages(said) if not asks(passage))
 
 
-class _Known:
-    """What the turn has to say a value is true: the reads, what the application declared, and what
-    the contact gave."""
+def _written(text: str) -> str:
+    """``text`` as the values in it are compared."""
+    return in_digits(without_numbering(text))
 
-    def __init__(self, evidence: str, declared: "Iterable[tuple[str, bool]]",
-                 reader: ValueReader) -> None:
+
+def _numbers(keys: "Iterable[ValueKey]") -> "set[Decimal]":
+    """The number of each of these values, whatever its unit: the day of a date, the hour of a clock
+    time, and that hour as a clock of twelve hours shows it."""
+    out: "set[Decimal]" = set()
+    for key in keys:
+        if key[0] in ("date", "time"):
+            out.add(Decimal(int(key[1])))
+        elif isinstance(key[1], Decimal) and not key[1].is_nan():
+            out.add(abs(key[1]))
+        if (key[0] == "time" or key[-1] == "h") and 12 < key[1] < 24:
+            out.add(Decimal(int(key[1]) - 12))
+    return out
+
+
+class _Read:
+    """The values, the days, the addresses and the words of some texts."""
+
+    def __init__(self, texts: "Iterable[tuple[str, bool]]", reader: ValueReader) -> None:
         self._reader = reader
-        texts = [(evidence, True), *declared]
-        self._sources = [reader.source_from_text("known", text, machine=machine)
-                         for text, machine in texts]
+        written = [(_written(text), machine) for text, machine in texts]
+        self._sources = [reader.source_from_text("text", text, machine=machine)
+                         for text, machine in written]
+        keys = [key for source in self._sources for key in source.keys]
+        self.numbers = _numbers(keys)
+        self.days = days_of(keys).union(*(day_names(text) for text, _ in written))
         self.addresses: "set[str]" = set().union(*(_addresses(text) for text, _ in texts))
+        self.words = {plain(word) for text, _ in texts for word in _A_WORD.findall(text)}
 
     def holds(self, literal: str, key: ValueKey) -> bool:
         return any(self._reader.holds(source, literal, key) for source in self._sources)
 
 
+class _Known(_Read):
+    """What the turn has to say a value is true: the reads, what the application declared, and what
+    the contact gave."""
+
+    def __init__(self, texts: "Iterable[tuple[str, bool]]", reader: ValueReader) -> None:
+        super().__init__(texts, reader)
+        self.numbers |= {Decimal(int(part)) for source in self._sources for key in source.keys
+                         if key[0] in ("date", "time") for part in key[1:] if part is not None}
+
+    def says(self, literal: str, key: ValueKey, *, bare: bool) -> bool:
+        """``bare``: the value is a number with no unit ("on the 5th"), and any unit will do."""
+        if self.holds(literal, key) or (bare and abs(key[1]) in self.numbers):
+            return True
+        return key[0] == "time" and int(key[1]) < 12 and self.holds(
+            literal, ("time", int(key[1]) + 12, key[2]))                # "at 2", read as 14:00
+
+
+class _Cited(_Read):
+    """What the critique cites. With no critique, everything."""
+
+    def __init__(self, critique: "Optional[str]", reader: ValueReader) -> None:
+        super().__init__([(critique or "", True)], reader)
+        self.everything = critique is None
+        self.named = _capitals(critique or "")
+
+    def says(self, literal: str, key: ValueKey) -> bool:
+        return (self.everything or self.holds(literal, key)
+                or bool(_numbers([key]) & self.numbers))
+
+
+def _capitals(text: str) -> "dict[str, bool]":
+    """The words written with a capital, and whether one of them is where a capital has to mean
+    something: not at the start of a sentence, a line or a quote, nor in a word all in capitals."""
+    out: "dict[str, bool]" = {}
+    for found in _A_WORD.finditer(text):
+        word = found.group(0)
+        if not word[0].isupper():
+            continue
+        before = text[max(0, found.start() - 8):found.start()]
+        opens = not before.strip() or "\n" in before or before.rstrip("\"'“‘«([*_ \t")[-1:] in ".!?…:;-•"
+        name = not opens and not (len(word) > 1 and word.isupper())
+        out[plain(word)] = out.get(plain(word), False) or name
+    return out
+
+
+def _lower(texts: "Iterable[str]") -> "set[str]":
+    return {plain(word) for text in texts for word in _A_WORD.findall(text) if word[0].islower()}
+
+
+def _names(cited: _Cited, known: _Known, reply: str, others: "list[str]") -> "Callable[[str], bool]":
+    """Does a passage name what the critique names, and nothing the turn has says? A name is a word
+    with a capital, in the reply or in the critique, that no text of the turn writes without one
+    when all that shows it is the start of a sentence."""
+    in_reply, small_here, small_there = _capitals(reply), _lower([reply]), _lower(others)
+    contested = {word for word in cited.words - known.words - _NOT_A_NAME if (
+        in_reply.get(word) and word not in small_here
+        or cited.named.get(word) and word not in small_there
+        or word in cited.named and word in in_reply and word not in small_here | small_there)}
+    return lambda passage: any(plain(word) in contested for word in _A_WORD.findall(passage))
+
+
 def _screen(reply: str, critique: "Optional[str]", evidence: str,
-            declared: "Iterable[tuple[str, bool]]", reader: ValueReader) -> "tuple[str, int]":
+            declared: "list[tuple[str, bool]]", known_names: "Iterable[str]",
+            reader: ValueReader) -> "tuple[str, int]":
     """``(what is left of the reply, how many passages the check withheld)``. With no critique,
     every value is contested."""
-    cited = None if critique is None else reader.source_from_text("critique", critique, machine=True)
-    known = _Known(evidence, declared, reader)
-    cited_addresses = _addresses(critique or "")
-    totals = _Totals((key for literal, key in reader.values(reply) if known.holds(literal, key)),
-                     (key for _, key in reader.values(evidence)), reader)
+    cited = _Cited(critique, reader)
+    known = _Known([(evidence, True), *declared, *((name, False) for name in known_names)], reader)
+    names = _names(cited, known, reply, [critique or "", evidence, *(text for text, _ in declared)])
+    totals = _Totals((key for literal, key in reader.values(_written(reply))
+                      if known.says(literal, key, bare=False)),
+                     (key for _, key in reader.values(_written(evidence))), reader)
 
-    def contested(sentence: str) -> bool:
-        sentence = without_numbering(sentence)
-        written = {key for _, key in reader.values(sentence)}          # with a unit
-        for literal, key in reader.machine_values(sentence):
-            if ((cited is None or reader.holds(cited, literal, key))
-                    and not known.holds(literal, key)
-                    and not (key in written and totals.derives(key))):
+    def contested(passage: str) -> bool:
+        written = _written(passage)
+        with_a_unit = {key for _, key in reader.values(written)}
+        for literal, key in reader.machine_values(written):
+            bare = key not in with_a_unit
+            if (cited.says(literal, key) and not known.says(literal, key, bare=bare)
+                    and (bare or not totals.derives(key, passage))):
                 return True
-        return any(cited is None or address in cited_addresses
-                   for address in _addresses(sentence) - known.addresses)
+        return (any(cited.everything or day in cited.days
+                    for day in day_names(written, certain=cited.everything) - known.days)
+                or any(cited.everything or address in cited.addresses
+                       for address in _addresses(passage) - known.addresses)
+                or names(passage))
 
     parts = passages(reply)                    # what stays keeps the white space after it
     rejected = [contested(passage) for passage, _ in parts]
@@ -314,6 +428,7 @@ def _screen(reply: str, critique: "Optional[str]", evidence: str,
 
 def withhold_rejected_claims(ctx: Any, spec: WithholdingSpec, *, already_replaced: bool,
                              contact: str, session: "Sequence[str]" = (),
+                             known_names: "Sequence[str]" = (),
                              record_net: Optional[RecordNet] = None) -> bool:
     """Apply the rule to ``ctx.superego_result.response``. ``True`` when the reply changed.
 
@@ -323,7 +438,9 @@ def withhold_rejected_claims(ctx: Any, spec: WithholdingSpec, *, already_replace
 
     ``contact`` is what the contact wrote this turn, ``""`` when the agent opened it, and ``session``
     what they wrote before (:func:`~cogno_soma.reply.provenance.session_contact_lines`). Never what
-    the assistant answered. Never raises."""
+    the assistant answered. ``known_names`` are names no result has to confirm: the contact's, the
+    persona's, the company's. Without them a greeting by name goes when the critique uses the name.
+    Never raises."""
     meta = getattr(ctx, "metadata", None)
     result = getattr(ctx, "superego_result", None)
     if result is None or getattr(result, "blocked", False) or not isinstance(meta, dict):
@@ -347,7 +464,7 @@ def withhold_rejected_claims(ctx: Any, spec: WithholdingSpec, *, already_replace
         declared = [(scan.take(text, reader.limits.source)[0], machine) for _, text, machine
                     in declared_texts(ctx, contact=_given(contact), reader=reader,
                                       session=[_given(line) for line in session])]
-        kept, withheld = _screen(reply, critique, evidence, declared, reader)
+        kept, withheld = _screen(reply, critique, evidence, declared, known_names, reader)
     except Exception as exc:  # noqa: BLE001 - the turn goes on, and the contested reply does not
         logger.warning("withheld_check_failed error=%s", type(exc).__name__)
         if spec.ship_unchecked is True:
