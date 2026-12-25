@@ -332,7 +332,7 @@ class TestAShortWordOfAnAnswer:
 
     def test_the_little_words_that_only_introduce_it(self):
         plain_names = ["Runo", "Bia Lorn", "Turma Azul", "Grupo Verde"]
-        for lead in ("", "a ", "o ", "é a ", "e a ", "eh a ", "ok, ", "ok, a ", "na ", "ah, a ", "la ", "es la ", "no ", "do ", "da ", "é: ", "é na ", "a «"):
+        for lead in ("", "a ", "o ", "é a ", "e a ", "eh a ", "ok, ", "ok, a ", "na ", "ah, a ", "la ", "es la ", "do ", "da ", "é: ", "é na ", "a «"):
             for names in itertools.permutations(plain_names, 3):
                 for word, at in (("1", 0), ("2", 1), ("terceira", 2)):
                     for search in self.SEARCHES:
@@ -343,7 +343,8 @@ class TestAShortWordOfAnAnswer:
         for text in ("turma b", "a turma b", "Turma C", "turma e", "turma 2", "a 9"):
             for search in self.SEARCHES:
                 assert c.asks_again(text, ["Turma A", "Runo"], search_name=search, **ask), text
-        for text in ("n é a 2", "as 2", "os 2", "às 2", "x 2", "um 2", "pq a 2", "2 a", "a 2 né", "n 2"):
+        for text in ("n é a 2", "as 2", "os 2", "às 2", "x 2", "um 2", "pq a 2", "2 a", "a 2 né", "n 2", "no 2", "no segunda",
+                     "na a 2", "no é 2"):
             assert c.chosen(text, ["Runo", "Bia Lorn"], **ask) == "" and not c.asks_again(text, ["Runo", "Bia Lorn"], **ask), text
 
     @pytest.mark.parametrize("text, names, got", [
@@ -351,6 +352,7 @@ class TestAShortWordOfAnAnswer:
         ("a", ["Runo", "A"], "A"), ("é a A", ["Runo", "A"], "A"), ("o", ["A", "O"], "O"), ("a 2", ["A", "Runo"], ""), ("a turma a", ["Turma A", "Runo"], "Turma A"),
         ("turma, a 2", ["Turma A", "Runo"], ""), ("a, turma", ["Turma B", "Runo"], ""), ("n é a turma", ["Turma N", "Runo"], ""),
         ("turma n", ["Turma N", "Runo"], "Turma N"), ("a sala 1", ["Runo", "Sala 1"], "Sala 1"), ("a sala da bia", ["Sala da Bia", "Runo"], "Sala da Bia"),
+        ("no grupo verde", ["Grupo Verde", "Runo"], "Grupo Verde"), ("no, grupo verde", ["Grupo Verde", "Runo"], ""),
         ("os 2", ["Sala O", "Runo"], ""), ("a segunda turma", ["Segunda Turma", "Runo"], "Segunda Turma")], ids=repr)
     def test_names_made_of_little_words(self, text, names, got):
         assert c.chosen(text, names, words=WORDS, max_names=4, search_name=by_words) == got

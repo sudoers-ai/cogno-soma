@@ -71,6 +71,8 @@ _ASK_MAX_CHARS = 160
 #: The little words that introduce an answer, with case and accents out: "a 2", "é a Sala 1", "na segunda",
 #: "la 2". Closed, and singular: "as 2" is both of them, "às 2" is an hour, and "n" is a no.
 _LITTLE = frozenset({"a", "o", "e", "eh", "na", "no", "da", "do", "ah", "la", "el", "es"})
+#: Those that already have their article in them: "na a 2" is no answer.
+_IN_THE = frozenset({"na", "no", "da", "do"})
 #: Those that may stand before a comma: "é, a 2".
 _STAND_ALONE = frozenset({"e", "eh", "ah"})
 #: What may be written between a little word and what it introduces: a space, an opening quote.
@@ -167,7 +169,8 @@ def _typed(text: str, names: "Sequence[str]", words: ChoiceWords) -> "tuple[list
     """``(the words of ``text``, which of them only introduce another, which are a label)``.
 
     A label is one letter right after a word of a name: "turma b". So the "a" of "turma a" is one, and that
-    of "a turma" introduces. "No" introduces only what it is glued to: "no 2", and not "no, a 2"."""
+    of "a turma" introduces. "No" is also a no, so it introduces only a name: "no Grupo Azul", and not "no 2"
+    nor "no, a 2"."""
     found = [(word, plain(m.group()), m) for m in TYPED_WORD_RE.finditer(text)
              if (word := " ".join(split(m.group(), words.tokens)))]
     of_names = {w for n in names for w in typed_words(n, words.tokens) if len(w) > 1 and w.isalpha()}
@@ -179,7 +182,8 @@ def _typed(text: str, names: "Sequence[str]", words: ChoiceWords) -> "tuple[list
         introduces = raw in _LITTLE and not tied and after is not None
         if introduces and after is not None and raw not in _STAND_ALONE:
             introduces = bool(_TIGHT_RE.fullmatch(text, m.end(), after[2].start()))
-            introduces = introduces and not (raw == "no" and after[1] in _LITTLE)
+            introduces = introduces and not (raw in _IN_THE and after[1] in _LITTLE)
+            introduces = introduces and (raw != "no" or after[0] in of_names)
         little.append(introduces)
     return [word for word, _raw, _m in found], little, label
 
