@@ -223,6 +223,14 @@ def test_what_follows_from_what_goes_is_followed_to_the_end():
 
 @pytest.mark.parametrize("part", ["Nesse dia não.", "Não haverá", "Que bom!", "Mas ela não abre lá.", "Clay?", "there " * 50 + "."])
 def test_a_long_reply_is_read_in_time(part):
-    start = time.process_time()
-    with_what_goes([part] * 3000, [False] * 2999 + [True])
-    assert time.process_time() - start < 3
+    def spent(parts: int) -> float:
+        start = time.process_time()
+        with_what_goes([part] * parts, [False] * (parts - 1) + [True])
+        return time.process_time() - start
+
+    # Four times the parts may cost four times the time; a reader that looked back over the whole
+    # reply for each part would cost sixteen. The bound is the reply against itself, never against
+    # the clock, so a slow machine does not fail it.
+    spent(200)
+    short = min(spent(750), spent(750))
+    assert spent(3000) < 8 * short + 0.5
