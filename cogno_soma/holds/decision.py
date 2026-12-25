@@ -602,9 +602,29 @@ def _said_short(text: str, name: "list[str]", names: "Collection[str]", rules: H
     return f"{text[:typed[at][1].start()]}{_WHOLE}{text[typed[at + len(name) - 1][1].end():]}"
 
 
+#: The go-ahead in a sentence of its own, after the whole name: "sim, Ana Reis. Pode enviar". With nothing
+#: between the two, "a Ana Reis pode enviar" may have her do it.
+_THEN_GO_RE = re.compile(rf"{_WHOLE}[^\S\n]*[.,;:!\n\u2026\u2013\u2014-][\s.,;:!\u2026\u2013\u2014-]*pode\s+([^\W\d_]+)"
+                         r"(?:\W+(?:por\s+favor|obrigad[oa]))?\W*$", re.IGNORECASE)
+_EDGES_RE = re.compile(r"^\W+|\W+$")
+
+
+def _without_the_go_ahead(said: str, kind: str, rules: HoldRules, *, to_somebody: bool) -> str:
+    """``said`` without a go-ahead that closes it after the whole name, when its verb is the one of what is held:
+    of sending, over what goes to that name, or the one of its own kind. What is left has to be the yes."""
+    found = _THEN_GO_RE.search(said)
+    verbs = split(found.group(1), rules.tokens) if found else []
+    goes = to_somebody and set(verbs) <= rules.folded(cl.SENDING_WORDS) or all(
+        rules._action_verbs.get(verb) == kind for verb in verbs)
+    return said[:found.start() + 1] if found and verbs and goes else said
+
+
 def _words_said(text: str, rules: HoldRules) -> "list[str]":
-    """The words of ``text``, :data:`_WHOLE` being one."""
-    pieces = [split(piece, rules.tokens) for piece in text.split(_WHOLE)]
+    """The words of ``text``, :data:`_WHOLE` being one. The marks beside it go out with it: a tokenizer that
+    splits at the spaces would read a "." alone as a word."""
+    if _WHOLE not in text:
+        return split(text, rules.tokens)
+    pieces = [split(_EDGES_RE.sub("", piece), rules.tokens) for piece in text.split(_WHOLE)]
     return pieces[0] + [w for piece in pieces[1:] for w in (_WHOLE, *piece)]
 
 
@@ -648,7 +668,10 @@ def _restates(raw: str, held: "Sequence[Any]", rules: HoldRules, *, values: bool
     name = _name_of(held[0], rules) if len(calls) == 1 else []
     names = {w for w in name if w.isalpha()} - rules._never_a_name
     names -= nouns - {_first_of(name, names)}
+    to_somebody = _goes_to_its_name(held[0], rules)
     said = _said_short(raw, name, names, rules)
+    if len(calls) == 1:
+        said = _without_the_go_ahead(said, rules.kind_of(calls[0][0]), rules, to_somebody=to_somebody)
     if values:
         said = _without_the_held_numbers(said, held, rules)
     if _PERCENT_RE.search(said):
@@ -679,7 +702,7 @@ def _restates(raw: str, held: "Sequence[Any]", rules: HoldRules, *, values: bool
         else:
             return False                        # a word the held call does not have
         parts.append(part)
-    return named and not cl.asks_another_thing(parts, delivers=delivers, to_somebody=_goes_to_its_name(held[0], rules))
+    return named and not cl.asks_another_thing(parts, delivers=delivers, to_somebody=to_somebody)
 
 
 def restates_the_hold(text: str, held: "Sequence[Any]", *, rules: HoldRules) -> bool:
@@ -693,7 +716,8 @@ def restates_the_hold(text: str, held: "Sequence[Any]", *, rules: HoldRules) -> 
     or an object: without it this is the bare yes. An action verb after "pode" has to be of the kind of
     EVERY held call. The object, and the imperative, exist only with ONE call held.
 
-    "Para", "pra" and "ao" point at that name and at nothing else: "sim, para a mensagem" stops it.
+    "Para", "pra" and "ao" point at that name and at nothing else: "sim, para a mensagem" stops it. A name is
+    said from its first word: "a Ana" is not "Mãe da Ana".
 
     A number the held name does not have refuses here; :func:`says_yes_to` reads the values of the call.
     Never raises: what cannot be read is not restated."""

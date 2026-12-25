@@ -5,6 +5,7 @@ something the contact did not confirm."""
 
 from __future__ import annotations
 
+import dataclasses
 import random
 from types import SimpleNamespace
 
@@ -234,3 +235,51 @@ class TestAYesBesideADisguisedNoOrAHedge:
         tenth = call("bill", client="Ana Reis", amount="10%")
         assert releases("sim, 10%", tenth) and releases("ok, 10 %", tenth) and releases("sim, 10", tenth)
         assert not releases("manda para a Sala 12%", held_for("tell", "Sala 12")) and releases("manda para a Sala 12", held_for("tell", "Sala 12"))
+
+
+class TestTheWholeNameAndThenTheGoAhead:
+    """"Sim, Ana Reis. Pode enviar" is a yes; "sim, a Ana Reis pode enviar" may have her do it."""
+
+    YES = ["sim", "ok", "isso", "claro", "perfeito", "yes", "sim, manda", "isso mesmo"]
+    WHO = ["Ana Reis", "a Ana Reis", "para a Ana Reis", "é a Ana Reis", "ANA REIS", "à Ana Reis"]
+    BREAKS = [". ", ", ", "\n", "! ", "; ", " - ", ".\n\n", "... "]
+    GO = ["Pode {}", "pode {}.", "PODE {}!", "pode {}, por favor", "pode {}, obrigada", "pode {} 👍"]
+    VERBS = {"tell": ["enviar", "mandar"], "bill": ["enviar", "mandar", "gerar"], "earn": ["registrar", "lançar"], "erase": ["apagar"],
+             "unbook": ["cancelar", "desmarcar"], "ping": []}
+
+    def cells(self, seed, n, *parts):
+        rnd = random.Random(seed)
+        return [tuple(rnd.choice(part) for part in parts) for _ in range(n)]
+
+    def test_a_sentence_of_its_own_is_the_contacts_go_ahead(self):
+        verbs = sorted(set().union(*self.VERBS.values()))
+        for yes, who, stop, go, verb in self.cells(51, 1200, self.YES[:-2], self.WHO[:2], self.BREAKS, self.GO, verbs):
+            for kind, own in self.VERBS.items():
+                text = f"{yes}, {who}{stop}{go.format(verb)}"
+                assert releases(text, held_for(kind, "Ana Reis")) is (verb in own), (text, kind)
+        for yes, who, stop, go in self.cells(54, 500, self.YES, self.WHO, self.BREAKS, self.GO):
+            assert releases(f"{yes}, {who}{stop}{go.format('enviar')}", KINDS["tell"]), (yes, who, stop, go)
+
+    def test_with_no_break_somebody_else_is_to_do_it(self):
+        for yes, who, go, (kind, verbs) in self.cells(52, 600, self.YES, self.WHO, self.GO, list(self.VERBS.items())[:-1]):
+            assert not releases(f"{yes}, {who} {go.format(verbs[0])}", held_for(kind, "Ana Reis")), (yes, who, go, kind)
+
+    def test_another_name_another_verb_or_one_more_word_asks(self):
+        rows = [(who, "pode enviar") for who in ("Ana", "a Reis", "Bia Lorn", "a mãe da Ana Reis", "e a Ana Reis", "com a Ana Reis", "Ana Reis e Bia",
+                                                 "Ana Reis Lima")]
+        rows += [("Ana Reis", go) for go in ("pode confirmar", "ela pode enviar", "confirma", "pode enviar amanhã", "pode enviar e avisar",
+                                             "pode enviar para a Bia", "pode enviar 90%", "pode enviar por email", "pode enviar 🤔", "não pode enviar",
+                                             "e agora pode enviar", "isso é dela, pode enviar", "pode enviar?")]
+        for yes, (who, go), stop in self.cells(53, 700, self.YES, rows, self.BREAKS):
+            assert not releases(f"{yes}, {who}{stop}{go}", KINDS["tell"]), (yes, who, stop, go)
+        assert not releases("sim, Ana. Pode enviar", held_for("tell", "Mãe da Ana"))
+        assert releases("sim, Mãe da Ana. Pode enviar", held_for("tell", "Mãe da Ana"))
+
+    def test_a_tokenizer_that_splits_at_the_spaces(self):
+        """It reads a mark with no word beside it as a word of its own."""
+        spaces = dataclasses.replace(RULED, tokens=lambda text: [w.strip(".,;:!") or w for w in fold(text).split()])
+        assert spaces.tokens(". Oi, Ana!") == [".", "oi", "ana"]
+        assert [(text, kind) for kind, held in KINDS.items() for text in NAMED[kind] if not releases(text, held, rules=spaces)] == []
+        for text in ("sim, Ana Reis. Confirmo", "sim, Ana Reis, obrigada", "Sim! Ana Reis!", "sim, para a Ana Reis, por favor", "sim, Ana Reis. Pode enviar"):
+            assert releases(text, KINDS["tell"], rules=spaces), text
+        assert not releases("sim, Ana Reis. Bia", KINDS["tell"], rules=spaces)
