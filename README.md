@@ -145,6 +145,9 @@ cfg = TurnConfig(..., hooks=Hooks(
 ))
 ```
 
+A point holds one callable. `Hooks.of(cfg.hooks).chain("after_id", fn)` links another one behind
+it (`first=True`: ahead of it) and returns a copy; the rules are in `docs/HOST_INTEGRATION.md` §3.
+
 Fire order: `before_turn` → NOUMENO → `after_noumeno` → NER → `after_ner` → ID →
 `after_id` → gates → EGO⇄SUPEREGO (`after_ego_attempt` after each executor pass and before
 its judgement, `on_rollback` per retry, `on_commit` on approval) → `after_ego` → voice →

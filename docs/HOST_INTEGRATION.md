@@ -118,6 +118,23 @@ Fire order: `before_turn` → NOUMENO → `after_noumeno` → NER → `after_ner
 gates → EGO⇄SUPEREGO (`after_ego_attempt` per pass, `on_rollback` per retry, `on_commit` on
 approval) → `after_ego` → voice → `after_superego` → `after_turn`.
 
+**Several behaviours on one point.** Each field holds ONE callable. To add a behaviour beside the
+one already armed, link it:
+
+```python
+cfg.hooks = Hooks.of(cfg.hooks).chain("after_id", lift_the_scope)
+```
+
+- `Hooks.of(None)` is an empty `Hooks`, and `chain` returns a copy, so a config built earlier
+  keeps the chain it was built with.
+- The link already there runs first and `fn` after it. `first=True` inverts that.
+- The chain is a plain function: two plain links have both run when the call returns. It hands
+  back an awaitable only when a link does, and an awaitable link is finished before the next one
+  starts.
+- An exception goes through, `StopPipeline` included: the links after it do not run. A name that
+  is not a hook point is a `ValueError`.
+- To REPLACE what is armed on a point, use `dataclasses.replace(cfg.hooks, after_id=fn)`.
+
 ```python
 raise StopPipeline(reason="pii_blocked", response=refusal, blocked=True)
 ```

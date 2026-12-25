@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **`Hooks.of(hooks)` and `Hooks.chain(field, fn, *, first=False)`** — several behaviours on one
+  hook point, without wrapping by hand the callable that is already there.
+  - `chain` returns a COPY: a config that kept the old object keeps the old chain.
+  - The link already there runs first; `first=True` inverts it.
+  - A plain function stays plain: the chain hands back an awaitable only when a link does, so
+    plain links have all run when the call returns.
+  - `StopPipeline` goes through, and the links after it do not run. A name that is not a hook
+    point is a `ValueError`.
+
 ## 0.1.7 — 2026-12-22 — one more executor pass for a rejected conversational turn
 
 ### Added
