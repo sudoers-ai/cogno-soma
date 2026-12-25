@@ -461,6 +461,40 @@ def test_what_a_withheld_sentence_was_taking_back_goes_with_it(before, contested
                             {"outcome": "rejected_claim_withheld", "withheld": 1})
 
 
+class TestAValueInWordsIsTheValue:
+    """After a refusal "dez reais" and "duzentos" need a source as much as 10 and 200 do."""
+
+    WAYS = [("dez reais", "10"), ("duzentos", "200"), ("ten dollars", "$ 10"), ("two hundred", "$ 200"), ("diez pesos", "10"), ("doscientos", "200"),
+            ("doce pesos", "12"), ("once dólares", "$ 11"), ("dois mil e quinhentos", "2500"), ("treinta y dos", "32"), ("uma centena", "100"),
+            ("vinte por cento", "20%"), ("às quinze para as duas", "13:45"), ("at a quarter to two", "1:45"), ("a las dos", "14h"),
+            ("em cinco de outubro", "5/10"), ("three days", "3 days"), ("com Rafaela", "Rafaela"), ("with Rafaela", "Rafaela")]
+
+    @pytest.mark.parametrize("words,value", WAYS)
+    def test_with_no_source_it_goes_and_with_one_it_stays(self, words, value):
+        for cited in (words, value):
+            for claim in (f"A aula fica {words}.", f"The class is {words}.", f"La clase queda {words}."):
+                reply = f"Oi! {claim} Traga argila."
+                assert run(turn(read("x 7"), reply=reply, critique=f"{cited} is in no result"))[1] == f"Oi! Traga argila.\n\n{READS}", (claim, cited)
+                for found in (words, value):
+                    if value not in ("1:45", "14h") or found == value:
+                        assert run(turn(read(found), reply=reply, critique=f"{cited} is in no result"))[0] is False, (claim, cited, found)
+
+
+class TestACutNeverTurnsADenialAround:
+    """"There will be no X" is never left as "X"."""
+
+    DENIED = ["Não haverá a Oficina Vulcano, de $ 95.", "There will be no Vulcano class of $ 95.", "No habrá taller Vulcano de $ 95.",
+              "Não haverá:\n- Oficina Vulcano, $ 95\n- Oficina Azul", "Cancelled: the Vulcano class, $ 95; the Azul one.",
+              "Sin clase:\n\nTaller Vulcano, $ 95.\n\nTaller Azul.", "Não haverá a oficina ($ 95) da Sra. Lima, nem a do Prof. Rui.",
+              "Haverá a Oficina Vulcano de $ 95? Não.", "Is there a Vulcano class for $ 95? No, there is not.", "Não haverá em 5/10\n\nOficina Azul"]
+
+    @pytest.mark.parametrize("denied", DENIED)
+    def test_it_goes_whole(self, denied):
+        for critique in ("$ 95 and 5/10 are in no result", "Vulcano, $ 95 or 5/10?"):
+            ctx = turn(read("x"), reply=f"Oi, Bia!\n\n{denied}\n\nTraga a argila bem seca de casa.", critique=critique)
+            assert run(ctx)[1] == f"Oi, Bia!\n\nTraga a argila bem seca de casa.\n\n{READS}"
+
+
 # -- a sentence goes whole or stays whole ------------------------------------------------------
 
 @pytest.mark.parametrize("sentence", [

@@ -11,8 +11,9 @@ price of $ 10.
 and the relative days.
 
 LANGUAGE data, in Portuguese, English and Spanish, lower case and without accents. It is not
-complete. A word that is also something else in one of the three ("once", "dos", "doce") is left out,
-and so are fractions other than a half hour, and Roman numerals.
+complete. A word that is also something else in one of the three ("once", "dos", "doce") is a number only
+where its neighbours say so ("once horas", "a las dos", "treinta y dos"). Fractions other than a half and
+a quarter of an hour are left out, and so are Roman numerals.
 """
 
 from __future__ import annotations
@@ -139,9 +140,31 @@ _NOON = re.compile(r"\b(?:meio[\s-]dia|noon|midday|mediod[ií]a)\b(?P<half>\s+e\
 _MIDNIGHT = re.compile(r"\b(?:meia[\s-]noite|midnight|medianoche)\b", re.IGNORECASE)
 _AND_A_HALF = re.compile(r"\b(\d{1,2})(?:\s*h(?:oras?)?)?\s+(?:e\s+meia|y\s+media)\b", re.IGNORECASE)
 _HALF_PAST = re.compile(r"\bhalf\s+past\s+(\d{1,2})\b", re.IGNORECASE)
+_QUARTER_PAST = re.compile(r"\b(?:quarter\s+past\s+(\d{1,2})|(\d{1,2})\s+y\s+cuarto)\b", re.IGNORECASE)
+_MINUTES_TO = re.compile(
+    r"\b(?:(?:um|a|un)\s+)?(?:(?P<quarter>quarter|quarto)|(?<!\bde )(?<!\bdas )(?P<m>5|10|15|20|25)(?:\s+min(?:uto|ute)?s?)?)\s+(?:para\s+(?:as?|[àa]s)|to)\s+"
+    r"(?P<h>\d{1,2})(?!\s?[%/\d]|\s+(?:reais|d[oó]l|euros?|pesos?))\b|\blas\s+(?P<las>\d{1,2})\s+menos\s+(?:(?P<cuarto>cuarto)|(?P<less>5|10|20|25))\b",
+    re.IGNORECASE)
+_TEN = re.compile(r"\b(?:(?:uma|una)\s+)?(?P<ten>dezena|decena|centena)\b", re.IGNORECASE)
 _HALF_HOUR = re.compile(r"\b(?:meia\s+hora|half\s+an\s+hour|media\s+hora)\b", re.IGNORECASE)
 _DOZEN = re.compile(r"\b(?:(?P<half>meia|half\s+a|media)\s+|(?:uma|a|una)\s+)?(?:d[uú]zia|dozen|docena)\b",
                     re.IGNORECASE)
+
+
+# The Spanish 2, 11 and 12, which are other words in Portuguese and English, and what tells them apart.
+_OTHERWISE_A_WORD = {"dos": "two", "once": "eleven", "doce": "twelve"}
+_SPANISH_NEXT = re.compile(
+    r"\s+(?:horas|semanas|d[ií]as|a[nñ]os|veces|mil\b|millones|cientos|d[oó]lares|pesos|euros|reales|c[eé]ntimos|"
+    r"y\s+(?:media|cuarto)\b)", re.IGNORECASE)
+_PORTUGUESE_NEXT = re.compile(r"dos\s+dias\b", re.IGNORECASE)                                # "of the days"
+_SPANISH_BEFORE = re.compile(
+    r"\b(?:las|(?:treinta|cuarenta|cincuenta|sesenta|setenta|ochenta|noventa)\s+y|ciento|\w{3,7}cient[oa]s|quinient[oa]s)\s+$",
+    re.IGNORECASE)
+
+
+def _is_spanish(text: str, begin: int, end: int) -> bool:
+    return (_SPANISH_NEXT.match(text, end) is not None and _PORTUGUESE_NEXT.match(text, begin) is None
+            or _SPANISH_BEFORE.search(text[max(0, begin - 16):begin]) is not None)
 
 
 class _Number:
@@ -175,6 +198,8 @@ class _Number:
 
 def _numbers(text: str) -> str:
     words = [(m.start(), m.end(), plain(m.group(0))) for m in _WORD.finditer(text)]
+    words = [(a, b, _OTHERWISE_A_WORD[w]) if w in _OTHERWISE_A_WORD and _is_spanish(text, a, b) else (a, b, w)
+             for a, b, w in words]
     out: "list[str]" = []
     done = i = 0
     while i < len(words):
@@ -241,6 +266,16 @@ def _clock(m: "re.Match[str]") -> str:
     return f"{hour}:{minute} "
 
 
+def _minutes_to(m: "re.Match[str]") -> str:
+    """"Quinze para as duas", "a quarter to two" and "las dos menos cuarto" are 1:45."""
+    hour = int(m["h"] or m["las"])
+    minutes = 15 if m["quarter"] or m["cuarto"] else int(m["m"] or m["less"])
+    english = m["h"] and not m["quarter"] and " to " in m.group(0)                      # "from 5 to 10"
+    if english or not 1 <= hour <= 24:
+        return m.group(0)
+    return f"{'las ' if m['las'] else ''}{hour - 1}:{60 - minutes}"
+
+
 def _at_an_hour(m: "re.Match[str]") -> str:
     hour, minute = int(m[2]), int(m[3] or 0)
     return m.group(0) if hour > 24 or minute > 59 else f"{m[1]} {hour}:{minute:02d}"
@@ -275,6 +310,7 @@ def in_digits(text: str) -> str:
     text = _HOURS.sub(r"\1h", _CLOCK_AND_UNIT.sub(lambda m: f"{m[1]}:{m[2] or m[3] or m[4] or m[5]}", text))
     text = _SCALED.sub(_scaled, _PERCENT.sub(_percent, text))
     text = _DOZEN.sub(lambda m: "6" if m["half"] else "12", text)
+    text = _TEN.sub(lambda m: "100" if m["ten"].lower() == "centena" else "10", text)
     text = _HALF_HOUR.sub("30 min", text)
     text = _NOON.sub(lambda m: "12:30" if m["half"] else "12:00", text)
     text = _MIDNIGHT.sub("0:00", text)
@@ -285,6 +321,7 @@ def in_digits(text: str) -> str:
     text = _MONTH_DAY.sub(_month_day, _DAY_MONTH.sub(_day_month, text))
     text = _AND_A_HALF.sub(lambda m: f"{m[1]}:30", text)
     text = _HALF_PAST.sub(lambda m: f"{m[1]}:30", text)
+    text = _MINUTES_TO.sub(_minutes_to, _QUARTER_PAST.sub(lambda m: f"{m[1] or m[2]}:15", text))
     return _AT_AN_HOUR.sub(_at_an_hour, _HOUR_OF_THE_DAY.sub(_clock, text))
 
 

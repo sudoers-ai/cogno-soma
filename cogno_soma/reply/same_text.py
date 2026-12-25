@@ -115,8 +115,8 @@ def _for_somebody_else(text: str, held: str, sent_to: "list[tuple[str, str]]", g
     called = _called(text, rules)
     if called - destination and called != _called(held, rules):
         return True
-    words_of = {text: set(_A_NAME.findall(rules.folded(text))) for text in (held, text)}
-    if (destination - went - _PARTICLES - _EVERYBODY) & (words_of[held] - words_of[text]):
+    held_words, text_words = (set(_A_NAME.findall(rules.folded(each))) for each in (held, text))
+    if (destination - went - _PARTICLES - _EVERYBODY) & (held_words - text_words):
         return True                          # the held text names its reader, and the earlier one does not
     diff = rules.diff(held, text)
     for _, i1, i2, j1, j2 in diff.ops:
@@ -129,9 +129,9 @@ def _for_somebody_else(text: str, held: str, sent_to: "list[tuple[str, str]]", g
             # The first word of all may be the reader's name, and a sentence opens with a capital. After
             # a full stop it is a name when a comma or the end follows it: "Aviso: Ana, ...", "... Ana".
             opens = at > 0 and diff.author[at - 1].rstrip("\"')*_”»")[-1:] in ".!?…:"
-            called = diff.author[at].rstrip("*_\"'”»)")[-1:] in _AFTER_A_NAME or at + 1 == len(diff.author)
+            closed = diff.author[at].rstrip("*_\"'”»)")[-1:] in _AFTER_A_NAME or at + 1 == len(diff.author)
             inflected = folded[:3] in {other[:3] for other in kept}                  # "Traga", "Tragam"
-            if word[:1].isupper() and (not opens or called and not inflected):
+            if word[:1].isupper() and (not opens or closed and not inflected):
                 return True
             # With no name to go by, a word written over by a wholly different one may be a name.
             if not destination and i1 < i2 and not inflected:

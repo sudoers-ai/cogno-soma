@@ -33,6 +33,19 @@ def test_the_numbers(text, digits):
 
 
 @pytest.mark.parametrize("text,digits", [
+    ("dos horas", "2 horas"), ("once dólares", "11 dólares"), ("doce pesos", "12 pesos"), ("dos días", "2 días"), ("dos mil quinientos", "2500"),
+    ("treinta y dos", "32"), ("ciento doce", "112"), ("doscientos once", "211"), ("a las dos", "a las 2:00"), ("doce y media", "12:30"),
+    ("once a week", "once a week"), ("dos dias 5 e 6", "dos dias 5 e 6"), ("cem dos alunos", "100 dos alunos"), ("um dos meses", "um dos meses"),
+    ("doce de leite", "doce de leite"), ("uma dezena", "10"), ("uma centena de reais", "100 de reais"), ("quinze para as duas", "1:45"),
+    ("dez para as 3 da tarde", "14:50 "), ("um quarto para as três", "2:45"), ("de 10 para as 11", "de 10 para as 11"), ("das 5 para as 10", "das 5 para as 10"),
+    ("a quarter to three", "2:45"), ("quarter past two", "2:15"), ("las tres menos cuarto", "las 2:45"), ("las tres y cuarto", "las 3:15"),
+    ("from 5 to 10", "from 5 to 10"), ("a quarter to 95", "a quarter to 95"),
+], ids=str)
+def test_the_words_of_a_number_that_are_other_words_too(text, digits):
+    assert in_digits(text) == digits
+
+
+@pytest.mark.parametrize("text,digits", [
     ("cinco de outubro de 2031", "5/10/2031"), ("October 5th, 2031", "5/10/2031"),
     ("the fifth of October", "the 5/10"), ("primeiro de março", "1/3"), ("1º de março", "1/3"),
     ("May the third", "3/5"), ("the twenty-first of May", "the 21/5"), ("twenty-first", "21"),

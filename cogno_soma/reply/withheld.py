@@ -106,6 +106,7 @@ _DOMAIN = re.compile(r"[\w-]+\.[\w.-]+\b")
 _A_TOTAL = re.compile(r"\b(?:tota(?:l|is|les|ls|liza\w*)|soma\w*|sum\w*|suma\w*|juntos?|juntas?|together|"
                       r"altogether|(?:in|ao|en)\s+(?:all|todo|total)|add\w*\s+up)\b")
 _A_WORD = re.compile(r"[^\W\d_]{2,}")
+_TOKEN = re.compile(r"\S+")
 # An abbreviation, where a dot says it is one ("Av. Azul"). "Max" is a name with no dot after it.
 _ABBREVIATED = re.compile(r"([^\W\d_]{2,})\.(?=\s*\S)")
 # A field of a machine's text that is a few words in small letters: ``"teacher": "ana lemos"``.
@@ -402,7 +403,7 @@ class _Cited(_Read):
 
 def _prose(text: str) -> str:
     """``text`` without its links and its e-mail addresses, whose words name nobody."""
-    return _URL.sub(" ", re.sub(r"\S+", lambda word: " " if "@" in word[0] else word[0], text))
+    return _URL.sub(" ", _TOKEN.sub(lambda token: " " if "@" in token[0] else token[0], text))
 
 
 def _capitals(text: str) -> "dict[str, bool]":
