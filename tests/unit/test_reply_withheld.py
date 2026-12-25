@@ -187,6 +187,13 @@ class TestWithNoCritiqueTheContactNeverWinsOverARead:
                 assert run(turn(read(f"pix: {key}"), reply=reply, critique=""), contact="x") == (False, reply, NOTHING)
                 assert run(turn(reply=reply, critique="", **{mk.PERSONA_RULES: f"Pix {key}"}), contact="x") == (False, reply, NOTHING)
 
+    @pytest.mark.parametrize("key", KEYS)
+    def test_nor_where_another_sentence_says_what_it_is(self, key):
+        for reply in ("Oi! Use {}. É a nossa chave Pix.", "Hi! Use {}. Bring clay. The class is at the studio. You can pay there.", "Hola. Usa {}. Trae arcilla. Es la clave de la cuenta."):
+            for critique in ("", "o tom é frio"):
+                assert key not in run(turn(read("x"), reply=reply.format(key), critique=critique), contact=f"O meu é {key}")[1], (reply, critique)
+                assert run(turn(read(f"pix: {key}"), reply=reply.format(key), critique=critique), contact="x") == (False, reply.format(key), NOTHING)
+
     def test_a_telephone_is_the_same_with_its_country_code(self):
         reply = "Oi! A chave Pix é 11 97000-1111. Traga argila."
         assert run(turn(read('{"pix": "+35111970001111"}'), reply=reply, critique=""))[0] is False

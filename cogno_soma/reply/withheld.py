@@ -38,7 +38,7 @@ something could not be confirmed.
   application declares prices. A value they only ASKED about ("is it
   $ 95?") was not given.
 * **A link, and a key money is sent to, are never confirmed on the contact's word**: an e-mail address, a
-  telephone, a document or account number or a random key, where the reply speaks of a payment.
+  telephone, a document or account number or a random key, where any sentence of the reply speaks of a payment.
 * **A link is a link wherever it is**: between quotes, in brackets, in JSON, in emphasis, with or
   without its scheme. EVERY link nothing the turn has holds is contested, and so is every payment key,
   whatever the critique cites: the judge that names the right one says nothing of the other. An e-mail
@@ -620,6 +620,7 @@ def _screen(reply: str, critique: "Optional[str]", evidence: str,
     parts = passages(reply)                    # what stays keeps the white space after it
     texts = [passage for passage, _ in parts]
     listed = [[(key, known.says("", key, bare=False)) for key in reader.grammar.value_keys(_written(text))] for text in texts]
+    pays = _A_PAYMENT.search(plain(reply)) is not None       # "Use 11 97000-1111. É a nossa chave Pix."
     totals = _Totals(listed, reader.grammar.value_keys(_written(evidence)), known.times(), reader)
 
     def contested(at: int) -> bool:
@@ -627,7 +628,6 @@ def _screen(reply: str, critique: "Optional[str]", evidence: str,
         # A long number that is known whole is no amount, and neither are its pieces.
         written = _A_KEY.sub(lambda key: " " if known.has_key(key[0], 8) else key[0], _written(passage))
         meant = hours_meant(passage)
-        pays = any(_A_PAYMENT.search(plain(text)) for text in texts[max(0, at - 1):at + 1])
         stated, prices = reader.values(written), announced_prices(written)
         priced = cited.everything and _A_PRICE.search(plain(passage)) is not None
         with_a_unit, rest = {key for _, key in stated}, written
