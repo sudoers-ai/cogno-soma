@@ -794,6 +794,20 @@ class TestALinkIsALinkWhereverItIs:
                 ctx = turn(read(found), reply=reply, critique="http://example.com/pay is in no result")
                 assert run(ctx) == (False, reply, NOTHING), (reply, found)
 
+    @pytest.mark.parametrize("critique", ["http://example.com/pay is wrong", "example.com é o site certo", "$ 95 is in no result", "o tom é frio", "The answer is cold."])
+    def test_a_false_one_goes_whatever_the_judge_cited(self, critique):
+        rng, sites = random.Random(6), ["example.org", "www.example.net/a", "http://pay.example.com", "https://example.com/other", "wa.me/5511", "http://example.test/x?y=1"]
+        for claim, way in itertools.product(self.CLAIMS, self.WAYS):
+            false = claim.format(way.format(rng.choice(sites)))
+            reply = f"Oi!\n\nUse http://example.com/pay hoje.\n\n{false}\n\nTraga argila."
+            assert run(turn(read("http://example.com/pay"), reply=reply, critique=critique))[1] == f"Oi!\n\nUse http://example.com/pay hoje.\n\nTraga argila.\n\n{READS}", false
+
+    @pytest.mark.parametrize("key", ["ana@example.com", "(11) 97000-1111", "111.222.333-44", "0a1b2c3d-1111-2222-3333-0a1b2c3d4e5f"])
+    def test_and_so_does_a_false_payment_key(self, key):
+        for critique, claim in itertools.product(["info@example.com is right", "$ 95 is wrong", "o tom é frio"], ["A chave Pix é {}.", "Transfer it to {}.", "La clave es {}."]):
+            ctx = turn(read("pix: info@example.com"), reply=f"Oi! Pague com info@example.com hoje. {claim.format(key)} Traga argila.", critique=critique)
+            assert run(ctx, contact=key)[1] == f"Oi! Pague com info@example.com hoje. Traga argila.\n\n{READS}", claim
+
     @pytest.mark.parametrize("text", ["Fim.Me avise.", "Traga argila.de casa.", "Veja o arquivo.pdf.", "Versão 1.2.3.",
                                       "S.A. é uma sigla.", "Foi ontem.it", "e.g. this"])
     def test_a_word_with_a_dot_is_no_link(self, text):

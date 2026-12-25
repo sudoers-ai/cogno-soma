@@ -39,8 +39,10 @@ something could not be confirmed.
 * **A link, and a key money is sent to, are never confirmed on the contact's word**: an e-mail address, a
   telephone, a document or account number or a random key, where the reply speaks of a payment.
 * **A link is a link wherever it is**: between quotes, in brackets, in JSON, in emphasis, with or
-  without its scheme. One no read holds is contested when the critique cites any address of its site.
-* A rejection that cites no value (a matter of style, a rule) withholds nothing.
+  without its scheme. EVERY link nothing the turn has holds is contested, and so is every payment key,
+  whatever the critique cites: the judge that names the right one says nothing of the other. An e-mail
+  address that is no payment key is contested when the critique cites an address of its site.
+* For the rest, a rejection that cites no value (a matter of style, a rule) withholds nothing.
 * **When nobody can say what was contested, every value no read holds is.** That is a judge that did
   not answer or could not be understood, a rejection with no reason, and a turn with no verdict at
   all. The outcome is then :data:`OUTCOME_UNJUDGED`. ``trust_unjudged`` lets a turn with no verdict
@@ -420,7 +422,7 @@ def _hour_or(key: ValueKey) -> str:
 # Where a reply speaks of a payment, and what money is sent to: a random key, an IBAN, or five digits or more
 # with the marks of a telephone, a document or an account. Letters and digits are what is compared.
 _A_PAYMENT = re.compile(
-    r"\b(?:pix|chaves?|claves?|iban|cbu|cvu|alias|swift|payment\s+key|bank\w*|bancari[oa]s?|account|agencia|conta|cuenta|transf\w+|"
+    r"\b(?:pix|chaves?|claves?|iban|cbu|cvu|alias|swift|pague\w*|pagar|pagamentos?|pagos?|pay|payments?|bank\w*|bancari[oa]s?|account|agencia|conta|cuenta|transf\w+|"
     r"deposit\w*|wire|favorecido|beneficiari[oa]|beneficiary)\b")
 _A_KEY = re.compile(
     r"(?<![\w-])(?<![$€])(?<![$€]\s)(?:[0-9a-f]{8}(?:-?[0-9a-f]{4}){3}-?[0-9a-f]{12}|[a-z]{2}\d{2}(?:\s?[a-z\d]{4}){3,7}(?:\s?[a-z\d]{1,3})?|"
@@ -608,12 +610,12 @@ def _screen(reply: str, critique: "Optional[str]", evidence: str,
                 return True
         for literal, key in stated:
             rest = rest.replace(literal, " ")
-        if pays and cited.everything and _A_KEY.search(rest):                      # one nobody read
+        if pays and _A_KEY.search(rest):                      # one nobody read
             return True
         return (any(cited.everything or day in cited.days
                     for day in day_names(written, certain=cited.everything) - known.days)
-                or any((cited.everything or _host(address) in cited.hosts)
-                       and (_is_link(address) or pays or address not in known.mail_given)
+                or any(_is_link(address) or pays or (cited.everything or _host(address) in cited.hosts)
+                       and address not in known.mail_given
                        for address in _addresses(passage) - known.addresses)
                 or names(passage))
 
