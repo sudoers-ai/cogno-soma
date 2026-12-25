@@ -154,6 +154,9 @@ line carries a traceback.
 | `cogno_soma.reply.superseded` | `superseded_turn_unreadable` (`error`) | DEBUG | the turn's calls could not be read; nothing is taken out |
 | `cogno_soma.reply.superseded` | `superseded_record_unreadable` (`error`) | DEBUG | one call could not be read; it stays as it was |
 | `cogno_soma.reply.superseded` | `superseded_restore_failed` (`error`) | DEBUG | the original results could not be put back |
+| `cogno_soma.reply.source_line` | `source_line` (`outcome`) | INFO | what the rule decided on a turn that read a document |
+| `cogno_soma.reply.source_line` | `source_line_unreadable` (`error`) | DEBUG | the turn could not be read; no line is added |
+| `cogno_soma.reply.source_line` | `source_line_voiced_view_failed` (`error`) | WARNING | the traces of a conversation could not be read; its replies come back as they are stored |
 | `cogno_soma.reply.read_failure` | `false_read_failure_opening` | WARNING | an opening that denied a read which came back was taken off the reply |
 | `cogno_soma.reply.read_failure` | `read_failure_unreadable` (`error`) | DEBUG | the turn could not be read; the reply stays |
 | `cogno_soma.reply.pii_send` | `pii_send_unreadable` (`error`) | DEBUG | the turn could not be read as a request to send |
