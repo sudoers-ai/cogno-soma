@@ -2,10 +2,12 @@
 
 **The guard.** The library that renders a turn's prompts, ``cogno-anima``, owns the prompt guard,
 and it guards the two context carriers when it renders them. A block of this package goes through
-the SAME guard when it is built, whole (:func:`guarded`), for two reasons: some of the blocks are
+that guard when it is built, whole (:func:`guarded`), for two reasons: some of the blocks are
 appended to a prompt and never travel on a carrier, and a block is then safe wherever a host puts
-it. The guard changes nothing in clean text and a second pass changes nothing either, so a block
-that does travel on a carrier reaches the model with the bytes it would have had anyway.
+it. It reads the text by its look as well (``cogno_soma.blocks._guard``): every line break of
+Unicode, letters borrowed from another script, characters of no width. The guard changes nothing
+in clean text and a second pass changes nothing either, so a clean block that does travel on a
+carrier reaches the model with the bytes it would have had anyway.
 
 It is the structural half of the guard (no fence tag, no reserved marker, no reserved header). The
 other half breaks the triggers of a tool call, needs the names of the tools on offer, and stays
@@ -17,9 +19,8 @@ from __future__ import annotations
 from string import Formatter
 from typing import Any, Iterable
 
-from cogno_anima.security.prompt_guard import defang_structure
-
 from cogno_soma.blocks._block import Block
+from cogno_soma.blocks._guard import defang
 
 
 def one_line(value: Any) -> str:
@@ -57,9 +58,22 @@ def guarded(block: Any, unguarded: bool = False) -> Any:
     if unguarded is True or not block:
         return block
     if isinstance(block, Block):
-        return Block(defang_structure(str(block)), notes=defang_structure(block.notes),
-                     data=defang_structure(block.data))
-    return defang_structure(str(block))
+        return Block(defang(str(block)), notes=defang(block.notes), data=defang(block.data))
+    return defang(str(block))
+
+
+def guarded_in_line(value: str, unguarded: bool = False) -> str:
+    """A one-line value that goes INSIDE a sentence of the host, through the guard: a header is
+    one only at the start of a line, so the value keeps a ``#`` it begins with."""
+    return value if unguarded is True else defang("." + value)[1:]
+
+
+def closed(values: "Iterable[Any]", unguarded: bool = False) -> "list[str]":
+    """The names a sentence is going to list, each on one line with no blank ends; an empty one is
+    no name. ``unguarded=True`` hands them back as they came."""
+    if unguarded is True:
+        return list(values)
+    return [name for name in (one_line(value).strip() for value in values) if name]
 
 
 def check_templates(owner: Any, fields: "dict[str, Iterable[str]]") -> None:

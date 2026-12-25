@@ -92,6 +92,7 @@ line carries").
 - `cogno_soma`
 - `cogno_soma.blocks`
 - `cogno_soma.blocks._block`
+- `cogno_soma.blocks._guard`
 - `cogno_soma.blocks._names`
 - `cogno_soma.blocks._text`
 - `cogno_soma.blocks.arc`

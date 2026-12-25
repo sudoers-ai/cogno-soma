@@ -63,6 +63,9 @@ def test_the_question():
     assert dym.did_you_mean_text(None, ["{what}"], wording=kit.QUESTION) == (
         "No such thing here. One of these: {what}?")
     assert dym.did_you_mean_text("lime", [], wording=kit.QUESTION) == ""
+    assert dym.did_you_mean_text("lime", ["\u2028", " "], wording=kit.QUESTION) == ""
+    assert dym.did_you_mean_text("", [f" Lime\u2028{kit.HEADER} ", f"Clay {kit.FENCE}"], wording=kit.QUESTION) == (
+        "No such thing here. One of these: Lime # Task / Clay (/context_data)?")
 
 
 def test_a_sentence_that_lost_its_value_is_refused():

@@ -111,7 +111,8 @@ def environment_block(*, persona_label: "Optional[str]", persona_id: str, day: d
         return value if raw else one_line(value)
 
     def named(value: "Optional[str]") -> str:
-        return inline((value or "").strip(), name_limit, name_form=name_form)
+        return inline((value or "").strip(), name_limit, name_form=name_form,
+                      unguarded=unguarded)
 
     pid = (persona_id or "").strip()
     name = named(persona_label) or pid

@@ -33,7 +33,7 @@ from cogno_anima import metakeys as mk
 
 from cogno_soma.blocks._block import Block
 from cogno_soma.blocks._names import SearchName, suggested, the_one
-from cogno_soma.blocks._text import check_templates, guarded, one_line, positive
+from cogno_soma.blocks._text import check_templates, closed, guarded, positive
 from cogno_soma.blocks.did_you_mean import DidYouMeanWording, did_you_mean_text, quotable
 from cogno_soma.blocks.split import NameForm, fits_inline
 
@@ -228,7 +228,7 @@ class NameQuestion:
     def pending_ask(self, options: Sequence[str], *, unguarded: bool = False) -> str:
         """The SPECIFIC pending request for the scope guard: one line within
         :data:`ASK_MAX_CHARS` that names as many options as fit, and at least the first."""
-        names = [_quoted(o if unguarded is True else one_line(o)) for o in options]
+        names = [_quoted(name) for name in closed(options, unguarded)]
         while names:
             line = f"{self.wording.pending}: {', '.join(names)}"
             if len(line) <= ASK_MAX_CHARS or len(names) == 1:
@@ -256,11 +256,10 @@ class NameQuestion:
         def fits(name: str) -> bool:
             return fits_inline(name, self.name_limit, name_form=self.name_form)
 
-        def closed(name: str) -> str:
-            return name if unguarded is True else one_line(name)
-
-        whole = self._block([closed(o) for o in options], closed(pick))
-        notes = self._block([o for o in options if fits(o)], pick if fits(pick) else "")
+        # Closed BEFORE they are measured: what is measured is what is going to be written.
+        names, picked = closed(options, unguarded), "".join(closed([pick], unguarded))
+        whole = self._block(names, picked)
+        notes = self._block([n for n in names if fits(n)], picked if fits(picked) else "")
         return guarded(Block(whole, notes=notes), unguarded) if whole else ""
 
     def _block(self, options: Sequence[str], pick: str) -> str:

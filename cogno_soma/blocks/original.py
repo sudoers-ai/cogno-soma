@@ -74,8 +74,7 @@ def original_message_block(turn: "OffersFreeTags | None", text: Any, *, wording:
         whole = f"[{wording.tag}] {wording.shown.format(message=message)}\n{wording.instruction}"
         notes = (f"[{wording.tag}] {wording.by_reference.format(ref=ref(wording.tag))}\n"
                  f"{wording.instruction}")
-        return guarded(Block(whole, notes=notes, data=entry(wording.tag, f"«{message}»")),
-                       unguarded)
+        return guarded(Block(whole, notes=notes, data=entry(wording.tag, f"«{message}»", unguarded=unguarded)), unguarded)
     except Exception as exc:  # noqa: BLE001 - a hint never costs the turn
         logger.debug("original_block_failed error=%s", type(exc).__name__)
         return ""

@@ -127,7 +127,8 @@ def next_step_block(hooks: "Sequence[Hook]", *, wording: NextStepWording, name_f
                     wording)
     if not whole:
         return ""
-    closed = [Hook(h.kind, inline(h.subject, name_limit, name_form=name_form)) for h in usable]
+    closed = [Hook(h.kind, inline(h.subject, name_limit, name_form=name_form,
+                                  unguarded=unguarded)) for h in usable]
     return guarded(Block(whole, notes=_render([h for h in closed if h.subject], wording)),
                    unguarded)
 

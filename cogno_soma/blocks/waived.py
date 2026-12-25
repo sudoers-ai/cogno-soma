@@ -214,8 +214,8 @@ def link_waived_block(record: "Optional[Mapping[str, Any]]", *, wording: LinkWai
     whole = f"[{wording.tag}] {wording.shown.format(request=request)} {wording.instruction}"
     notes = (f"[{wording.tag}] {wording.by_reference.format(ref=ref(wording.data_tag))} "
              f"{wording.instruction}")
-    return guarded(Block(whole, notes=notes, data=entry(wording.data_tag, f"«{request}»")),
-                   unguarded)
+    return guarded(Block(whole, notes=notes, data=entry(wording.data_tag, f"«{request}»",
+                                                        unguarded=unguarded)), unguarded)
 
 
 def note(metadata: Any, *, left: bool = False, routed: bool = False) -> None:

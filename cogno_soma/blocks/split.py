@@ -35,7 +35,7 @@ from cogno_anima import metakeys as mk
 
 from cogno_soma.blocks import inventory
 from cogno_soma.blocks._block import Block
-from cogno_soma.blocks._text import cut, guarded, one_line, positive
+from cogno_soma.blocks._text import cut, guarded, guarded_in_line, one_line, positive
 
 #: ``(value, limit) -> text``: the form the host gives a NAME that stays in line in a prompt.
 NameForm = Callable[[Any, int], str]
@@ -62,10 +62,11 @@ def as_data(block: Any, *, unguarded: bool = False) -> Any:
 
 # ── a value that stays in line ────────────────────────────────────────────────────────────
 
-def inline(value: Any, limit: int, *, name_form: NameForm) -> str:
+def inline(value: Any, limit: int, *, name_form: NameForm, unguarded: bool = False) -> str:
     """``value`` in the form a directive may carry in line: the host's ``name_form``, on one line
-    whatever that function answers."""
-    return one_line(name_form(value, positive(limit, "limit")))
+    and through the prompt guard whatever that function answers. It goes INSIDE a sentence: a value
+    that opens a line is an :func:`entry`."""
+    return guarded_in_line(one_line(name_form(value, positive(limit, "limit"))), unguarded)
 
 
 def fits_inline(value: Any, limit: int, *, name_form: NameForm) -> bool:
@@ -78,21 +79,24 @@ def fits_inline(value: Any, limit: int, *, name_form: NameForm) -> bool:
 
 # ── a name by reference: a pointer in the directive, the name in the data ─────────────────
 
-def data_name(value: Any, limit: int) -> str:
+def data_name(value: Any, limit: int, *, unguarded: bool = False) -> str:
     """A person's name as it travels INSIDE the fence: whole, on one line.
 
     There the fence is the protection, and the executor may copy the name into a tool call that
     is resolved by the exact label, so nothing is replaced and nothing is cut at a full stop. Only
-    the line breaks go (a second line could pass for another entry of the data), and ``limit``
-    stops a label from being a document."""
-    return cut(" ".join(part.strip() for part in ("" if value is None else str(value)).splitlines()
-                        if part.strip()), positive(limit, "limit"))
+    the line breaks go (a second line could pass for another entry of the data), ``limit`` stops a
+    label from being a document, and the prompt guard touches only a label made like a piece of a
+    prompt."""
+    name = " ".join(part.strip() for part in ("" if value is None else str(value)).splitlines()
+                    if part.strip())
+    return guarded(cut(name, positive(limit, "limit")), unguarded)
 
 
-def entry(tag: str, value: str) -> str:
-    """One entry of the data carrier: its ``[tag]`` on a line of its own, then the value. The tag
-    is a constant of the block that makes the entry, never a person's text."""
-    return f"[{tag}]\n{value}" if value else ""
+def entry(tag: str, value: str, *, unguarded: bool = False) -> str:
+    """One entry of the data carrier: its ``[tag]`` on a line of its own, then the value, through
+    the prompt guard. The tag is a constant of the block that makes the entry, never a person's
+    text."""
+    return guarded(f"[{tag}]\n{value}", unguarded) if value else ""
 
 
 def ref(tag: str) -> str:
@@ -100,9 +104,9 @@ def ref(tag: str) -> str:
     return f"«[{tag}]»"
 
 
-def contact_entry(label: Any, *, tag: str, limit: int) -> str:
+def contact_entry(label: Any, *, tag: str, limit: int, unguarded: bool = False) -> str:
     """The contact's own name as an entry of the data, or ``""`` when there is none to carry."""
-    return entry(tag, data_name(label, limit))
+    return entry(tag, data_name(label, limit, unguarded=unguarded), unguarded=unguarded)
 
 
 def contact_by_reference(label: Any, *, split: bool) -> bool:
@@ -165,34 +169,39 @@ def context_text(metadata: Any, *, unreadable_as_empty: bool = False) -> str:
 # ── the door ──────────────────────────────────────────────────────────────────────────────
 
 def prepend(metadata: "MutableMapping[str, Any]", key: str, block: str, *, slug: str,
-            slugs: Collection[str], sep: str = "\n\n") -> None:
+            slugs: Collection[str], sep: str = "\n\n", unguarded: bool = False) -> None:
     """Put ``block`` on TOP of the carrier ``key`` and record that it went in.
 
     ``slug`` names the block and has no default, and ``slugs`` is the closed alphabet it is drawn
-    from. ``sep`` is what joins the block to the text that was already there."""
+    from. ``sep`` is what joins the block to the text that was already there. The block goes
+    through the prompt guard here too: a host may have made it by hand."""
     if not block:
         return
+    block = guarded(str(block), unguarded)
     prev = metadata.get(key, "")
     metadata[key] = f"{block}{sep}{prev}" if prev else block
     inventory.record(metadata, slug, block, key=key, joined=len(sep) if prev else 0, slugs=slugs)
 
 
 def stamp(metadata: "MutableMapping[str, Any]", block: Any, *, slug: str,
-          slugs: Collection[str], split: bool = True, sep: str = "\n\n") -> None:
+          slugs: Collection[str], split: bool = True, sep: str = "\n\n",
+          unguarded: bool = False) -> None:
     """Stamp one block on the turn's context, under its ``slug``. The one funnel.
 
     Its notes go on top of the host's carrier and its data on top of the third-party one: two rows
     of the inventory, one per carrier, under the same slug. ``split=False``, and only the literal
     ``False``, puts the whole block on the host's carrier: the third-party half then reaches the
-    model with no fence around it."""
+    model with no fence around it. ``unguarded`` is :func:`~cogno_soma.blocks._text.guarded`'s."""
     if not block:
         return
     if split is False:
-        prepend(metadata, mk.EGO_CONTEXT, str(block), slug=slug, slugs=slugs, sep=sep)
+        prepend(metadata, mk.EGO_CONTEXT, str(block), slug=slug, slugs=slugs, sep=sep,
+                unguarded=unguarded)
         return
     notes, data = halves(block)
-    prepend(metadata, mk.EGO_CONTEXT, notes, slug=slug, slugs=slugs, sep=sep)
-    prepend(metadata, mk.EGO_CONTEXT_UNTRUSTED, data, slug=slug, slugs=slugs, sep=sep)
+    prepend(metadata, mk.EGO_CONTEXT, notes, slug=slug, slugs=slugs, sep=sep, unguarded=unguarded)
+    prepend(metadata, mk.EGO_CONTEXT_UNTRUSTED, data, slug=slug, slugs=slugs, sep=sep,
+            unguarded=unguarded)
 
 
 __all__ = ["Block", "ContextUnreadable", "NameForm", "as_data", "contact_by_reference",

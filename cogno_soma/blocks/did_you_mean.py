@@ -25,7 +25,7 @@ from cogno_anima import default_detector
 from cogno_anima.stages.scope_options import (MAX_PICKS, OUTCOME_SUGGESTED,
                                               VALID_SELECTION_OUTCOMES)
 
-from cogno_soma.blocks._text import check_templates, positive
+from cogno_soma.blocks._text import check_templates, closed, guarded, positive
 
 
 @dataclass(frozen=True)
@@ -102,12 +102,15 @@ def safe_asked(record: Any) -> str:
 
 def did_you_mean_text(asked: str, options: Sequence[str], *, wording: DidYouMeanWording) -> str:
     """The closed question, in the wording of the contact's language. With no option there is
-    nothing to ask, and it is ``""``."""
-    if not options:
+    nothing to ask, and it is ``""``. The names are third-party text and the question goes into a
+    reply, which the next turn reads: each is closed to one line, and the whole goes through the
+    prompt guard."""
+    names = closed(options or ())
+    if not names:
         return ""
     quoted = " ".join(str(asked or "").split())
-    return wording.question.format(what=f'"{quoted}"' if quoted else wording.unnamed,
-                                   options=" / ".join(options))
+    return guarded(wording.question.format(what=f'"{quoted}"' if quoted else wording.unnamed,
+                                           options=" / ".join(names)))
 
 
 def trace_entry(record: Any, *, rendered_count: int) -> "Optional[dict[str, Any]]":

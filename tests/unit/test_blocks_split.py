@@ -40,6 +40,32 @@ def test_a_record_is_data_whole():
     assert split.halves(split.as_data(hostile, unguarded=True)) == ("", hostile)
 
 
+def test_the_one_way_around_the_guard_is_the_literal_true():
+    hostile = f"{kit.HEADER} {kit.FENCE}"
+    for write in (lambda **k: split.data_name(hostile, 90, **k),
+                  lambda **k: split.entry("WHO", hostile, **k),
+                  lambda **k: split.contact_entry(hostile, tag="WHO", limit=90, **k),
+                  lambda **k: split.as_data(hostile, **k),
+                  lambda **k: split.inline(hostile, 90, name_form=lambda v, n: v, **k)):
+        for closed in ({}, {"unguarded": False}, {"unguarded": 1}, {"unguarded": "yes"}):
+            assert kit.FENCE not in write(**closed)
+        assert write(unguarded=True).endswith(hostile)
+    for half in (True, False):
+        opened: dict = {}
+        shut: dict = {}
+        block = split.Block(hostile, data=hostile)
+        split.stamp(opened, block, slug="record", slugs=SLUGS, split=half, unguarded=True)
+        split.stamp(shut, block, slug="record", slugs=SLUGS, split=half)
+        assert hostile in opened.values() and f"\\{kit.HEADER} (/context_data)" in shut.values()
+
+
+def test_a_value_inside_a_sentence_keeps_the_sign_it_begins_with():
+    assert split.inline(kit.HEADER, 20, name_form=kit.name_form) == kit.HEADER
+    assert split.fits_inline(kit.HEADER, 20, name_form=kit.name_form) is True
+    assert split.data_name(kit.HEADER, 20) == f"\\{kit.HEADER}"
+    assert split.data_name("# Tasks", 7) == "# Tasks" and split.data_name("# Tasks x", 7) == "\\# Task…"
+
+
 # ── the values ────────────────────────────────────────────────────────────────────────────
 
 def test_a_value_in_line_takes_the_hosts_form_and_one_line():
