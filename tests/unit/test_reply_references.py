@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import time
 
 import pytest
@@ -75,6 +76,29 @@ class TestASentenceThatRefersBackSharesTheFateOfWhatItRefersTo:
     def test_there_is_no_place_in_there_is(self):
         ctx = turn(read("x"), critique="$ 95?", reply="The kit costs $ 95. There is a kiln. There are two rooms. Is there a class? Bring clay.")
         assert run(ctx)[1] == f"There is a kiln. There are two rooms. Is there a class? Bring clay.\n\n{READS}"
+
+
+class TestAYesWithNothingElseToSayGoesWithWhatItAgreedTo:
+    YES = ["Sim!", "Sim.", "Claro!", "Com certeza!", "Isso mesmo!", "Exatamente, Bia!", "Não!", "Yes!", "Of course!", "Sure.", "That's right!", "Temos sim!", "Nope.",
+           "¡Sí!", "Claro que sí.", "¡Por supuesto!", "Correcto."]
+    SAID = ["Custa $ 95.", "A aula é às 14h.", "It costs $ 95.", "The class is at 14h.", "Cuesta $ 95.", "La clase es a las 14h."]
+
+    @pytest.mark.parametrize("yes", YES)
+    def test_it_does_not_stay_to_agree_with_something_else(self, yes):
+        for said, before, after in itertools.product(self.SAID, ("", "Oi, Bia! ", "Olá, Bia. ", "O forno é novo. "), ("", "Traga argila.")):
+            for between in ("", "Que bom! "):
+                ctx = turn(read("x"), reply=f"{before}{yes} {between}{said} {after}", critique="$ 95 and 14h are wrong")
+                assert run(ctx)[1] == (f"{before}{between}{after}".strip() + f"\n\n{READS}").strip(), (said, before, after)
+
+    @pytest.mark.parametrize("yes", YES)
+    def test_it_stays_with_what_it_agrees_to(self, yes):
+        for reply in (f"{yes} A aula é na sexta. Custa $ 95.", f"Tem aula na sexta? {yes} Custa $ 95."):
+            assert run(turn(read("sexta"), reply=reply, critique="$ 95 is wrong"))[1] == f"{reply.removesuffix(' Custa $ 95.')}\n\n{READS}"
+
+    def test_one_that_says_something_is_a_sentence_like_any_other(self):
+        for reply in ("Não abrimos. Custa $ 95.", "Isso inclui argila. Custa $ 95.", "Sim, na sexta! Custa $ 95.", "Sim, temos aula de argila aqui. Custa $ 95.", "Yes, at nine! It is $ 95."):
+            assert run(turn(read("sexta 9:00"), reply=reply, critique="$ 95 is wrong"))[1] == (
+                f"{reply.partition(' Custa')[0].partition(' It is')[0]}\n\n{READS}")
 
 
 class TestAHeadingThatDeniesItsItems:

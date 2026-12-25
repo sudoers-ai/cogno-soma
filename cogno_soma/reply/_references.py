@@ -8,6 +8,7 @@ says it of another day. So what goes takes along:
   "ese día". What it refers to is the last sentence that names a thing of that kind, and not always
   the one right before;
 * the answer to a question, and the question of an answer;
+* a yes or a no that has nothing else to say ("Sim! Custa R$ 95."), with the sentence that said what of;
 * what a sentence that goes was TAKING BACK. "It opens on Friday. That day there is no class at 14h."
   says less without its second sentence than it did, and may say the opposite;
 * the items under a heading that denies them ("Cancelled on 5/10"), and that heading with its items.
@@ -23,7 +24,7 @@ from __future__ import annotations
 import re
 import unicodedata
 
-from cogno_soma.reply._in_digits import day_names
+from cogno_soma.reply._in_digits import day_names, in_digits
 from cogno_soma.reply._passages import AFTER_A_STOP, SHORT_ITEM, plain
 
 __all__ = ["asks", "denies", "leans", "narrows", "refers_back", "with_what_goes"]
@@ -52,6 +53,14 @@ _NARROWS_IN_TWO = frozenset({"na verdade", "a menos", "a nao", "ou melhor", "or 
                              "en realidad", "a excecao", "com excecao"})
 _LEANS_IN_TWO = frozenset({"por isso", "caso contrario", "por eso", "de lo", "por tanto"})
 _AN_ANSWER = re.compile(r"^\W*(?:no|nope|yes|n[aã]o|sim|s[ií])\W*(?:[,.!;:]|$)", re.IGNORECASE)
+
+# What agrees or refuses and says nothing else: a word on its own, or one of these few.
+_A_YES_OR_A_NO = re.compile(
+    r"^\W*(?:(?:sim|nao|si|no|nope|yes|yeah|yep|yup|claro|sure|corre[ct]*o?|exat[oa]|exatamente|exacto|exactamente|exactly|right|"
+    r"absolutely|certainly|definitely|indeed|certo|cierto|certamente|justamente|perfeito|perfecto|perfect|positivo|negativo|"
+    r"efectivamente|confirmado|confirmed|ok|okay|true|isso|eso)\W*(?:[,.!;:]|$)"
+    r"|(?:claro que (?:sim|si|nao|no)|com certeza|sem duvida|isso (?:mesmo|ai)|eso mismo|por supuesto|desde luego|of course|"
+    r"that\W?s (?:right|correct|true)|e isso|(?:tem|temos|pode|ha|e|da|abre|abrimos) sim)\b)")
 
 # What points back from anywhere in a sentence. The demonstratives of what is near ("this week") point
 # at now, and are left out.
@@ -158,6 +167,24 @@ def _exclaims(passage: str) -> bool:
             and not any(char.isdigit() for char in passage))
 
 
+def _names_a_value(passage: str) -> bool:
+    return any(char.isdigit() for char in in_digits(passage)) or bool(day_names(passage))
+
+
+def _only_answers(passage: str) -> bool:
+    """"Sim!", "Of course, Bia.": a yes or a no, and not what of."""
+    return (len(passage.split()) < SHORT_ITEM and _A_YES_OR_A_NO.match(plain(passage)) is not None
+            and not asks(passage) and not _names_a_value(passage))
+
+
+def _next_that_says(parts: "list[str]", at: int) -> int:
+    """The passage after ``at`` that is no exclamation of a few words, or ``at`` when there is none."""
+    after = at + 1
+    while after < len(parts) and _exclaims(parts[after]):
+        after += 1
+    return after if after < len(parts) else at
+
+
 def _speaks_of(parts: "list[str]", at: int) -> int:
     """The passage that the one at ``at`` needs: the last one before it that names what it refers to,
     and the one right before when none does. An exclamation of a few words ("How nice!") names nothing."""
@@ -190,13 +217,17 @@ def with_what_goes(parts: "list[str]", gone: "list[bool]") -> "list[bool]":
     needs = {i: _speaks_of(parts, i) for i in range(1, len(parts)) if leans(parts[i]) or refers_back(parts[i])}
     under = [(i, items) for i in range(len(parts)) if (items := _under(parts, i))]
     question = [asks(part) for part in parts]
-    takes_back = [narrows(part) for part in parts]
-    undoes = [i in needs and denies(part) and not _exclaims(parts[needs[i]]) for i, part in enumerate(parts)]
+    explained = {i: _next_that_says(parts, i) for i, part in enumerate(parts)
+                 if _only_answers(part) and not (i and question[i - 1])}
+    takes_back = [narrows(part) and i not in explained for i, part in enumerate(parts)]
+    undoes = [i in needs and i not in explained and denies(part) and not _exclaims(parts[needs[i]]) for i, part in enumerate(parts)]
     before: "list[bool]" = []
     while before != out:                                            # until nothing else has to go
         before = list(out)
         for i in range(1, len(parts)):
             out[i] = out[i] or i in needs and out[needs[i]] or out[i - 1] and question[i - 1]
+        for i, after in explained.items():
+            out[i] = out[i] or out[after]
         for i in range(len(parts) - 1, 0, -1):
             if out[i]:
                 out[i - 1] = out[i - 1] or takes_back[i] or question[i - 1]
