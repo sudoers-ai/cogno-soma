@@ -70,12 +70,11 @@ _SEND_ORDERS = frozenset({
 _ORDER_ALREADY_RE = re.compile(rf"\b(?:{'|'.join(sorted(_SEND_ORDERS))})\s+ja\b(?!\s+ja\b)")
 #: The words of an answer that is nothing but the order, beside those of a yes.
 _ANSWER_WORDS = (_SEND_ORDERS | OBJECT_LINKS | frozenset(map(plain, AFFIRMATIVE_WORDS | YES_COMPANIONS))
-                 | {"agora", "imediatamente", "neste", "nesse", "momento", "melhor"})
+                 | {"imediatamente", "neste", "nesse", "momento", "melhor"})
 _GREETING_RE = re.compile(r"\bbo[am]\s+(?:dia|tarde|noite)\b")
-#: A time or a day: a digit, a part of the day, a day, a repeat, or an hour written out.
+#: A part of the day, a day, a repeat, or an hour written out. A digit is looked for apart.
 _TIME_OR_DAY_RE = re.compile(
-    r"\d"
-    r"|\b(?:manha|tarde|noite|madrugada|cedo|meio[\s-]+dia|meia[\s-]+noite)\b"
+    r"\b(?:manha|tarde|noite|madrugada|cedo)\b"
     r"|\b(?:hoje|amanha|ontem|segunda|terca|quarta|quinta|sexta|sabado|domingo"
     r"|semana|mes|proxim[oa]s?|feriado|dias?)\b"
     r"|\b(?:de\s+novo|outra\s+vez|novamente|repete|repita|tambem)\b"

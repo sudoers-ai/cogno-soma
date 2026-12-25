@@ -87,7 +87,7 @@ WHOLE_YES_PHRASES = frozenset({"sí", "si", "yes", "yes go ahead", "sí adelante
 #: "pode <verb>" with nothing after it: the go-ahead that names no object. The verbs are a closed
 #: set and never "any infinitive": "pode esquecer", "pode esperar" and "pode deixar" have the same
 #: form and mean no. They are generic, so they go ahead with whatever is held.
-_GO_AHEAD_BEFORE = frozenset({"pode", "podes", "podem"})
+_GO_AHEAD_BEFORE = frozenset({"pode"})
 _GO_AHEAD_VERBS = frozenset({"mandar", "enviar", "seguir", "prosseguir", "continuar", "confirmar",
                              "fazer"})
 
@@ -96,7 +96,7 @@ _GO_AHEAD_VERBS = frozenset({"mandar", "enviar", "seguir", "prosseguir", "contin
 #: only when the message says ALL of it.
 _NEVER_A_NAME = frozenset({
     "no", "nem", "sem", "se", "mas", "porém", "talvez", "acho", "quase", "exceto", "menos", "espera",
-    "espere", "peraí", "aguarda", "aguarde", "segura", "calma", "deixa", "deixe", "para",
+    "espere", "peraí", "aguarda", "aguarde", "segura", "calma", "deixa", "deixe",
     "cancele", "desmarque", "antes", "depois", "ainda", "outro",
     "outra", "outros", "outras", "errado", "errada", "troca", "troque", "trocar", "muda", "mude",
     "mudar",

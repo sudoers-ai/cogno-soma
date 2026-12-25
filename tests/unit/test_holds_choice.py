@@ -47,6 +47,8 @@ def test_an_ordinal_picks_when_it_is_all_there_is(text, name):
 def test_the_little_words_around_an_answer():
     assert pick("na 2") == pick("é a 2") == "Ola Brim Teske"
     assert pick("uma 2") == pick("2 x9") == ""
+    four = [*NAMES, "Lia Sousa"]
+    assert pick("2 4", four) == pick("4 2", four) == pick("2 1", four) == pick("2 6", four) == ""
     assert c.asks_again("4", NAMES, **KW) and not c.asks_again("oi", NAMES, **KW)
     assert not c.asks_again("1 x9", NAMES, **KW) and not c.asks_again("uma 2", NAMES, **KW)
 
