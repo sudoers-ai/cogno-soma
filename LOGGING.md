@@ -27,6 +27,7 @@ This library follows the Cogno house rule: **libraries emit, the host configures
   The second is a rule of `cogno_soma.dialogue` that could not be decided, or a store's answer it
   did not accept. The rule took its safe side, and the line says that it did:
   - `cogno_soma.dialogue.checklist`: `checklist_request_unread`.
+  - `cogno_soma.dialogue.satisfaction`: `closing_question_unread`.
 - **INFO** — one line, and it is rare: `scope_block_lifted`. The scope guard refused
   the turn and the turn went on anyway, which a host wants to count.
 - **DEBUG** — everything else, in four families:
@@ -74,6 +75,7 @@ line carries a traceback.
 | `cogno_soma.degradations` | `degradation_undeclared` (`name`) | WARNING | a degradation was recorded under a name the application's registry does not declare — kept, but flagged |
 | `cogno_soma.degradations` | `degradation_record_failed` (`name`) | WARNING | recording a degradation raised and was swallowed; a recorder must never cost a turn its reply |
 | `cogno_soma.dialogue.checklist` | `checklist_request_unread` (`error`) | WARNING | the host's predicate "does this message ask for somebody else?" raised; the message closed no item |
+| `cogno_soma.dialogue.satisfaction` | `closing_question_unread` (`error`) | WARNING | deciding whether to ask the closing question raised; the reply went out without it |
 
 `turn_blocked` is emitted from two places, the PII gate and the scope guard, with the same
 fields. It has one row.
