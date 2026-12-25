@@ -127,3 +127,13 @@ def test_what_is_left_is_whole_sentences_and_no_negation_is_lost():
         assert changed and stamp["withheld"] == 1 and reply == f"{left}\n\n{READS}"
         count += 1
     assert count == 1200 and wh.withheld_this_turn(ctx.metadata)
+
+
+@pytest.mark.parametrize("text,count", [
+    ("Sim. Traga argila.", 2), ("Fale com a Ana. Traga argila.", 2), ("Fale com o Igor. Traga argila.", 1),
+    ("Fale com o Xisto. Traga argila.", 2), ("Fica na bldg. Azul agora. Traga argila.", 2),
+    ("Itens:\n\num\n\nTraga a argila seca agora.", 1),
+    ("Itens:\n\num\n\nTraga a argila bem seca agora.", 2),
+], ids=str)
+def test_where_a_short_word_and_a_short_paragraph_end(text, count):
+    assert len(passages(text)) == count

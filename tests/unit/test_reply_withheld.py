@@ -174,6 +174,12 @@ def test_a_name_that_opens_both_sentences_may_be_one():
     assert run(ctx)[1] == f"Hi! Bring clay.\n\n{READS}"
 
 
+def test_a_name_with_a_number_grounds_no_amount():
+    ctx = turn(read("x"), reply="Hi! It is $ 95.", critique="$ 95?")
+    assert wh.withhold_rejected_claims(ctx, spec(), already_replaced=False, contact="",
+                                       known_names=["Studio 95"]) is True
+
+
 def test_a_name_the_application_vouches_for_stays():
     reply = "Hi, Bia! The class is $ 95."
     critique = "The reply tells Bia $ 95, which is in no result"
@@ -378,7 +384,8 @@ def test_what_counts_as_a_quantity():
 
 
 @pytest.mark.parametrize("factors,target,derived", [
-    ([("unit", Decimal(3), "h")], 240, True), ([("unit", Decimal(3), "h"), ("unit", Decimal(2), "d")], 480, True),
+    ([("unit", Decimal(3), "h")], 240, True), ([("unit", Decimal(3), "h")], 720, False),
+    ([("unit", Decimal(3), "h"), ("unit", Decimal(2), "d")], 480, True),
     ([("unit", Decimal(3), "h"), ("unit", Decimal(2), "d")], 160, True), ([("pct", Decimal(3))], 240, False),
     ([("unit", Decimal(n), "d") for n in range(2, 14)], 1040, True),
     ([("unit", Decimal(n), "d") for n in (*range(2, 14), 17)], 80 * 17, False),    # over the ceiling
