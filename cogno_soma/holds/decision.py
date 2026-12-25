@@ -61,7 +61,7 @@ from cogno_soma.holds._reading import (AFFIRMATIVE_WORDS, DIRECTIONS, DOUBT_EMOJ
                                        NEGATIVE_WORDS, OBJECT_LINKS, THIS, TYPED_WORD_RE, YES_COMPANIONS,
                                        call_parts, has_held_back_mark, has_number,
                                        has_question_mark, has_refusal_mark, has_unread_letter,
-                                       held_rows, is_count, points_elsewhere, raw_parts,
+                                       held_rows, is_count, plain, points_elsewhere, raw_parts,
                                        refusal_words, split, words_of)
 from cogno_soma.holds.facts import CallFacts, ClockReading, ClockSpans, Fold, Tokenizer
 from cogno_soma.holds.immediacy import overrides_the_schedule
@@ -120,6 +120,14 @@ _NEVER_A_NAME = frozenset({
     "dezenove", "vinte", "trinta", "quarenta", "cinquenta", "sessenta", "setenta", "oitenta",
     "noventa", "cem", "cento", "duzentos", "trezentos", "quatrocentos", "quinhentos", "seiscentos",
     "setecentos", "oitocentos", "novecentos", "mil", "meia", "metade", "dobro"})
+
+#: A name that opens with one of these is somebody that belongs to another: "Mãe da Ana" is not Ana. Folded,
+#: in the languages a record is described in.
+_SOMEBODYS = frozenset("""
+    mae pai filho filha irmao irma avo tio tia primo prima neto neta sobrinho sobrinha esposo esposa marido mulher
+    namorado namorada noivo noiva sogro sogra genro nora cunhado cunhada padrasto madrasta enteado enteada padrinho
+    madrinha amigo amiga vizinho vizinha responsavel mother father mom dad son daughter brother sister wife husband
+    madre padre hijo hija hermano hermana abuelo abuela""".split())
 
 #: How many words a bare yes may have.
 BARE_MAX_WORDS = 4
@@ -572,22 +580,54 @@ def _goes_to_its_name(call: Any, rules: HoldRules) -> bool:
     return bool(target) and target == (rules.object_args.get(tool) or target)
 
 
+#: Stands where the WHOLE held name was said. A private-use character: nobody types it.
+_WHOLE = "\ue000"
+
+
 def _said_short(text: str, name: "list[str]", names: "Collection[str]", rules: HoldRules) -> str:
-    """``text`` with ``name``, when it is there WHOLE, cut to one word of ``names``: the rest of it
-    ("Sala 12", "Turma de Sexta") is then no number and no day of the message."""
+    """``text`` with ``name``, when it is there WHOLE, cut to :data:`_WHOLE`: a part of it ("Sala 12",
+    "Turma de Sexta") is then no number and no day of the message."""
     typed = [(w, m) for m in TYPED_WORD_RE.finditer(text) for w in split(m.group(), rules.tokens)]
     said = [w for w, _m in typed]
     at = next((i for i in range(len(said)) if said[i:i + len(name)] == name), -1)
     if not names or at < 0 or rules.folded(NEGATIVE_WORDS | NEGATION_ADVERBS) & set(name):
         return text
-    kept = next(m for w, m in typed[at:] if w in names)
-    return text[:typed[at][1].start()] + kept.group() + text[typed[at + len(name) - 1][1].end():]
+    return f"{text[:typed[at][1].start()]}{_WHOLE}{text[typed[at + len(name) - 1][1].end():]}"
+
+
+def _words_said(text: str, rules: HoldRules) -> "list[str]":
+    """The words of ``text``, :data:`_WHOLE` being one."""
+    pieces = [split(piece, rules.tokens) for piece in text.split(_WHOLE)]
+    return pieces[0] + [w for piece in pieces[1:] for w in (_WHOLE, *piece)]
+
+
+def _first_of(name: "list[str]", names: "Collection[str]") -> str:
+    """The word a held name is known by: the first of its words that is one of ``names``. Not the "o" of
+    "O Clube", nor the "3" of "3 Amigos"."""
+    return next((w for w in name if w in names), "")
+
+
+def _names_somebody_else(words: "list[str]", name: "list[str]", names: "Collection[str]") -> bool:
+    """Is a word of the held name said without the first one? "Ana" is not "Mãe da Ana", and "a Reis" is not
+    "Ana Reis". What is said has to open with the first word of the name and go on in its order; a word in
+    the middle may be left out."""
+    first, at = _first_of(name, names), -1            # at: where in the name the words said so far are
+    for word in words:
+        if word in names and word != _WHOLE:
+            if at < 0 or word not in name[at + 1:]:
+                if word != first:
+                    return True
+                at = -1
+            at = name.index(word, at + 1)
+        elif at < 0 or word not in name[at + 1:]:
+            at = -1
+    return False
 
 
 def _restates(raw: str, held: "Sequence[Any]", rules: HoldRules, *, values: bool) -> bool:
     """:func:`restates_the_hold`. With ``values``, the numbers of the held call may be said too."""
     if (has_question_mark(raw) or has_held_back_mark(raw) or refusal_words(raw) & NEGATION_ADVERBS
-            or not all(split(w, rules.tokens) for w in TYPED_WORD_RE.findall(raw))
+            or _WHOLE in raw or not all(split(w, rules.tokens) for w in TYPED_WORD_RE.findall(raw))
             or len(split(_NUMBER_RE.sub(" ", raw), rules.tokens)) > RESTATED_MAX_WORDS):
         return False
     calls = [call_parts(c) for c in held or ()]
@@ -597,15 +637,21 @@ def _restates(raw: str, held: "Sequence[Any]", rules: HoldRules, *, values: bool
     sends, delivers = len(calls) == 1 and kinds == {SEND}, _all_deliver(held, rules)
     if cl.ties_another_thing(raw, delivers=delivers):
         return False
+    imperatives, nouns = (rules._imperatives, rules._nouns) if sends else (frozenset(), frozenset())
     name = _name_of(held[0], rules) if len(calls) == 1 else []
     names = {w for w in name if w.isalpha()} - rules._never_a_name
+    names -= nouns - {_first_of(name, names)}
     said = _said_short(raw, name, names, rules)
     if values:
         said = _without_the_held_numbers(said, held, rules)
-    words = split(_IS_RE.sub("ser", unicodedata.normalize("NFC", said)), rules.tokens)
-    imperatives, nouns = (rules._imperatives, rules._nouns) if sends else (frozenset(), frozenset())
+    words = _words_said(_IS_RE.sub("ser", unicodedata.normalize("NFC", said)), rules)
+    names |= {_WHOLE} & set(words)
     if (not words or words[0] not in rules._yes | imperatives
             or points_elsewhere(words, names)):
+        return False
+    # A record goes to nobody and is named by its description: any word of "aula da Ana" says which one it is.
+    described = kinds == {RECORD} and plain(_first_of(name, names)) not in _SOMEBODYS
+    if not described and _names_somebody_else(words, name, names):
         return False
     named, parts = False, []
     for before, word in zip(["", *words], words):

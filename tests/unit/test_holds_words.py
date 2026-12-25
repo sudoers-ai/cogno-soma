@@ -78,8 +78,8 @@ def test_a_word_that_ties_the_object(word):
 
 @pytest.mark.parametrize("word", DIRECTIONS)
 def test_a_word_that_points_at_somebody(word):
-    assert step(f"manda {word} Sala Azul") == step(f"manda {word} a Azul") == d.HOLD_RELEASE
-    assert step(f"manda {word} mensagem") == step(f"sim, {word}") == d.HOLD_CARRY
+    assert step(f"manda {word} Sala Azul") == step(f"manda {word} a Sala") == d.HOLD_RELEASE
+    assert step(f"manda {word} a Azul") == step(f"manda {word} mensagem") == step(f"sim, {word}") == d.HOLD_CARRY
     assert step(f"sim, para, {word} a Sala Azul") == d.HOLD_CARRY
 
 
