@@ -13,6 +13,7 @@ from types import MappingProxyType, SimpleNamespace
 
 import pytest
 
+from cogno_anima.security.detector import BRAZIL_PATTERNS, INTERNATIONAL_PATTERNS, US_PATTERNS
 from cogno_anima.types import ToolExecution
 from cogno_soma.dialogue import answer_cache
 from cogno_soma.dialogue.answer_cache import (FAILURE_STEPS, SERVED_AT_KEY, AnswerCache, AnswerHit,
@@ -618,6 +619,7 @@ PERSONAL = {
                 "meu endereço é Flores 120", "01310-100", "12 Garden Street", "12B Old Garden Road",
                 "221 Baker St", "Garden Street 12", "5 Oak Avenue", "apt 4", "calle Mayor 5",
                 "Calle del Sol", "carrera 7 # 12", "Avda. Mayor, 5"],
+    "machine": ["192.0.2.7", "token: abcd1234", "sk-abcdefghij0123456789"],
     "e-mail": ["ana@example.com", "ana @ example.com", "@ana.pots", "ana arroba example ponto com"],
 }
 NOBODYS = ["The shop sells clay pots.", "R$ 1.500,00 em 12 vezes", "R$ 1.500.000,00", "sala 204, 3 alunos",
@@ -645,6 +647,32 @@ async def test_personal_data_is_not_stored_in_the_reply_nor_in_the_question(valu
 async def test_a_number_that_is_nobodys_is_no_personal_data(value):
     assert has_personal_data(value) is False
     assert await cache().store(ANA, "price of a pot", finished_turn(value or "Clay.")) is True
+
+
+# How the documents call what the detector finds. A type that is not here is one they do not tell of.
+FORMATS = {"EMAIL": "e-mail address", "IP_ADDRESS": "IP address", "CREDIT_CARD": "card", "CREDENTIAL": "password",
+           "NATIONAL_ID": "document", "COMPANY_ID": "document", "PHONE": "telephone", "ADDRESS": "postal code",
+           "BANK_ACCOUNT": "account"}
+
+
+@pytest.mark.parametrize("name, begins, ends", [
+    ("docs/HOST_INTEGRATION.md", "**What is never stored.**", "**A store of your own**"),
+    ("CHANGELOG.md", "  - `answer_cache`:", "  - `consult`:")], ids=["the guide", "the changelog"])
+def test_the_documents_tell_which_formats_are_not_stored_and_that_the_rest_may_be(name, begins, ends):
+    told = (Path(__file__).parents[2] / name).read_text(encoding="utf-8").split(begins, 1)[1].split(ends, 1)[0]
+    told = " ".join(told.split())
+    for kind in {pattern.pii_type for pattern in (*INTERNATIONAL_PATTERNS, *BRAZIL_PATTERNS, *US_PATTERNS)}:
+        assert FORMATS[kind] in told, kind
+    for shape in ("FORMATS", '"@"', "eight digits or more", "birth", "plate", "may be stored"):
+        assert shape in told, shape
+
+
+async def test_what_has_no_format_is_stored_for_the_person_who_asked_and_nobody_else():
+    for reply in ("Your knee needs rest.", "Bruno owes $45.", "Yes, Carla is your sister."):
+        mine = cache()
+        assert await mine.store(ANA, "What did the notes say?", finished_turn(reply)) is True
+        assert (await mine.lookup(ANA, "What did the notes say?")).response == reply
+        assert await mine.lookup(replace(ANA, contact_id="bruno"), "What did the notes say?") is None
 
 
 @pytest.mark.parametrize("risk, stored", [("NONE", True), ("LOW", False), ("MEDIUM", False), ("HIGH", False),

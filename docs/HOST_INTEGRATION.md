@@ -840,8 +840,16 @@ needs a binary collation, and an answer to another question is refused.
   Any hour counts, because no word tells the hours of every day from those of today. So the opening
   hours are never answered from here. "Good morning" and "have a nice weekend" count too, wherever
   they are in the reply. If your persona greets by the hour in every reply, nothing is stored.
-- Personal data, in the reply or in the question. The telephone and the address of the shop are a
-  telephone and an address. A name is not looked for: refuse it in `my_policy` if it matters.
+- A reply or a question with one of these FORMATS in it, whoever it belongs to (the telephone and the
+  address of the shop count):
+  - an e-mail address, or any "@"; an IP address;
+  - a telephone, also spelled out: five digits in words, one after the other;
+  - eight digits or more in a row, with spaces, dashes, dots or slashes between them or none;
+  - a document (CPF, CNPJ, RG, SSN, passport), an account, a plate, a code, a PIN or a birth, by its
+    word with a number after it or by its shape; a payment card, and "ending in" with four digits;
+  - a password, an access key, a token or a Pix key;
+  - a street or a neighbourhood with its number or its name, a postal code, and a number of a house, a
+    block, a floor, an apartment, an order or a booking.
 - A reply of more than 4,096 characters: it is not read.
 - What `my_policy` refuses. It sees the finished turn and has to return `True`. Refuse there a reply
   that admits a failure ("I could not find it") and one that promises something ("I will let you
@@ -849,6 +857,12 @@ needs a binary collation, and an answer to another question is refused.
 
 These lists are words of Portuguese, English and Spanish, and no list is complete. In another
 language, refuse in `my_policy`.
+
+**What may be stored.** Everything else the contact was told, and it may be personal. "Your knee needs
+rest", a name or a balance has none of those formats. What keeps it from others is the scope, not the
+text: the id of the contact is in the key, an entry is served only under the key it was stored with,
+and the hit is checked again when it comes back. So the store holds words about people. Give it the
+access and the deletion you give the transcript, and refuse in `my_policy` what must not be kept.
 
 **A store of your own** returns, in `AnswerHit`, the `scope` and the `question` the entry was stored
 under and its `stored_at` in epoch seconds. A hit with another of the two, or without the time, is

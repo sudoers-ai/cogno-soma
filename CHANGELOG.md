@@ -23,8 +23,11 @@
       that the next message is not taken for a first one.
     - Never stored: a turn that wrote, was not approved, was cut short or called a tool the host did
       not list; a reply that is true for a while (any hour is, and so is a "good morning"); the reply
-      to a message that only greets; a reply of more than 4,096 characters; personal data, in the reply or in
-      the question.
+      to a message that only greets; a reply of more than 4,096 characters.
+    - Never stored either, in the reply or in the question: some FORMATS. An e-mail address or an "@", a
+      telephone, eight digits or more in a row, a document, a card, an account, a password, a key, an IP
+      address, a plate, a birth, an address or a postal code. Any other personal data may be stored, for
+      the person who asked and nobody else: the contact is in the key and is checked again in a hit.
     - `AnswerCache.invalidate` drops every answer of a company.
   - `consult`: does this turn ask a second agent before it answers? The refused level of sensitive
     data is a threshold.

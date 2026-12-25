@@ -41,15 +41,19 @@ are the only freedoms. An accent, a capital inside, a comma, a sign or a digit i
 the answer to it may be another answer. So a paraphrase runs the turn. No model is asked how close two
 questions are: "room for 2 students" is as close as it gets to "room for 3 students".
 
-**What is stored.** Only a turn that did nothing and says nothing of a person. :func:`safe_to_store`
-refuses a turn that wrote (on ANY attempt of the correction loop, not only on the one that survived),
-that holds something for confirmation, that was blocked, not approved, cut short or handed to a person,
-or that carries one of the host's ``forbidden_keys``. It refuses one that called a tool, on any attempt, unless the host lists that tool
-in ``cacheable_tools`` and the call worked: what a tool reads is a balance or somebody's appointments
-until the host says that it is not. It refuses personal data, in the reply or in the question
-(:func:`has_personal_data`), and a reply that says "today", "in 40 minutes" or "until six"
-(:func:`speaks_of_a_moment`), which is about another moment when it is said again; a question that says
-so is not used either. ``cacheable`` is the host's own policy, required, and it can only refuse more.
+**What is stored.** Only a turn that did nothing. :func:`safe_to_store` refuses a turn that wrote (on ANY
+attempt of the correction loop, not only on the one that survived), that holds something for
+confirmation, that was blocked, not approved, cut short or handed to a person, or that carries one of the
+host's ``forbidden_keys``. It refuses one that called a tool, on any attempt, unless the host lists that
+tool in ``cacheable_tools`` and the call worked: what a tool reads is a balance or somebody's
+appointments until the host says that it is not. It refuses the FORMATS of personal data that
+:func:`has_personal_data` lists, in the reply or in the question, and a reply that says "today", "in 40
+minutes" or "until six" (:func:`speaks_of_a_moment`), which is about another moment when it is said again;
+a question that says so is not used either. ``cacheable`` is the host's own policy, required, and it can
+only refuse more.
+
+A stored reply may still say something personal in words of no such format: a name, an illness, a
+balance. It is only ever served to the person who asked, by the scope. Whoever can read the store reads it.
 
 **What a failure costs.** The store being down is a miss, or an answer not stored, never the contact's
 turn. A line names the step and the class of the exception, never the question, the scope or what the
@@ -512,7 +516,8 @@ _WHERE_OR_WHO = re.compile(rf"""
 
 def has_personal_data(message: Any) -> bool:
     """Is there something in this text that may be somebody's? What ``cogno_anima``'s own detector finds,
-    whatever its risk (a document, a card, a phone, an e-mail, a postal code, a password), and the shapes
+    whatever its risk (a document, a card, a phone, an e-mail, a postal code, a password, an access key, a
+    Pix key, an IP address), and the shapes
     it does not know: eight digits or more with spaces, dashes or the like between them, a street or a
     house with its number or its name, a document, an account, a telephone or a birth with a number after
     it, and an "@".
