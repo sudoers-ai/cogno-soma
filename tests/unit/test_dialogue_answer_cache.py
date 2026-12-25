@@ -247,6 +247,16 @@ async def test_a_company_can_take_back_everything_that_was_said_in_its_name():
             set(tenants) - {gone})
 
 
+async def test_a_store_forgets_the_scopes_that_start_with_the_text_and_no_other():
+    store = shelf()
+    for scope in ("ab", "a", "ba", "b"):
+        await store.put(scope, [1.0], text="opening hours", response="r")
+    await store.invalidate("a")
+    there = [scope for scope in ("ab", "a", "ba", "b")
+             if await store.lookup(scope, [1.0], text="opening hours", threshold=0.5)]
+    assert there == ["ba", "b"]
+
+
 @pytest.mark.parametrize("nobody", NOBODY, ids=repr)
 async def test_nobody_is_no_company_to_take_anything_back(nobody):
     with pytest.raises(ValueError, match="tenant_id"):
@@ -435,11 +445,13 @@ def test_calls_that_cannot_be_read_allow_nothing(carrier):
 
 # Invented numbers. The documents have the check digits of a document, unless it is said that not.
 PERSONAL = ["529.982.247-25", "52998224725", "529 982 247 25", "529.982.247/25", "529.982.247-26",
-            "11.222.333/0001-81", "219-09-9999", "ana@example.com", "(11) 97000-1111", "+55 11 97000-1111",
+            "10/12 529 982 247 25", "529 982 247 25 10 30", "5 2 9 9 8 2 2 4 7 2 5", "11 222 333 0001 81",
+            "11.222.333/0001-81", "219-09-9999", "ana@example.com", "(11) 97000-1111",
             "97000-1111", "11970001111", "01310-100", "4111 1111 1111 1111", "senha: girassol",
             "123e4567-e89b-42d3-a456-426614174000"]
 NOBODYS = ["The shop opens at nine.", "R$ 1.500,00 em 12 vezes", "de 10/12/2030 a 15/12/2030, das 10h às 12h",
-           "sala 204, 3 alunos", "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11", "", None, "a loja da Ana"]
+           "sala 204, 3 alunos", "529 982 247 26", "10/12/2030 - 15/12/2030",
+           "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11", "", None, "a loja da Ana"]
 
 
 @pytest.mark.parametrize("value", PERSONAL)
@@ -600,6 +612,7 @@ async def test_the_same_words_are_the_same_question_however_they_are_typed():
     ("minha avó vem", "minha avô vem"), ("no, open the shop", "no open the shop"),
     ("não. Abre?", "Não abre?"),
     ("its price", "it's price"), ("aulas 5 - 8", "aulas 5, 8"), ("aulas 5 - 8", "aulas 5 8"),
+    ("aulas 5 , - 8", "aulas 5 8"),
     ("sala -5", "sala 5"), ("dose .5 mg", "dose 5 mg"), ("tela 5'", "tela 5"), ("tela 5'", 'tela 5"'),
     ("a b", "b a"), ("a b", "a"), ("a", "a a"), ("", ""), ("?", "?"), (None, None), ("...", ""), ("a", None)],
     ids=ascii)
@@ -608,7 +621,7 @@ def test_what_changes_the_question_changes_the_answer(one, other):
 
 
 @pytest.mark.parametrize("one, other", [
-    ("minha avó vem", "minha avo vem"), ("aulas 5-8", "aulas 5 - 8"), ("sala 5?", "Sala 5"),
+    ("minha avó vem", "minha avo vem"), ("aulas 5-8", "aulas 5 - 8"), ("aulas 5 , - 8", "aulas 5,-8"), ("sala 5?", "Sala 5"),
     ("30cm", "30 CM"),
     ("oi, no sábado abre?", "oi no sabado abre"), ("a aula é boa? não", "a aula é boa, não?"),
     ("Voce\u0302 vende", "você vende"), ("wi-fi", "WI FI"), ("aula 'boa'", "aula boa")], ids=ascii)
@@ -686,7 +699,7 @@ async def test_a_question_asked_again_replaces_the_one_that_was_there():
 
 async def test_a_word_without_accents_that_may_be_two_words_gets_the_closest_answer():
     store = shelf()
-    await store.put("s", [1.0, 0.0], text="minha avó vem", response="she")
+    await store.put("s", [1.0, 0.0], text="minha avó vem", response="she", stored_at=NOW - 1)
     await store.put("s", [0.0, 1.0], text="minha avô vem", response="he")
     for vector, response in (([0.9, 0.5], "she"), ([0.5, 0.9], "he")):
         assert (await store.lookup("s", vector, text="minha avo vem", threshold=0.5)).response == response

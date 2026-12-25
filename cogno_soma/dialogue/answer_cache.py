@@ -407,7 +407,7 @@ def speaks_of_a_moment(message: Any) -> bool:
 
 
 _DETECTOR = default_detector(extra=US_PATTERNS)
-_BETWEEN_DIGITS = re.compile(r"(?<=\d)[\s./-]+(?=\d)")
+_GROUPS_OF_DIGITS = re.compile(r"\d+(?:[\s./-]+\d+)+")
 
 
 def has_personal_data(message: Any) -> bool:
@@ -415,12 +415,26 @@ def has_personal_data(message: Any) -> bool:
     a card, a phone, an e-mail, a postal code, a password.
 
     A number with the shape of a document counts when its check digit is wrong, because one digit
-    typed wrong does not make it nobody's, and so does a document written with other separators
-    ("529 982 247 25"). The phone of the shop is a phone. A name is not looked for, and neither is
+    typed wrong does not make it nobody's, and so does a document whose digits are grouped in some
+    other way ("529 982 247 25"), if the check digit is right. The phone of the shop is a phone. A name is not looked for, and neither is
     the document of a country the detector does not know: that is the host's policy to refuse."""
     written = _text(message)
     return bool(_DETECTOR.detect(written) or _DETECTOR.checksum_rejected(written)
-                or _DETECTOR.detect(_BETWEEN_DIGITS.sub("", written)))
+                or any(map(_hides_a_document, _GROUPS_OF_DIGITS.findall(written))))
+
+
+def _hides_a_document(run: str) -> bool:
+    """Is there a document of 11 or 14 digits in this run of numbers, with others beside it or not?"""
+    groups = re.findall(r"\d+", run)
+    for first in range(len(groups)):
+        digits = ""
+        for group in groups[first:]:
+            digits += group
+            if len(digits) in (11, 14) and _DETECTOR.detect(digits):
+                return True
+            if len(digits) >= 14:
+                break
+    return False
 
 
 def safe_to_store(ctx: PipelineContext, *, forbidden_keys: "Collection[str]",
