@@ -19,8 +19,9 @@ CLOSED list of names the question showed. No proposal, no call, no tool.
 an ordinal, a number, an affirmative or a filler of one or two letters. One word outside that may be
 asking for something else, and running the old request would throw it away.
 
-**A name and a place that disagree pick nobody.** "a 2" over "Sala 2" and "Sala 1" is the first by its
-name and the second by its place, so it is asked again.
+**A name and a place that disagree pick nobody.** "a 2" and "sim, a 2" over "Sala 2" and "Sala 1" are the
+first by its name and the second by its place, so it is asked again. A number is compared whole, and is a
+place only when no listed name has it: "turma 2" is not "Turma 12", wherever that one is in the list.
 
 A record is read for at most :data:`MAX_TURNS` turns inside the caller's clock, and one that cannot be
 read is no record.
@@ -87,7 +88,11 @@ class ChoiceWords:
 
     @cached_property
     def _closed(self) -> "frozenset[str]":
-        return self._read(self.ordinals) | self._read(AFFIRMATIVE_WORDS)
+        return self._read(self.ordinals) | self._yes
+
+    @cached_property
+    def _yes(self) -> "frozenset[str]":
+        return self._read(AFFIRMATIVE_WORDS)
 
     @cached_property
     def _negations(self) -> "frozenset[str]":
@@ -157,13 +162,55 @@ def _only_the_answer(text: str, names: "Sequence[str]", words: ChoiceWords) -> b
     return any(said) and all(s or (len(w) <= 2 and w.isalpha()) for w, s in zip(typed, said))
 
 
+def _points_at(typed: "Sequence[str]", name: str, listed: "Sequence[str]", words: ChoiceWords) -> bool:
+    """Does every word of the message point at ``name``, and at no other listed one?
+
+    A search answers with the best match, and a word it did not use may say another option. So each word
+    that is no affirmative and no short filler is one of the name, and together they are of no other,
+    unless the name is there whole. A number or an ordinal of the name that stands alone has to be its
+    place too, when the list has that place. One that is not of the name can only be the mark of the list
+    before the whole name ("3 - Runo Teske")."""
+    own = typed_words(name, words.tokens)
+    others = [set(typed_words(n, words.tokens)) for n in listed if n != name]
+    size, place = len(own), listed.index(name)
+
+    def counts(word: str) -> bool:
+        return word.isdigit() or word in words.ordinals
+
+    pairs = {pair for pair in zip(own, own[1:]) if not all(map(counts, pair))}
+
+    def beside_the_name(i: int) -> bool:
+        """Is the word said right before or after another of the name, as the name has them?"""
+        return tuple(typed[i:i + 2]) in pairs or i > 0 and tuple(typed[i - 1:i + 1]) in pairs
+
+    at = -1 if all(map(counts, own)) else next(
+        (i for i in range(len(typed)) if list(typed[i:i + size]) == own), -1)
+    of_it = set()
+    for i, word in enumerate(typed):
+        if at <= i < at + size and at >= 0:
+            continue
+        if counts(word):
+            its_place = words.ordinals.get(word, -1)            # -1: a number that is no place
+            if word in own:
+                if not beside_the_name(i) and its_place not in (-1, place) and its_place < len(listed):
+                    return False
+            elif not i < at or its_place != place or any(word in other for other in others):
+                return False
+        elif word not in own or (len(word) <= 2 and not beside_the_name(i)):
+            if word in words._yes or (len(word) <= 2 and word.isalpha()):
+                continue
+            return False
+        of_it.add(word)
+    return at >= 0 or bool(of_it) and not any(of_it <= other for other in others)
+
+
 def chosen(text: str, names: "Sequence[str]", *, words: ChoiceWords, max_names: int,
            min_names: int = 2, search_name: "Optional[SearchName]" = None) -> str:
     """The ONE listed name this message picks, or ``""``. Never raises.
 
     First by name, with your ``search_name`` (:class:`~cogno_soma.holds.facts.SearchName`); with
     ``None``, only a name typed exactly as it was listed is found. A search in doubt picks nobody, and
-    so does a name the message puts in another's place. When no name is found, by an ordinal, if the
+    so does a message with a word or a number of another option. When no name is found, by an ordinal, if the
     message is just the ordinal: "a segunda" picks, "manda na segunda" is a weekday and does not. Any
     word of a listed name in it picks nobody then: "a 2" over "Sala A" and "Sala B" may be either.
     ``min_names=1`` accepts a list of one."""
@@ -175,13 +222,13 @@ def chosen(text: str, names: "Sequence[str]", *, words: ChoiceWords, max_names: 
         outcome, name = found_by_name(said, [(n, n) for n in listed], query=said,
                                       search_name=search_name)
         typed = typed_words(said, words.tokens)
+        if outcome != NOT_FOUND:
+            return name if name and _points_at(typed, name, listed, words) else ""
+        if words._read(listed).intersection(typed):
+            return ""
         bare = all(w in words.ordinals or (len(w) <= 2 and w.isalpha()) for w in typed)
         places = ({words.ordinals[m] for m in words._ordinal_re.findall(words.fold(said))}
                   if bare else set())
-        if outcome != NOT_FOUND:
-            return "" if any(listed[p] != name for p in places if p < len(listed)) else name
-        if words._read(listed).intersection(typed):
-            return ""
         if len(places) == 1 and max(places) < len(listed):
             return listed[places.pop()]
     except Exception:      # noqa: BLE001 — an answer nobody can read picks nobody

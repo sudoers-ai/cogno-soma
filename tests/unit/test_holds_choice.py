@@ -111,7 +111,8 @@ def test_a_name_and_a_place_that_disagree_pick_nobody(text, names, by_name):
     search = names_search({text: by_name})
     assert pick(text, names, search_name=search) == "" and search.asked
     assert c.asks_again(text, names, search_name=search, **KW)
-    assert pick("sim " + by_name, names, search_name=names_search({"sim " + by_name: by_name})) == by_name
+    whole = pick("sim " + by_name, names, search_name=names_search({"sim " + by_name: by_name}))
+    assert whole == ("" if by_name == "2" else by_name)         # a name that is only a number is a place too
 
 
 @pytest.mark.parametrize("text, names, by_name", [
@@ -134,27 +135,89 @@ def by_words(query, entries, *, said=""):
     return SimpleNamespace(outcome="sure", chosen=SimpleNamespace(id=best[0]))
 
 
+def by_rare_words(query, entries, *, said=""):
+    """Another host's search: the one name that is there whole, else the one entry with the most words that
+    not every entry has. It never looks at the words it did not use."""
+    typed, names = tokens(query), [label for _id, label in entries]
+    there = [n for n in names if any(typed[i:i + len(tokens(n))] == tokens(n) for i in range(len(typed)))]
+    there = [n for n in there if not any(n != o and set(tokens(n)) < set(tokens(o)) for o in there)]
+    common = set.intersection(*(set(tokens(n)) for n in names))
+    score = {n: len((set(tokens(n)) - common) & set(typed)) for n in names}
+    best = there or [n for n in names if score[n] == max(score.values()) and score[n]]
+    if len(best) == 1:
+        return SimpleNamespace(outcome="sure", chosen=SimpleNamespace(id=best[0]))
+    return SimpleNamespace(outcome="ask" if best else "none", chosen=None)
+
+
+#: What the message says: a number or an ordinal alone, or one right after a word of a name.
+ALONE = ["", "a ", "sim, a ", "isso, é a "]
+NUMBERS = {"1": 0, "primeira": 0, "2": 1, "segunda": 1, "terceira": 2, "12": None, "21": None}
+
+
+def test_no_number_picks_another_option():
+    """Every list of two or three names that carry numbers, every answer with one, four searches. A number
+    alone picks the name that has it or the option in that place, and nobody when they are two. After a
+    word of a name it is a number of the name, compared whole. In doubt the pick is nobody."""
+    pool = ["Sala 1", "Sala 2", "Sala 12", "Turma 12", "Turma Segunda", "Runo", "2"]
+    seen = picked = asked = 0
+    for names in (list(p) for k in (2, 3) for p in itertools.permutations(pool, k)):
+        for (lead, room), (number, at) in itertools.product(
+                [*((lead, "") for lead in ALONE), ("a ", "sala"), ("sim, a ", "turma"), ("", "turma")], NUMBERS.items()):
+            text = f"{lead}{room} {number}".strip()
+            if room:
+                right = {n for n in names if tokens(n) == [room, number]}
+            else:
+                has = {n for n in names if number in tokens(n)}
+                right = has | ({names[at]} if at is not None and at < len(names) else set())
+                right = right if len(right) == 1 else set()
+            for search in (None, names_search({}), by_words, by_rare_words):
+                got = pick(text, names, search_name=search)
+                seen, picked, asked = seen + 1, picked + bool(got), asked + (not got)
+                assert got == "" or {got} == right, (text, names, got)
+                assert c.asks_again(text, names, search_name=search, **KW) == (
+                    not got and (not room or room in tokens(" ".join(names)))), (text, names)
+    assert seen == 49392 and picked > 10000
+
+
+@pytest.mark.parametrize("text, names, by_name, got", [
+    ("sim, a 2", ["Sala 2", "Sala 1"], "Sala 2", ""), ("sim, a 2", ["Sala 1", "Sala 2"], "Sala 2", "Sala 2"),
+    ("turma 2", ["Turma 12", "Runo"], "Turma 12", ""), ("a turma 2", ["Runo", "Turma 12"], "Turma 12", ""),
+    ("yes, turma 1", ["Turma 12", "Runo"], "Turma 12", ""), ("turma 12", ["Runo", "Turma 12"], "Turma 12", "Turma 12"),
+    ("a Sala 2", ["Sala 2", "Sala 1"], "Sala 2", "Sala 2"), ("a sala 2", ["Sala 2 Azul", "Sala 1"], "Sala 2 Azul", "Sala 2 Azul"),
+    ("1 - Ola Brim", NAMES, "Ola Brim", "Ola Brim"), ("terceira: Runo Teske", NAMES, "Runo Teske", "Runo Teske"), ("2 - Runo Teske", NAMES, "Runo Teske", ""),
+    ("Ola Brim 1", NAMES, "Ola Brim", ""), ("1 - Runo", ["Runo", "Sala 1"], "Runo", ""), ("a terceira, Teske", NAMES, "Runo Teske", ""),
+    ("Ola Brim, Runo", NAMES, "Ola Brim", ""), ("Ola Brim", NAMES, "Ola Brim", "Ola Brim"), ("Brim", NAMES, "Ola Brim", ""),
+    ("Ola Teske", NAMES, "Ola Brim Teske", "Ola Brim Teske"), ("sim, Runo", NAMES, "Runo Teske", "Runo Teske"),
+    ("a sala", ["Sala A", "Sala B"], "Sala A", ""), ("a", ["Sala A", "Sala B"], "Sala A", ""),
+    ("sala a", ["Sala A", "Sala B"], "Sala A", "Sala A"), ("a sala b", ["Sala A", "Sala B"], "Sala B", "Sala B"),
+    ("a 12", ["Turma 12", "Runo"], "Turma 12", "Turma 12"), ("ok", ["Sala A", "Sala B"], "Sala A", "")], ids=repr)
+def test_a_search_is_held_to_every_word_of_the_message(text, names, by_name, got):
+    """Whatever the search answers, a word or a number it did not use may say another option."""
+    assert pick(text, names, search_name=names_search({text: by_name})) == got
+    assert got or c.asks_again(text, names, search_name=names_search({text: by_name}), **KW)
+
+
 def test_no_answer_picks_one_name_against_another():
-    """Every list of two or three hard names, every short answer, three searches: a pick is never the
+    """Every list of two or three hard names, every short answer, four searches: a pick is never the
     name of one option and the place of another."""
     pool = ["Sala 1", "Sala 2", "Sala 3", "Sala A", "Turma Segunda", "Turma Terceira", "2", "O Clube", "Runo"]
     place = {"1": 0, "primeira": 0, "2": 1, "segunda": 1, "terceira": 2}
-    answers = [f"{lead}{word}" for lead in ("", "a ", "é a ") for word in place]
+    answers = [f"{lead}{word}" for lead in ("", "a ", "é a ", "sim, a ") for word in place]
     seen = picked = 0
     for names in (list(p) for k in (2, 3) for p in itertools.permutations(pool, k)):
         for text in answers:
             typed = set(tokens(text))
             at = place[tokens(text)[-1]]
             named = {n for n in names if typed & set(tokens(n))}
-            for search in (None, names_search({}), by_words):
+            for search in (None, names_search({}), by_words, by_rare_words):
                 got = pick(text, names, search_name=search)
                 seen += 1
                 picked += bool(got)
                 assert got in ("", *names[at:at + 1], *(named if at >= len(names) else ())), (text, names)
-                assert got in ("", text) or not named - {got}, (text, names, got)
-                assert got or named or at >= len(names), (text, names)
+                assert got in ("", text) or not {n for n in named if set(tokens(n)) & typed - {"a"}} - {got}, (text, names, got)
+                assert got or named or at >= len(names) or text.startswith("sim"), (text, names)
                 assert c.asks_again(text, names, search_name=search, **KW) is not bool(got)
-    assert seen == 25920 and picked > 5000
+    assert seen == 46080 and picked > 5000
 
 
 def test_a_name_that_is_not_listed_picks_nobody():
