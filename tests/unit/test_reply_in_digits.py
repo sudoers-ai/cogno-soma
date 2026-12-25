@@ -8,8 +8,8 @@ from decimal import Decimal
 
 import pytest
 
-from cogno_soma.reply._in_digits import (announced_prices, day_names, days_of, in_digits,
-                                         without_other_kinds)
+from cogno_soma.reply._in_digits import (announced_prices, day_names, days_of, hours_meant,
+                                         in_digits, without_other_kinds)
 
 
 @pytest.mark.parametrize("text,digits", [
@@ -61,10 +61,10 @@ def test_the_dates(text, digits):
 
 @pytest.mark.parametrize("text,digits", [
     ("às duas e meia da tarde.", "às 14:30 ."), ("2h30 da tarde", "14:30 "), ("8h da noite", "20:00 "),
-    ("2 p.m.", "14:00 "), ("12 am", "0:00 "), ("12 pm", "12:00 "), ("9 da manhã", "9:00 "),
+    ("2 p.m.", "14:00 "), ("12 am", "0:00 am"), ("12 pm", "12:00 "), ("9 da manhã", "9:00 da manhã"),
     ("at half past two", "at 2:30"), ("seven o'clock in the evening", "19:00 "), ("30 pm", "30 pm"),
     ("meio-dia", "12:00"), ("meio dia e meia", "12:30"), ("noon", "12:00"), ("meia-noite", "0:00"),
-    ("dez e quinze da noite", "22:15 "), ("9h e 45 da manhã", "9:45 "),
+    ("dez e quinze da noite", "22:15 "), ("9h e 45 da manhã", "9:45 da manhã"),
     ("das 14 e 15 da tarde", "das 14 e 15 da tarde"), ("de 9 e 10 da noite", "de 9 e 10 da noite"),
     ("uma da tarde", "13:00 "), ("às uma", "às 1:00"), ("uma e meia da tarde", "13:30 "),
     ("one p.m.", "13:00 "), ("one in the afternoon", "13:00 "),
@@ -77,6 +77,16 @@ def test_the_dates(text, digits):
 ], ids=str)
 def test_the_hours(text, digits):
     assert in_digits(text) == digits
+
+
+@pytest.mark.parametrize("text,hour,hours", [
+    ("at 9", 9, (9, 21)), ("às 9:00", 9, (9,)), ("9 da manhã", 9, (9,)), ("9 a.m.", 9, (9,)), ("de manhã, às 9", 9, (9,)), ("à noite, às 9:00", 9, (21,)),
+    ("tonight at 9", 9, (21,)), ("mañana a las 9", 9, (9, 21)), ("por la mañana, a las 9", 9, (9,)), ("Boa noite, é às 9", 9, (9, 21)), ("mais tarde, às 9", 9, (9, 21)),
+    ("Good morning, it is at 9", 9, (9, 21)), ("das 9 da manhã às 5", 9, (9,)), ("das 9 da manhã às 5", 5, (5, 17)), ("de manhã às 9, à noite às 8", 8, (8, 20)),
+    ("das 9 às 20h, à noite", 9, (9, 21)), ("meia-noite", 0, (0,)), ("at 12", 12, (12,)), ("at 14:00", 14, (14,)), ("", 11, (11, 23)),
+], ids=str)
+def test_which_hours_an_hour_may_be(text, hour, hours):
+    assert hours_meant(text)(hour) == hours
 
 
 @pytest.mark.parametrize("text,digits", [

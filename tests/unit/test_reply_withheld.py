@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import itertools
 import logging
+import random
 import time
 from decimal import Decimal
 from types import SimpleNamespace
@@ -233,6 +234,37 @@ def test_a_value_a_read_holds_stays_however_it_is_written(written, cited, found)
 def test_an_hour_of_the_night_is_not_the_one_of_the_day():
     ctx = turn(read("it opens at 2:00"), reply="Hi, Bia! It is at 14:00.", critique="14:00?")
     assert run(ctx)[0] is True
+
+
+class TestAnHourIsTheOneItsSentenceMeans:
+    """"9 in the morning" is not 21:00, and "9 at night" is not 09:00, however far the words are."""
+
+    MORNING = ["às {h} da manhã", "às {h}h da manhã", "de manhã, às {h}", "às {h}, de manhã", "pela manhã, às {h}", "às {h} da madrugada", "at {h} a.m.", "at {h} am",
+               "at {h} in the morning", "in the morning, at {h}", "a las {h} de la mañana", "por la mañana, a las {h}", "às {h}h", "às {h}:00", "{h}:00"]
+    NIGHT = ["às {h} da noite", "às {h}h da noite", "à noite, às {h}", "às {h}h, à noite", "à noite, às {h}:00", "às {h} à noite", "at {h} p.m.", "at {h} at night",
+             "tonight at {h}", "in the evening, at {h}", "a las {h} de la noche", "por la noche, a las {h}", "às {h}, no período noturno"]
+
+    @pytest.mark.parametrize("ways,true", [(MORNING, 0), (NIGHT, 12)], ids=["morning", "night"])
+    def test_the_other_half_of_the_day_does_not_hold_it(self, ways, true):
+        rng = random.Random(4)
+        for way, hour in itertools.product(ways, rng.sample(range(1, 12), 4)):
+            reply = f"Oi! A aula é {way.format(h=hour)}. Traga argila."
+            for found, stays in ((hour + true, True), (hour + 12 - true, False)):
+                for written in (f"{found:02}:00", f"2031-10-05T{found:02}:00:00Z", f"{found}h"):
+                    left = run(turn(read(written), reply=reply, critique=f"{hour}h or {hour + 12}:00 is wrong"))[1]
+                    assert left == (reply if stays else f"Oi! Traga argila.\n\n{READS}"), (way, hour, written)
+
+    @pytest.mark.parametrize("midnight", ["0h", "0:00", "meia-noite", "midnight", "a medianoche"])
+    def test_midnight_is_not_noon(self, midnight):
+        reply = f"Oi! Abre {midnight}. Traga argila."
+        assert run(turn(read("12:00"), reply=reply, critique="0:00 is wrong"))[1] == f"Oi! Traga argila.\n\n{READS}"
+        assert run(turn(read("00:00"), reply=reply, critique="0:00 is wrong"))[0] is False
+
+    @pytest.mark.parametrize("said", ["às 9", "at 9", "a las 9", "às nove e meia", "mañana a las 9", "das 9 da manhã às 5", "das 9 às 8 da noite", "de manhã às 9 e à noite às 8"])
+    def test_an_hour_that_may_be_either_is_held_by_either(self, said):
+        reply = f"Oi! A aula é {said}. Traga argila."
+        for found in ("21:00 21:30 09:00 17:00 20:00",):
+            assert run(turn(read(found), reply=reply, critique="9:00, 9:30, 5:00, 8:00 and 20:00 are wrong")) == (False, reply, NOTHING)
 
 
 @pytest.mark.parametrize("reply,critique", [

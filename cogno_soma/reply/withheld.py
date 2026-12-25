@@ -62,7 +62,7 @@ from cogno_anima import metakeys as mk
 from cogno_anima.verdict import VERDICT_BOOLEAN
 
 from cogno_soma.pipeline import LEDGER_REPAIRS, LEDGER_VERDICT_READ
-from cogno_soma.reply._in_digits import (announced_prices, day_names, days_of,
+from cogno_soma.reply._in_digits import (announced_prices, day_names, days_of, hours_meant,
                                          in_digits, visible)
 from cogno_soma.reply._name_words import NOT_A_NAME
 from cogno_soma.reply._passages import ABBREVIATIONS, passages, plain, without_numbering
@@ -107,7 +107,6 @@ _A_TOTAL = re.compile(r"\b(?:tota(?:l|is|les|ls|liza\w*)|soma\w*|sum\w*|suma\w*|
                       r"altogether|(?:in|ao|en)\s+(?:all|todo|total)|add\w*\s+up)\b")
 _A_WORD = re.compile(r"[^\W\d_]{2,}")
 _TOKEN = re.compile(r"\S+")
-_A_CLOCK = re.compile(r"(?<![\d:.,])(\d{1,2})\s?(?::|h)\s?[0-5]\d(?!\d)", re.IGNORECASE)
 # An abbreviation, where a dot says it is one ("Av. Azul"). "Max" is a name with no dot after it.
 _ABBREVIATED = re.compile(r"([^\W\d_]{2,})\.(?=\s*\S)")
 # A field of a machine's text that is a few words in small letters: ``"teacher": "ana lemos"``.
@@ -328,11 +327,6 @@ def _written(text: str) -> str:
     return in_digits(without_numbering(text))
 
 
-def _clock_hours(text: str) -> "set[int]":
-    """The hours ``text`` writes as a clock shows them: the 2 of "2:00" and of "2h30"."""
-    return {int(hour) for hour in _A_CLOCK.findall(text)}
-
-
 def _numbers(keys: "Iterable[ValueKey]", *, twelve: bool = True) -> "set[Decimal]":
     """The number of each of these values, whatever its unit: the day of a date, the hour of a clock
     time, and, with ``twelve``, that hour as a clock of twelve hours shows it."""
@@ -381,14 +375,21 @@ class _Known(_Read):
         self.numbers |= {Decimal(int(part)) for source in self._sources for key in source.keys
                          if key[0] in ("date", "time") for part in key[1:] if part is not None}
 
-    def says(self, literal: str, key: ValueKey, *, bare: bool, passage: str = "") -> bool:
+    def says(self, literal: str, key: ValueKey, *, bare: bool,
+             meant: "Callable[[int], tuple[int, ...]]" = hours_meant("")) -> bool:
         """``bare``: the value is a number that does not say of what ("on the 5th"), and a number of
-        any kind will do. A price is held by an amount, and never by a day or an hour. "At 2" may be
-        14:00, and the "2:00" that the ``passage`` itself writes is not."""
-        if self.holds(literal, key) or (bare and _numbers([key]) & self.numbers):
+        any kind will do. A price is held by an amount, and never by a day or an hour. An hour is held by
+        one its sentence may mean (:func:`~cogno_soma.reply._in_digits.hours_meant`)."""
+        if bare and _numbers([key]) & self.numbers:
             return True
-        return key[0] == "time" and int(key[1]) < 12 and int(key[1]) not in _clock_hours(passage) and self.holds(
-            literal, ("time", int(key[1]) + 12, key[2]))                # "at 2", read as 14:00
+        clock = key if key[0] == "time" else next((
+            twin for twin in (self._reader.hour_twins(key) if key[0] == "unit" else ()) if twin[0] == "time"), None)
+        if clock is None:
+            return self.holds(literal, key)
+        hours = meant(int(clock[1]))
+        if key[0] != "time" and int(clock[1]) in hours:                  # "2h" is the hour of a clock
+            return self.holds(literal, key)
+        return any(self.holds(literal, ("time", hour, clock[2])) for hour in hours)
 
 
 class _Cited(_Read):
@@ -457,14 +458,14 @@ def _screen(reply: str, critique: "Optional[str]", evidence: str,
                      (key for _, key in reader.values(_written(evidence))), reader)
 
     def contested(passage: str) -> bool:
-        written = _written(passage)
+        written, meant = _written(passage), hours_meant(passage)
         stated, prices = reader.values(written), announced_prices(written)
         with_a_unit, rest = {key for _, key in stated}, written
-        for literal in sorted((text for text, key in stated if key[0] in ("date", "time")), key=len, reverse=True):
+        for literal in sorted((text for text, key in stated if key[0] in ("date", "time", "unit")), key=len, reverse=True):
             rest = rest.replace(literal, " ")                  # its digits are no values of their own
         for literal, key in [*stated, *reader.machine_values(rest)]:
             bare = key not in with_a_unit and literal not in prices
-            if (cited.says(literal, key) and not known.says(literal, key, bare=bare, passage=passage)
+            if (cited.says(literal, key) and not known.says(literal, key, bare=bare, meant=meant)
                     and (bare or not totals.derives(key, passage))):
                 return True
         return (any(cited.everything or day in cited.days

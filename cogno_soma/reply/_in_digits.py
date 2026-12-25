@@ -21,12 +21,12 @@ from __future__ import annotations
 import re
 import unicodedata
 from datetime import date
-from typing import Iterable, Optional
+from typing import Callable, Iterable, Optional
 
 from cogno_soma.reply._passages import plain
 
-__all__ = ["WORDS_OF_VALUES", "announced_prices", "day_names", "days_of", "in_digits", "visible",
-           "without_other_kinds"]
+__all__ = ["WORDS_OF_VALUES", "announced_prices", "day_names", "days_of", "hours_meant", "in_digits",
+           "visible", "without_other_kinds"]
 
 
 def _table(**rows: str) -> "dict[str, int]":
@@ -123,10 +123,10 @@ _SCALED = re.compile(r"(?<![\d.,])(\d{1,3})(?:[.,](\d{1,2}))?\s*(mil|thousand|k|
                      r"millions?|mill[oó]n(?:es)?)\b", re.IGNORECASE)
 _PERCENT = re.compile(r"(\d|\b[^\W\d_]+)\s+(?:por\s+ci?ento|per\s?cent)\b(?:(\s+(?:e|y|and)\s+)([^\W\d_]+))?",
                       re.IGNORECASE)
-_PERIOD = (r"(?:(?P<pm>p\.\s?m\b\.?|pm\b|(?:da|de\s+la)\s+(?:tarde|noite|noche)\b|"
+_PERIOD = (r"(?:(?P<pm>p\.\s?m\b\.?|pm\b|(?:da|de|à|pela|(?:de|por|a)\s+la)\s+(?:tarde|noite|noche)\b|"
            r"in\s+the\s+(?:afternoon|evening)\b|at\s+night\b)"
-           r"|(?P<am>a\.\s?m\b\.?|am\b|da\s+(?:manh[aã]|madrugada)\b|"
-           r"de\s+la\s+(?:ma[nñ]ana|madrugada)\b|in\s+the\s+morning\b))")
+           r"|(?P<am>a\.\s?m\b\.?|am\b|(?:da|de|pela)\s+(?:manh[aã]|madrugada)\b|"
+           r"(?:de|por)\s+la\s+(?:ma[nñ]ana|madrugada)\b|in\s+the\s+morning\b))")
 _HOUR_OF_THE_DAY = re.compile(
     r"(?<![\d.,:/])(?P<h>\d{1,2})"
     r"(?:\s?[:h]\s?(?P<m>[0-5]\d)|(?:\s*h(?:oras?)?)?\s+(?:e|y)\s+(?P<past>[1-5][05])(?!\d|\s*h))?"
@@ -263,7 +263,7 @@ def _clock(m: "re.Match[str]") -> str:
         hour += 12 if hour < 12 else 0
     elif hour == 12:
         hour = 0
-    return f"{hour}:{minute} "
+    return f"{hour}:{minute} {m['am'] or ''}"                      # "9:00 da manhã" is never 21:00
 
 
 def _minutes_to(m: "re.Match[str]") -> str:
@@ -323,6 +323,43 @@ def in_digits(text: str) -> str:
     text = _HALF_PAST.sub(lambda m: f"{m[1]}:30", text)
     text = _MINUTES_TO.sub(_minutes_to, _QUARTER_PAST.sub(lambda m: f"{m[1] or m[2]}:15", text))
     return _AT_AN_HOUR.sub(_at_an_hour, _HOUR_OF_THE_DAY.sub(_clock, text))
+
+
+# The part of the day a text names away from its hour ("de manhã, às 9"). "Mañana" on its own is tomorrow,
+# "mais tarde" is later, and "boa noite" is a greeting.
+_A_MORNING = (r"(?:a\.\s?m\b\.?|(?<!good )mornings?\b|manh[aã]s?\b|madrugadas?\b|matutin[oa]s?\b|dawn\b|"
+              r"(?:de|por|en|a|cada)\s+la\s+ma[nñ]ana\b|(?:esta|cada)\s+ma[nñ]ana\b)")
+_A_LATER_PART = (r"(?:p\.\s?m\b\.?|pm\b|(?<!good )(?:afternoon|evening|night)s?\b|tonight\b|vespertin[oa]s?\b|"
+                 r"no[ct]*turn[oa]s?\b|(?<!boa )(?<!meia[ -])(?<!buena )(?<!media )no(?:ite|che)\b|"
+                 r"(?:à|a|da|de|pela|na|toda|cada|essa|esta|nesta|la)\s+tarde\b)")
+_MORNING = re.compile(rf"\b{_A_MORNING}", re.IGNORECASE)
+_LATER_PART = re.compile(rf"(?<!\w){_A_LATER_PART}", re.IGNORECASE)
+_HOUR_OF_A_MORNING = re.compile(
+    rf"(?<![\d:])(\d{{1,2}}):[0-5]\d\s+(?:am\b|(?:da\s+|de\s+|pela\s+|in\s+the\s+)?{_A_MORNING})", re.IGNORECASE)
+_WRITTEN_CLOCK = re.compile(
+    r"(?<![\d:.,])(\d{1,2})(?:\s?(?::|h)\s?[0-5]\d(?!\d)|\s?hs?\b)", re.IGNORECASE)
+_AN_HOUR = re.compile(r"(?<![\d:.,/])(1[2-9]|2[0-3])(?=:[0-5]\d(?!\d)|\s?h(?:oras?|ours?)?\b)", re.IGNORECASE)
+
+
+def hours_meant(text: str) -> "Callable[[int], tuple[int, ...]]":
+    """Which hours of the day an hour ``text`` writes may be. "At 2" may be 14:00. The 2 of "2:00" or
+    "2h" is not, and neither is the one of "2 in the morning", while the 9 of "at night, at 9:00" is 21 and no other.
+    Midnight is never noon."""
+    written = in_digits(text)
+    in_the_morning = {int(hour) for hour in _HOUR_OF_A_MORNING.findall(written)}
+    rest = _HOUR_OF_A_MORNING.sub(" ", written)
+    morning = _MORNING.search(rest) is not None
+    later = _LATER_PART.search(rest) is not None and _AN_HOUR.search(rest) is None       # "to 20h, at night"
+    on_the_clock = {int(hour) for hour in _WRITTEN_CLOCK.findall(text)}
+
+    def meant(hour: int) -> "tuple[int, ...]":
+        if not 0 < hour < 12 or hour in in_the_morning or morning and not later:
+            return (hour,)
+        if later and not morning:
+            return (hour + 12,)
+        return (hour,) if hour in on_the_clock else (hour, hour + 12)
+
+    return meant
 
 
 # A number that says what kind of thing it counts, and it is not money. An alternative each.
