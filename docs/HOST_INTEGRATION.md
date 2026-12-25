@@ -812,7 +812,7 @@ inside it.
 - `context_dependent=False` is your word that the message has nothing to do with what came before
   it. Say it on the first message of a visit and nowhere else: "is there a discount?" is about the
   last subject, and no word in it says so. The cache keeps out by itself only what means nothing
-  alone ("yes", "2", "how much is that one?").
+  alone ("yes", "2", "how much is that one?") and what only greets or thanks ("hi", "bom dia, Ana").
 - `attached_or_quoted`: whether the message carries a photo, an audio, a file or another message.
   "How much is it?" under a photo is about the photo.
 - `agent_sent`: what the agent sent in the conversation before the message, a campaign and a
@@ -834,7 +834,8 @@ needs a binary collation, and an answer to another question is refused.
   whoever asks.
 - A reply that is true for a while: "today", "still", "in 40 minutes", "until six", "we are open".
   Any hour counts, because no word tells the hours of every day from those of today. So the opening
-  hours are never answered from here.
+  hours are never answered from here. "Good morning" and "have a nice weekend" count too, wherever
+  they are in the reply. If your persona greets by the hour in every reply, nothing is stored.
 - Personal data, in the reply or in the question. The telephone and the address of the shop are a
   telephone and an address. A name is not looked for: refuse it in `my_policy` if it matters.
 - What `my_policy` refuses. It sees the finished turn and has to return `True`. Refuse there a reply

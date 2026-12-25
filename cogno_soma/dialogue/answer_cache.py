@@ -20,7 +20,8 @@ nobody knows. :meth:`AnswerCache.invalidate` drops everything of one company.
 **Which messages it is for.** Only one that means the same in any conversation. "Yes", "the second
 one" and "how much is that?" are answers to, or questions about, what came just before, and the reply
 to one of them is no reply to the next (:func:`depends_on_the_conversation`). They are never stored
-and never answered from here. Words do not tell the rest: "is there a discount?" is a whole question
+and never answered from here, and neither is a message that only greets: "hi" in the evening would
+get the "good morning" of the morning. Words do not tell the rest: "is there a discount?" is a whole question
 about the subject of the last one, or about the offer the agent sent in the morning, or about the photo
 it is written under. So the caller has to say five things about a message, and one it says nothing about
 is not used (:class:`AnswerCache`). The first message of a visit is the only one it can be sure of
@@ -288,6 +289,17 @@ _NUMBERS = """
     uno dos cuatro siete ocho nueve diez veinte cien primero tercero ultima numero opcion lunes martes
     miercoles jueves viernes hoy manana ayer enero febrero marzo mayo junio julio septiembre octubre
     noviembre diciembre"""
+# The words of a message that only greets, thanks or takes its leave, and those that go with them.
+_GREETS = """
+    oi oie oiee oizinho ola opa eai iae alo salve saudacoes tchau chau xau adeus bdia bd bt bn boas valeu vlw
+    grato grata obrigado obrigada obrigadinho brigado brigada
+    hi hello hey hiya howdy greetings morning mornin afternoon evening goodnight gm gn sup wassup whatsup bye
+    goodbye cheers thanks thank thx ty
+    hola holi holis buenas buenos buen adios chao gracias saludos"""
+_WITH_A_GREETING = """
+    bons beleza gente pessoal amigo amiga joia muito muita prazer
+    everyone everybody folks team friend going doing up again lot so very dear sir madam nice meet
+    bom muchas muchos mil tal va andas encantado encantada"""
 # Words that point at what was said before, as they are typed: "está" is the verb, "esta" may not be.
 _POINTS_BACK = frozenset("""
     isso isto aquilo esse essa esses essas este esta estes estas aquele aquela aqueles aquelas
@@ -310,7 +322,9 @@ def _bare(word: str) -> str:
 
 
 _BARE = frozenset(_bare(word) for word in (
-    *BARE_ACKS, *_YES_AND_NO.split(), *_POINTERS.split(), *_GLUE.split(), *_NUMBERS.split()))
+    *BARE_ACKS, *_YES_AND_NO.split(), *_POINTERS.split(), *_GLUE.split(), *_NUMBERS.split(),
+    *_GREETS.split(), *_WITH_A_GREETING.split()))
+_BARE_GREETS = frozenset(_bare(word) for word in _GREETS.split())
 
 
 def depends_on_the_conversation(message: Any) -> bool:
@@ -320,11 +334,15 @@ def depends_on_the_conversation(message: Any) -> bool:
     pronouns, numbers, days and the words that join them, for one that begins by going on ("and on
     Saturday?"), and for one that points back at something ("how much is that one?").
 
+    And for one that only greets, thanks or takes its leave, with one more word at most, which is a name
+    ("hi", "bom dia, Ana"). What answers it is the greeting of that hour, and at another it is wrong.
+
     It reads words and not the conversation. A name, or "blue", sent in answer to a question is one it
     does not know, and so is a "yes" in another language: whoever knows that a question was open says
     ``context_dependent=True``."""
     words = _WORD.findall(unicodedata.normalize("NFC", _text(message)).lower())
-    return (all(_says_nothing(word) for word in words)
+    more = [word for word in words if not _says_nothing(word)]
+    return (not more or (len(more) == 1 and not _BARE_GREETS.isdisjoint(map(_bare, words)))
             or words[0] in _GOES_ON or not _POINTS_BACK.isdisjoint(words))
 
 
@@ -386,7 +404,16 @@ _OPEN = _any("aberto aberta abertos abertas fechado fechada fechados fechadas fe
              "abiertos abiertas cerrado cerrada cerrados cerradas open closed")
 _AS_IT_IS = _any(r"""encerrad\w+ lotad\w+ llen[ao]s? fechando abrindo encerrando cerrando abriendo full away out
     off busy gone over ready (?!parking|training|building)\w{2,}ing""")
-_SHORT_WAY = _any(r"""por\s+(?:ora|enquanto|ahora) en\s+seguida al\s+tiro a\s+la\s+brevedad de\s+aqui\s+a
+# "Bom dia", "good evening", "tenha uma ótima semana", "feliz ano novo".
+_GREETING_OF_THE_DAY = (
+    _any(r"""bo+[mn]s? bo+a+s? bue+n[ao]?s? otim[ao]s? excelente lind[ao] go+d nice great lovely wonderful
+    happy merry feli[zc]\w*""")
+    + r"\W{0,9}(?:new\W{1,9})?"
+    + _any(rf"""di+a+s? ta+rde+s? tardinha noi+te+s? noitinha noche+s? madrugada manha semana fi[mn] final ano
+    feriado natal navidad pascoa pascua morni+n\w* afterno+n evening night day week weekend year christmas
+    easter holidays? birthday aniversario cumple\w* {_WEEKDAY}"""))
+_SHORT_WAY = _any(rf"""{_GREETING_OF_THE_DAY}
+    por\s+(?:ora|enquanto|ahora) en\s+seguida al\s+tiro a\s+la\s+brevedad de\s+aqui\s+a
     mai?s\s+(?:tarde|cedo|temprano) que\s+(?:vem|viene|entra) meio\W+dia meia\W+noite noo+n soo+n
     quarter\s+(?:to|past) in\s+a\s+(?:while|bit|sec|second|jiffy) in\s+no\s+time right\s+(?:away|back)
     back\s+(?:in|at|on|by) be\s+back hold\s+on as\s+we\s+speak for\s+the\s+time\s+being at\s+present
@@ -411,6 +438,8 @@ _FOR_A_WHILE = re.compile(rf"""
     | \b {_PERIOD} \s+ (?: passad | pasad | seguinte | siguiente )
     | \b {_UP_TO} \s+ (?: (?: o | a | el | la ) \s+ )? {_WEEKDAY} \b
     | \b {_SHORT_WAY} \b
+    # "Morning, Ana!", "Hi, evening!", with nothing before it but another greeting.
+    | ^ \W{{0,9}} (?: \w+ \W{{1,9}} )? (?: morning | mornin | afternoon | evening | bdia ) \s* (?: [^\w\s] | $ )
     | ['\u2019] (?: ve | re | s | d | m ) \s+ just \b
     # "The shop is open" and "it is raining" are about now, whatever the clock says. So is "Closed."
     | (?: \b {_IS} | ['\u2019] (?: s | re | m ) ) \s+ (?: \w+ \s+ ){{0,2}} (?: {_OPEN} | {_AS_IT_IS} ) \b
@@ -423,7 +452,7 @@ def speaks_of_a_moment(message: Any) -> bool:
     minutes", "until six", "next week", "we are open", "it is sold out": the same words are about another
     moment when they are said again, however young the answer is.
 
-    An hour is one of them, because no word tells the hours of every day from those of today, and so is a
+    "Good morning" and "have a nice weekend" are two of them, wherever they stand in the text. An hour is one of them, because no word tells the hours of every day from those of today, and so is a
     number up to 24 after "at" or "until". A reply that says when the shop opens is never stored."""
     written = unicodedata.normalize("NFC", _text(message)).lower()
     words = _WORD.findall(written)

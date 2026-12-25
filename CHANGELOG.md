@@ -22,7 +22,8 @@
       facts, and one left out is a miss. A hit leaves `SERVED_AT_KEY` in the session's state, so
       that the next message is not taken for a first one.
     - Never stored: a turn that wrote, was not approved, was cut short or called a tool the host did
-      not list; a reply that is true for a while (any hour is); personal data, in the reply or in
+      not list; a reply that is true for a while (any hour is, and so is a "good morning"); the reply
+      to a message that only greets; personal data, in the reply or in
       the question.
     - `AnswerCache.invalidate` drops every answer of a company.
   - `consult`: does this turn ask a second agent before it answers? The refused level of sensitive

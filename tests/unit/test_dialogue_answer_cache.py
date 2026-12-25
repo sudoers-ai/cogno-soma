@@ -635,7 +635,22 @@ MOMENTS = {
            "Volvemos el lunes", "recién llegó", "hace poco", "Falta poco", "Queda 1 lugar", "Está agotado",
            "Está lloviendo", "hasta el lunes", "a las dieciocho", "a las 8 y media", "a eso de las 8",
            "en seguida", "en estos días", "La promo termina el domingo", "Cerrado."],
+    "greetings with an hour or a day": [
+        "Bom dia", "bom diaaa!", "Bomdia", "Boa tarde", "boa   tarde.", "Boa noite", "Bons dias", "Boa madrugada",
+        "Tenha uma ótima tarde", "Bom fim de semana!", "Boa sexta", "Feliz Natal", "Feliz ano novo", "Good morning",
+        "GOOD MORNING!", "Good afternoon", "good evening", "Goodnight", "Have a nice day", "Have a great weekend",
+        "Happy Friday", "Happy New Year", "Buenos días", "Buen día", "Buenas tardes", "Buenas noches",
+        "Buen fin de semana", "Feliz Navidad"],
 }
+# Said alone they ask nothing, and the reply to one is the greeting of that moment.
+GREETINGS = [
+    "Oi", "oi!", "Oiii", "Oi :)", "oie", "Olá", "ola", "Olá!!", "Bom dia", "Boa tarde!", "BOA NOITE", "bom diaaa",
+    "Oi, bom dia!", "E aí", "e aí?", "eai", "Opa", "Alô?", "Tudo bem?", "Oi, tudo bem?", "tudo bom", "Olá, tudo bem com você?",
+    "Oi, como vai?", "Oi, Ana!", "Olá, professora", "Bom dia, Ana", "Obrigado", "muito obrigada!", "Obrigada, Ana", "valeu!",
+    "Tchau", "Hello", "hellooo", "Hi", "hi there!", "Hi, Ana", "Hey", "hey hey", "Good morning", "Good afternoon!",
+    "good evening", "How are you?", "Hi, how are you doing?", "What's up?", "Hello again", "Thanks", "Thank you so much!",
+    "thanks a lot, Ana", "Bye", "Hola", "¡Hola!", "Hola, ¿qué tal?", "¿Cómo estás?", "Buenos días", "Buenas tardes",
+    "buenas", "Buenas noches", "Gracias", "Muchas gracias, Ana", "Adiós", "\N{WAVING HAND SIGN}", "Oi \N{WAVING HAND SIGN}"]
 
 
 @pytest.mark.parametrize("text", [text for language in MOMENTS.values() for text in language], ids=ascii)
@@ -658,10 +673,44 @@ async def test_what_is_true_for_a_while_is_not_said_again(text):
     "Classes are in groups, on Saturdays.", "Yes, there is parking.", "Children under 6 enter free.",
     "The course has two lessons a week.", "It's a gift for one or two people.",
     "La maceta cuesta 45 pesos.", "Las clases son en grupo, por la tarde.",
-    "Los precios son iguales para todos.", "Se puede pagar con tarjeta."], ids=ascii)
+    "Los precios son iguales para todos.", "Se puede pagar con tarjeta.", "Oi, Ana! O vaso custa R$ 45,00.",
+    "Hello, Ana! The pot costs $45.", "¡Hola, Ana! La maceta cuesta 45 pesos.", "Boa ideia!", "Good question.",
+    "Evening classes cost $45.", "Morning and evening classes cost the same."], ids=ascii)
 async def test_what_is_true_of_every_day_does_not_speak_of_a_moment(text):
     assert speaks_of_a_moment(text) is False
     assert await cache().store(ANA, "price of a pot", finished_turn(text or "Clay.")) is True
+
+
+@pytest.mark.parametrize("text", GREETINGS, ids=ascii)
+async def test_a_message_that_only_greets_is_never_stored_and_never_answered(text, caplog):
+    held = shelf()
+    with caplog.at_level(logging.DEBUG, logger="cogno_soma"):
+        assert await cache(held).store(ANA, text, finished_turn("Hello, Ana! What can I do for you?")) is False
+        assert held._by_scope == {}
+        await held.put(ANA.key, question_key(text), response="Bom dia, Ana!")          # by an older release
+        assert await cache(held).lookup(ANA, text) is None
+    assert caplog.records == []
+
+
+@pytest.mark.parametrize("text", [
+    "Oi, tem estacionamento?", "Olá! Quanto custa a aula de barro?", "Oi Ana, vocês vendem vasos?",
+    "Hi, do you sell clay pots?", "Hello, how much is a clay pot?", "Hola, ¿cuánto cuesta la clase de barro?",
+    "Obrigado! E quanto custa o vaso de barro?", "Thanks. Do you deliver clay pots?"], ids=ascii)
+async def test_a_question_that_begins_with_a_greeting_is_still_a_question(text):
+    mine = cache()
+    assert await mine.store(ANA, text, finished_turn("Fifty.")) is True
+    assert (await mine.lookup(ANA, text)).response == "Fifty."
+
+
+@pytest.mark.parametrize("reply", [
+    "Bom dia, Ana! O vaso custa R$ 45,00.", "\N{WHITE SUN WITH RAYS} Bom dia! O vaso custa R$ 45,00.",
+    "Oi, boa tarde! O vaso custa R$ 45,00.", "**Boa noite**, Ana. O vaso custa R$ 45,00.",
+    "Good\nevening! The pot costs $45.", "Morning, Ana! The pot costs $45.", "Hi, evening! The pot costs $45.",
+    "¡Buenas noches! La maceta cuesta 45 pesos.", "O vaso custa R$ 45,00. Tenha uma boa tarde!"], ids=ascii)
+async def test_a_reply_that_greets_by_the_hour_is_never_stored(reply):
+    held = shelf()
+    assert await cache(held).store(ANA, "quanto custa o vaso?", finished_turn(reply)) is False
+    assert held._by_scope == {}
 
 
 async def test_the_day_and_the_open_door_are_of_the_version():
