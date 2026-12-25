@@ -112,7 +112,7 @@ def test_the_numbers_that_say_they_are_no_amount(text, left):
     ("A aula custa 95.", {"95"}), ("O valor é 1.200,50 na sala 3", {"1.200,50"}), ("It costs only 95", {"95"}),
     ("cuesta 95 y vale 80", {"95", "80"}), ("O valor da aula do dia 10", set()), ("The price. It is 95", set()),
     ("It is 95", set()), ("sai às 10h por 95", set()), ("sai por 95", {"95"}), ("", set()),
-], ids=str)
+], ids=lambda value: value if isinstance(value, str) else "-".join(sorted(value)))
 def test_the_numbers_a_word_calls_a_price(text, prices):
     assert announced_prices(text) == prices
 
