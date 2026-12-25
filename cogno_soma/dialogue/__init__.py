@@ -7,6 +7,8 @@ as a parameter:
 * ``checklist`` — what the agent still has to find out from a contact, one item at a time.
 * ``visit`` — whether a turn begins a new visit.
 * ``satisfaction`` — when to ask "did this help?", and how to read the answer.
+* ``answer_cache`` — a repeated question answered from a stored reply.
 
-None of them reads the environment, a clock or a store.
+None of them reads the environment, a clock or a store, except ``answer_cache`` through the store and
+the embedder it is handed.
 """
