@@ -14,5 +14,5 @@ as a parameter:
 * ``domains`` — whether a tool on the table already answers for the domain of a request.
 
 None of them reads the environment, a clock or a store, except ``answer_cache`` through the store and
-the embedder it is handed.
+the clock it is handed.
 """
