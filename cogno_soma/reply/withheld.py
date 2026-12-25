@@ -33,8 +33,11 @@ something could not be confirmed.
   ``known_names`` are the names the application vouches for.
 * **What the contact wrote is no source of a value the judge refused.** They may say "$ 10" where the
   read says "$ 60", and the judge had both in view. With no critique to go by nobody has refused the
-  value, and one the contact GAVE then stays: the amount they said they paid. A value they only ASKED
-  about ("is it $ 95?") was not given.
+  value, and one the contact GAVE then stays: the amount they said they paid. Never against a read:
+  where one has an amount, theirs is no source of another. A value they only ASKED about ("is it
+  $ 95?") was not given.
+* **A link, and a key money is sent to, are never confirmed on the contact's word**: an e-mail address, a
+  telephone, a document or account number or a random key, where the reply speaks of a payment.
 * **A link is a link wherever it is**: between quotes, in brackets, in JSON, in emphasis, with or
   without its scheme. One no read holds is contested when the critique cites any address of its site.
 * A rejection that cites no value (a matter of style, a rule) withholds nothing.
@@ -328,6 +331,10 @@ def _one_address(written: str) -> str:
     return _SCHEME.sub("", folded)
 
 
+def _is_link(address: str) -> bool:
+    return "@" not in address or "/" in address
+
+
 def _host(address: str) -> str:
     return re.split(r"[/?#]", address.rpartition("@")[2], maxsplit=1)[0]
 
@@ -405,6 +412,30 @@ def _numbers(keys: "Iterable[ValueKey]", *, twelve: bool = True) -> "set[Decimal
     return out
 
 
+def _hour_or(key: ValueKey) -> str:
+    """The kind of a value, for one text to speak against another. "14h" is an hour as "14:00" is."""
+    return "time" if key[0] == "unit" and key[2] == "h" else f"unit:{key[2]}" if key[0] == "unit" else str(key[0])
+
+
+# Where a reply speaks of a payment, and what money is sent to: a random key, an IBAN, or five digits or more
+# with the marks of a telephone, a document or an account. Letters and digits are what is compared.
+_A_PAYMENT = re.compile(
+    r"\b(?:pix|chaves?|claves?|iban|cbu|cvu|alias|swift|payment\s+key|bank\w*|bancari[oa]s?|account|agencia|conta|cuenta|transf\w+|"
+    r"deposit\w*|wire|favorecido|beneficiari[oa]|beneficiary)\b")
+_A_KEY = re.compile(
+    r"(?<![\w-])(?<![$€])(?<![$€]\s)(?:[0-9a-f]{8}(?:-?[0-9a-f]{4}){3}-?[0-9a-f]{12}|[a-z]{2}\d{2}(?:\s?[a-z\d]{4}){3,7}(?:\s?[a-z\d]{1,3})?|"
+    r"\+?\(?\d(?:[().\s/-]{0,2}\d){4,24})(?![\w-])", re.IGNORECASE)
+
+
+def _payment_key(written: str) -> str:
+    return re.sub(r"[^a-z\d]", "", written.lower())
+
+
+def _day_and_hour(keys: "Iterable[ValueKey]") -> "set[Decimal]":
+    """The day, the month and the year of the dates, and the hour and the minutes of the times."""
+    return {Decimal(int(part)) for key in keys if key[0] in ("date", "time") for part in key[1:] if part is not None}
+
+
 class _Read:
     """The values, the days, the addresses and the words of some texts."""
 
@@ -414,7 +445,7 @@ class _Read:
         written = self._written = [(_written(text), machine) for text, machine in texts]
         self._sources = [reader.source_from_text("text", text, machine=machine)
                          for text, machine in written]
-        keys = [key for source in self._sources for key in source.keys]
+        keys = self.keys = [key for source in self._sources for key in source.keys]
         self.numbers = _numbers([*keys, *(key for text, machine in written if machine
                                           for key in reader.bare_numbers(text))], twelve=twelve)
         self.days = days_of(keys).union(*(day_names(text) for text, _ in written))
@@ -441,12 +472,37 @@ class _Read:
 
 class _Known(_Read):
     """What the turn has to say a value is true: the reads, what the application declared, and, with
-    no critique, what the contact gave."""
+    no critique, what the contact ``gave`` that no read speaks against."""
 
-    def __init__(self, texts: "Iterable[tuple[str, bool]]", reader: ValueReader) -> None:
+    def __init__(self, texts: "Sequence[tuple[str, bool]]", reader: ValueReader, *,
+                 gave: "Sequence[str]" = (), evidence: str = "") -> None:
         super().__init__(texts, reader, twelve=False)
-        self.numbers |= {Decimal(int(part)) for source in self._sources for key in source.keys
-                         if key[0] in ("date", "time") for part in key[1:] if part is not None}
+        self.numbers |= _day_and_hour(self.keys)
+        self.payment_keys = {_payment_key(key) for text, _ in self._written for key in _A_KEY.findall(text)}
+        self._telephones: "dict[str, list[str]]" = {}
+        for key in self.payment_keys:
+            if len(key) >= 10 and key.isdigit():
+                self._telephones.setdefault(key[-10:], []).append(key)
+        self.mail_given: "set[str]" = set()
+        self._gave: "Optional[_Read]" = None
+        if gave:
+            said, found = _Read([(text, True) for text in gave], reader, twelve=False), _Read([(evidence, True)], reader)
+            self._gave, self._read_kinds = said, {_hour_or(key) for key in found.keys}
+            stands = [key for key in said.keys if _hour_or(key) not in self._read_kinds]
+            against = [key for key in said.keys if _hour_or(key) in self._read_kinds]
+            self.numbers |= (said.numbers - _numbers(against)) | _day_and_hour(stands)
+            self.days |= {day for day in said.days if day[0] not in {kind for kind, _ in found.days}}
+            self.mail_given = {address for address in said.addresses if not _is_link(address)}
+
+    def has_key(self, written: str, at_least: int = 0) -> bool:
+        """A telephone may be written with its country code or without."""
+        key = _payment_key(written)
+        return len(key) >= at_least and (key in self.payment_keys or any(
+            key.endswith(one) or one.endswith(key) for one in self._telephones.get(key[-10:], ())))
+
+    def holds(self, literal: str, key: ValueKey) -> bool:
+        return super().holds(literal, key) or (
+            self._gave is not None and _hour_or(key) not in self._read_kinds and self._gave.holds(literal, key))
 
     def says(self, literal: str, key: ValueKey, *, bare: bool,
              meant: "Callable[[int], tuple[int, ...]]" = hours_meant("")) -> bool:
@@ -519,36 +575,49 @@ def _names(cited: _Cited, known: _Known, reply: str, others: "list[str]") -> "Ca
 
 
 def _screen(reply: str, critique: "Optional[str]", evidence: str,
-            declared: "list[tuple[str, bool]]", known_names: "Iterable[str]",
+            declared: "list[tuple[str, bool]]", gave: "list[str]", known_names: "Iterable[str]",
             reader: ValueReader) -> "tuple[str, int]":
     """``(what is left of the reply, how many passages the check withheld)``. With no critique,
     every value is contested."""
     cited = _Cited(critique, reader)
-    known = _Known([(evidence, True), *declared, *((name, False) for name in known_names)], reader)
+    known = _Known([(evidence, True), *declared, *((name, False) for name in known_names)], reader,
+                   gave=gave, evidence=evidence)
     names = _names(cited, known, reply, [critique or "", evidence, *(text for text, _ in declared)])
     parts = passages(reply)                    # what stays keeps the white space after it
     texts = [passage for passage, _ in parts]
     listed = [[(key, known.says("", key, bare=False)) for key in reader.grammar.value_keys(_written(text))] for text in texts]
     totals = _Totals(listed, reader.grammar.value_keys(_written(evidence)), known.times(), reader)
 
-    def contested(passage: str) -> bool:
-        written, meant = _written(passage), hours_meant(passage)
+    def contested(at: int) -> bool:
+        passage = texts[at]
+        # A long number that is known whole is no amount, and neither are its pieces.
+        written = _A_KEY.sub(lambda key: " " if known.has_key(key[0], 8) else key[0], _written(passage))
+        meant = hours_meant(passage)
+        pays = any(_A_PAYMENT.search(plain(text)) for text in texts[max(0, at - 1):at + 1])
         stated, prices = reader.values(written), announced_prices(written)
         with_a_unit, rest = {key for _, key in stated}, written
-        for literal in sorted((text for text, key in stated if key[0] in ("date", "time", "unit")), key=len, reverse=True):
-            rest = rest.replace(literal, " ")                  # its digits are no values of their own
+        for literal, key in sorted(stated, key=lambda value: len(value[0]), reverse=True):
+            if key[0] in ("date", "time", "unit"):
+                rest = rest.replace(literal, " ")                  # its digits are no values of their own
+        if pays:
+            rest = _A_KEY.sub(lambda key: " " if known.has_key(key[0]) else key[0], rest)
         for literal, key in [*stated, *reader.machine_values(rest)]:
             bare = key not in with_a_unit and literal not in prices
             if (cited.says(literal, key) and not known.says(literal, key, bare=bare, meant=meant)
                     and (bare or not totals.derives(key, passage))):
                 return True
+        for literal, key in stated:
+            rest = rest.replace(literal, " ")
+        if pays and cited.everything and _A_KEY.search(rest):                      # one nobody read
+            return True
         return (any(cited.everything or day in cited.days
                     for day in day_names(written, certain=cited.everything) - known.days)
-                or any(cited.everything or _host(address) in cited.hosts
+                or any((cited.everything or _host(address) in cited.hosts)
+                       and (_is_link(address) or pays or address not in known.mail_given)
                        for address in _addresses(passage) - known.addresses)
                 or names(passage))
 
-    rejected = [contested(text) for text in texts]
+    rejected = [contested(at) for at in range(len(texts))]
     gone = with_what_goes(texts, rejected)
     # A total that goes leaves no sum of some of its parts behind, to be read as the total.
     unread = [[quantity for key, held in values if not held and (quantity := _quantity(key, reader)) is not None] for values in listed]
@@ -598,10 +667,10 @@ def withhold_rejected_claims(ctx: Any, spec: WithholdingSpec, *, already_replace
         if len(reply) + len(critique or "") + len(evidence) > spec.max_chars:
             raise _TooLong
         reader, scan = spec.reader, spec.reader.scan()
-        gave = [_given(line) for line in (contact, *session)] if critique is None else [""]
         declared = [(scan.take(text, reader.limits.source)[0], machine) for _, text, machine
-                    in declared_texts(ctx, contact=gave[0], reader=reader, session=gave[1:])]
-        kept, withheld = _screen(reply, critique, evidence, declared, known_names, reader)
+                    in declared_texts(ctx, contact="", reader=reader)]
+        gave = [scan.take(_given(line), reader.limits.source)[0] for line in (contact, *session)] if critique is None else []
+        kept, withheld = _screen(reply, critique, evidence, declared, gave, known_names, reader)
     except Exception as exc:  # noqa: BLE001 - the turn goes on, and the contested reply does not
         logger.warning("withheld_check_failed error=%s", type(exc).__name__)
         if spec.ship_unchecked is True:

@@ -5,6 +5,7 @@ from __future__ import annotations
 import itertools
 import logging
 import random
+import re
 import time
 from decimal import Decimal
 from types import SimpleNamespace
@@ -138,6 +139,50 @@ class TestWhatTheContactWroteIsNoSourceOfARefusedValue:
     def test_with_no_reason_to_go_by_what_they_gave_stays(self, given):
         ctx = turn(read("x"), reply="Hi, Bia! It is $ 95.", critique="")
         assert run(ctx, **given) == (False, "Hi, Bia! It is $ 95.", NOTHING)
+
+
+class TestWithNoCritiqueTheContactNeverWinsOverARead:
+    """Nobody judged the reply. What the contact gave stands where no read has a value of that kind."""
+
+    # what they give, and what a read has of the same kind
+    KINDS = [("$ {a}", "$ {b}"), ("$ {a}", '{{"amount": {b}}}'), ("{a}%", "{b}%"), ("{d}/10", "{e}/10/2031"), ("{h}:30", "2031-10-05T{i:02}:30:00Z"),
+             ("{h}h", "{i}:00"), ("{d} days", "{e} days"), ("sexta-feira", "é na segunda-feira"), ("Friday", "on Monday")]
+    SAID = [("Me disseram que é {}.", "Oi! A aula é {}. Traga argila."), ("I was told it is {}.", "Hi! The class is {}. Bring clay."), ("Me dijeron que es {}.", "Hola. La clase es {}. Trae arcilla.")]
+
+    @pytest.mark.parametrize("theirs,read_one", KINDS, ids=[f"{n}" for n in range(len(KINDS))])
+    def test_it_goes_where_a_read_has_one_and_stays_where_none_has(self, theirs, read_one):
+        rng = random.Random(5)
+        for said, claim in self.SAID * 4:
+            (a, b), (d, e), (h, i) = rng.sample(range(31, 400), 2), rng.sample(range(2, 28), 2), rng.sample(range(13, 23), 2)
+            given, other = (text.format(a=a, b=b, d=d, e=e, h=h, i=i) for text in (theirs, read_one))
+            reply = claim.format(given)
+            for where in ({"contact": said.format(given)}, {"session": [said.format(given), "Oi"]}):
+                assert run(turn(read(other), reply=reply, critique=""), **where)[1] == re.sub(r"(?<=[.!]) (?:A aula|The class|La clase).*?\.(?= )", "", reply) + f"\n\n{READS}"
+                assert run(turn(read("x"), reply=reply, critique=""), **where) == (False, reply, NOTHING)
+
+    KEYS = ["ana@example.com", "(11) 97000-1111", "+351 11 97000-1111", "11970001111", "111.222.333-44", "11122233344", "11.222.333/0001-44", "0a1b2c3d-1111-2222-3333-0a1b2c3d4e5f",
+            "XX00 1111 2222 3333 4444 55", "12345-6", "http://example.com/pay"]
+    ASKS = ["A chave Pix é {}.", "O Pix vai para {}.", "Anotei a conta {}.", "The bank account is {}.", "Transfer it to {}.", "La clave es {}.", "Transfiera a {}."]
+
+    @pytest.mark.parametrize("key", KEYS)
+    def test_a_key_money_is_sent_to_is_never_confirmed_on_their_word(self, key):
+        for ask in self.ASKS:
+            for reply in (f"Oi! {ask.format(key)} Traga argila.", f"Oi! Pague por Pix. É só mandar para {key}, sem pressa. Traga argila."):
+                ctx = turn(read("x"), reply=reply, critique="")
+                assert key not in run(ctx, contact=f"O meu é {key}", session=[key])[1], reply
+                assert run(turn(read(f"pix: {key}"), reply=reply, critique=""), contact="x") == (False, reply, NOTHING)
+                assert run(turn(reply=reply, critique="", **{mk.PERSONA_RULES: f"Pix {key}"}), contact="x") == (False, reply, NOTHING)
+
+    def test_a_telephone_is_the_same_with_its_country_code(self):
+        reply = "Oi! A chave Pix é 11 97000-1111. Traga argila."
+        assert run(turn(read('{"pix": "+35111970001111"}'), reply=reply, critique=""))[0] is False
+        assert run(turn(read('{"pix": "970001111"}'), reply=reply, critique=""))[1] == f"Oi! Traga argila.\n\n{READS}"
+
+    def test_what_is_no_payment_is_theirs_to_give(self):
+        for reply in ("Oi! Anotei o telefone 11 97000-1111. Traga argila.", "Oi! Escrevo para ana@example.com hoje. Traga argila.", "Oi! Anotei o Pix de $ 12500 em 5/10/2031. Traga argila."):
+            assert run(turn(read("x"), reply=reply, critique=""), contact="11 97000-1111, ana@example.com, $ 12500, 5/10/2031, hoje") == (False, reply, NOTHING)
+        reply = "Oi! Veja http://example.com/a hoje. Traga argila."
+        assert run(turn(read("x"), reply=reply, critique=""), contact="http://example.com/a hoje")[1] == f"Oi! Traga argila.\n\n{READS}"
 
 
 @pytest.mark.parametrize("known", [

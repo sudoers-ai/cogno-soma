@@ -43,7 +43,8 @@ class Grammar:
     def _found(self, text):
         for m in self._VALUE.finditer(text):
             if m["amount"]:
-                yield m.group(0), ("money", Decimal(m["amount"].replace(",", "")).normalize())
+                number = m["amount"].replace(",", "")
+                yield m.group(0), ("money", Decimal(number if number.count(".") < 2 else number.replace(".", "")).normalize())
             elif m["pct"]:
                 yield m.group(0), ("pct", Decimal(m["pct"]))
             elif m["d"]:
