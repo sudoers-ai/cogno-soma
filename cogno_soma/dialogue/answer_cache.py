@@ -13,8 +13,9 @@ when it comes back: it has to carry the key that was asked for.
 
 **For how long.** Until the knowledge changes, because the version is part of the key, and never
 longer than ``max_age_s``. The age is counted by the caller's clock from the moment the answer was
-stored, and an answer that does not say when that was has expired. :meth:`AnswerCache.invalidate`
-drops everything of one company.
+stored, and an answer that does not say when that was has expired. So has one from the future, and so
+has every one stored before a clock was seen to go back: by how much it was wrong, and since when,
+nobody knows. :meth:`AnswerCache.invalidate` drops everything of one company.
 
 **Which messages it is for.** Only one that means the same in any conversation. "Yes", "the second
 one" and "how much is that?" are answers to, or questions about, what came just before, and the reply
@@ -567,7 +568,9 @@ class AnswerCache:
     ``visit_s`` is how long a visit lasts, the ``ttl`` of :func:`cogno_soma.dialogue.visit.new_visit`.
 
     ``max_age_s`` is how many seconds an answer lives, by ``clock``, which gives the time in epoch
-    seconds (``time.time``). An answer that comes from later than now has no age and is not served.
+    seconds (``time.time``). An answer that comes from later than now has no age and is not served. When
+    the clock says less than it has already said, a WARNING tells it, nothing is read or stored until it
+    is past that time again, and what was stored up to then is never served by this cache.
     ``ValueError`` for an age or a visit that is no finite number above zero.
 
     ``cacheable`` is the host's policy over the finished turn, on top of :func:`safe_to_store`, which
@@ -583,6 +586,7 @@ class AnswerCache:
         self._store = store
         self._max_age, self._clock = positive_seconds(max_age_s, "max_age_s"), clock
         self._visit = positive_seconds(visit_s, "visit_s")
+        self._latest = self._doubted = 0.0      # the latest time it said, and the one it went back from
         self._cacheable = cacheable
         self._forbidden = required_names(forbidden_keys, "forbidden_keys")
         self._tools = required_names(cacheable_tools, "cacheable_tools")
@@ -706,18 +710,25 @@ class AnswerCache:
         elif not seconds(hit.stored_at):
             reason = "stored_at"
         else:
-            return 0 <= now - hit.stored_at < self._max_age
+            return self._doubted < hit.stored_at <= now and now - hit.stored_at < self._max_age
         logger.warning("answer_cache_hit_refused reason=%s", reason)
         return False
 
     def _now(self) -> float:
-        """The time by the caller's clock, or ``0.0`` when it does not say: nothing is stored then,
-        and no answer is young enough."""
+        """The time by the caller's clock, or ``0.0`` when it does not say, or says less than before:
+        nothing is stored then, and no answer is young enough."""
         try:
-            return seconds(self._clock())
+            now = seconds(self._clock())
         except Exception as exc:      # noqa: BLE001 - see `lookup`
             self._failed("clock", exc)
             return 0.0
+        if now >= self._latest:
+            self._latest = now
+            return now
+        if now and self._doubted < self._latest:      # said once for each time it goes back
+            logger.warning("answer_cache_clock_went_back")
+            self._doubted = self._latest
+        return 0.0
 
     def _failed(self, step: str, exc: Exception) -> None:
         if self._on_failure is None:

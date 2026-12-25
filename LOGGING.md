@@ -29,7 +29,8 @@ This library follows the Cogno house rule: **libraries emit, the host configures
   - `cogno_soma.dialogue.checklist`: `checklist_request_unread`.
   - `cogno_soma.dialogue.satisfaction`: `closing_question_unread`.
   - `cogno_soma.dialogue.answer_cache`: `answer_cache_failed`, `answer_cache_scope_refused`,
-    `answer_cache_fact_unknown`, `answer_cache_delivery_refused`, `answer_cache_hit_refused`.
+    `answer_cache_fact_unknown`, `answer_cache_delivery_refused`, `answer_cache_hit_refused`,
+    `answer_cache_clock_went_back`.
   - `cogno_soma.dialogue.consult`: `consult_undecided`.
   - `cogno_soma.dialogue.continuation`: `scope_override_failed`.
 - **INFO** — two lines, and both are rare: `scope_block_lifted` and `scope_block_overridden`.
@@ -83,6 +84,7 @@ line carries a traceback.
 | `cogno_soma.dialogue.answer_cache` | `answer_cache_fact_unknown` (`fact=awaiting_confirmation\|context_dependent\|attached_or_quoted\|agent_sent\|state`) | WARNING | the caller left out that fact about the message, or gave something of another type (for `state`, also a stamp that is no instant); nothing was read or written. One line per fact |
 | `cogno_soma.dialogue.answer_cache` | `answer_cache_delivery_refused` | WARNING | the caller said how a reply is delivered with a part that does not exist or is of another type; the reply was not stored |
 | `cogno_soma.dialogue.answer_cache` | `answer_cache_hit_refused` (`reason=scope\|question\|empty\|stored_at`) | WARNING | the store returned an answer of another scope, to another question, with no text, or that does not say when it was stored; the turn runs. An answer that has expired is an ordinary miss and has no line |
+| `cogno_soma.dialogue.answer_cache` | `answer_cache_clock_went_back` | WARNING | the clock said less than it had already said; nothing is read or stored until it is past that time again, and what was stored before is not served. One line each time it goes back |
 | `cogno_soma.dialogue.consult` | `consult_undecided` (`error`) | WARNING | the host's decision of whom to consult raised; nobody is consulted |
 | `cogno_soma.dialogue.pending` | `pending_ask_unread` (`error`) | DEBUG | the turn's tool records could not be read; nothing is carried to the next turn |
 | `cogno_soma.dialogue.pending` | `previous_exchange_unread` (`error`) | DEBUG | the previous exchange could not be read; the message is no continuation |

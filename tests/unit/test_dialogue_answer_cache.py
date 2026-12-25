@@ -185,16 +185,49 @@ async def test_an_answer_lives_as_long_as_the_host_says_and_no_longer(caplog):
     mine = cache(clock=clock)
     await mine.store(ANA, "price of a pot", finished_turn("Clay."))
     with caplog.at_level(logging.DEBUG, logger="cogno_soma"):
-        for at, there in ((0, True), (HOUR - 1, True), (HOUR, False), (HOUR + 1, False), (HOUR * 900, False),
-                          (-1, False), (NAN, False), (None, False)):
+        for at, there in ((0, True), (NAN, False), (None, False), (HOUR - 1, True), (HOUR, False),
+                          (HOUR + 1, False)):
             clock.now = at if at is None else NOW + at
             assert (await mine.lookup(ANA, "price of a pot") is not None) is there, at
     assert caplog.records == []
-    clock.now = NOW + HOUR
+    clock.now = NOW + HOUR * 900
+    assert await mine.lookup(ANA, "price of a pot") is None
     await mine.store(ANA, "price of a pot", finished_turn("Glass."))
     clock.now += HOUR - 1
     hit = await mine.lookup(ANA, "price of a pot")
-    assert (hit.response, hit.stored_at) == ("Glass.", NOW + HOUR)
+    assert (hit.response, hit.stored_at) == ("Glass.", NOW + HOUR * 900)
+
+
+async def test_an_answer_from_the_future_is_not_served():
+    held = shelf()
+    await held.put(ANA.key, "price of a pot", response="Fifty.", stored_at=NOW + 1)
+    for now, there in ((NOW, False), (NOW + 0.5, False), (NOW + 1, True), (NOW + HOUR, True)):
+        assert (await cache(held, clock=lambda: now).lookup(ANA, "price of a pot") is not None) is there
+
+
+async def test_a_clock_that_goes_back_takes_what_was_stored_with_it(caplog):
+    clock, asked = Clock(), {name: f"price of a {name} pot" for name in ("clay", "glass", "iron", "stone")}
+    mine = cache(clock=clock, max_age_s=2 * HOUR)
+    await mine.store(ANA, asked["clay"], finished_turn("Fifty."))
+    clock.now = NOW + HOUR
+    await mine.store(ANA, asked["glass"], finished_turn("Sixty."))
+    with caplog.at_level(logging.DEBUG, logger="cogno_soma"):
+        for behind in (HOUR - 1, 0, -HOUR, HOUR - 0.5):
+            clock.now = NOW + behind
+            assert await mine.lookup(ANA, asked["clay"]) is await mine.lookup(ANA, asked["glass"]) is None
+            assert await mine.store(ANA, asked["iron"], finished_turn("Seventy.")) is False
+        clock.now = NOW + HOUR                    # the time it had already said: how long ago was that?
+        assert await mine.lookup(ANA, asked["clay"]) is await mine.lookup(ANA, asked["glass"]) is None
+        assert [r.getMessage() for r in caplog.records] == ["answer_cache_clock_went_back"]
+        clock.now += 1
+        assert await mine.store(ANA, asked["stone"], finished_turn("Eighty.")) is True
+        clock.now += HOUR
+        assert await mine.lookup(ANA, asked["glass"]) is await mine.lookup(ANA, asked["iron"]) is None
+        assert (await mine.lookup(ANA, asked["stone"])).response == "Eighty."
+        clock.now -= 1
+        assert await mine.lookup(ANA, asked["stone"]) is None                              # and once more
+    assert [(r.levelname, r.getMessage()) for r in caplog.records] == [
+        ("WARNING", "answer_cache_clock_went_back")] * 2
 
 
 async def test_the_age_counts_from_before_the_store_and_until_after_it():
@@ -370,7 +403,7 @@ async def test_the_message_after_a_hit_is_about_the_reply_the_hit_gave():
     assert (await mine.lookup(ANA, "quanto custa a aula de barro?", **free(state=session))).response == "Fifty."
     assert session == {"turn": 3, SERVED_AT_KEY: NOW}
     # The host saved the state, no turn ran, and it takes the next message for the first of a visit.
-    for later in (0, 1, HOUR - 1, -1, -9 * HOUR):
+    for later in (0, 1, HOUR - 1):
         clock.now = NOW + later
         assert await mine.lookup(ANA, "tem desconto?", **free(state=session)) is None
         assert await mine.store(ANA, "tem desconto?", finished_turn("Ten off a class."),
@@ -378,6 +411,8 @@ async def test_the_message_after_a_hit_is_about_the_reply_the_hit_gave():
     clock.now = NOW + HOUR
     assert (await mine.lookup(ANA, "tem desconto?", **free(state=session))).response == "Five off a pot."
     assert session[SERVED_AT_KEY] == NOW + HOUR
+    ahead = {SERVED_AT_KEY: clock.now + 5}                                       # by another clock than ours
+    assert await mine.lookup(ANA, "tem desconto?", **free(state=ahead)) is None
 
 
 async def test_how_much_is_it_is_not_answered_with_the_price_of_the_last_subject():
