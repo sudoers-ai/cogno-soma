@@ -32,6 +32,21 @@ AFFIRMATIVE_WORDS = frozenset({
 #: The words a yes comes with, and that are not one by themselves.
 YES_COMPANIONS = frozenset({"por", "favor", "obrigado", "obrigada", "então", "entao", "e", "é",
                             "mesmo", "já", "ja", "ser", "agora"})
+#: Words that refuse. ANY of them, anywhere in the message, refuses.
+NEGATIVE_WORDS = frozenset({
+    "não", "nao", "recusar", "recuso", "recusa", "recuse", "cancelar", "cancela", "cancelo", "nega",
+    "negar", "negativo", "jamais", "desmarcar", "desmarca", "pare", "parem", "esquece", "esqueça",
+    "esqueca", "desisto"})
+#: Marks that say no or stop.
+NEGATIVE_EMOJI = ("👎", "❌", "🚫", "⛔", "🛑", "✋", "🙅", "✖", "✗", "✘", "✕", "☒", "×", "🖕", "🆖", "⏹",
+                  "🚷", "📵", "🈲", "\u20e0", "\U0001faf7", "\U0001faf8")
+#: Marks that say neither yes nor no: a doubt, a wait, another time, a face that is not one of yes. A
+#: message with one of them is no yes, and is no refusal either.
+DOUBT_EMOJI = ("🤔", "🤨", "🤷", "🤦", "😕", "🙁", "☹", "😟", "😬", "🙄", "😒", "😠", "😡", "🤬", "😤", "🤚",
+               "🖐", "❎", "⏸", "⏳", "⌛", "⏰", "⏱", "⏲", "🔟", "‽",
+               *map(chr, range(0x1F550, 0x1F568)))        # the clock faces
+#: The same said with characters: ":(", ":/", and a text struck out ("~sim~").
+_DOUBT_RE = re.compile(r"[:=;]['’\-]?[(/\\|]|~[^~\n\w]*\w[^~\n]*~")
 #: What points a verb at somebody. "Para" is also "stop", so it points only at a name.
 DIRECTIONS = frozenset({"para", "pra", "pro", "ao", "aos"})
 #: What ties an object to its verb, folded ("à" is "a"). DEFINITE determiners only: "manda UMA
@@ -54,6 +69,16 @@ def refusal_words(text: str) -> "set[str]":
 def has_question_mark(text: str) -> bool:
     """Is there a question mark in ``text``, in any script or as an emoji?"""
     return any("QUESTION" in unicodedata.name(ch, "") for ch in set(text))
+
+
+def has_refusal_mark(text: str) -> bool:
+    return any(mark in text for mark in NEGATIVE_EMOJI)
+
+
+def has_held_back_mark(text: str) -> bool:
+    """Is there a mark in ``text`` that refuses or doubts? The words beside it are then no yes."""
+    return (has_refusal_mark(text) or any(mark in text for mark in DOUBT_EMOJI)
+            or bool(_DOUBT_RE.search(text)))
 
 
 def has_number(text: str) -> bool:

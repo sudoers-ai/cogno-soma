@@ -19,8 +19,9 @@ request as often as it answers an old one). Every word of the message has to be 
 * or a yes that names what is held (:func:`restates_the_hold`): an affirmative first, a verb that
   goes ahead with that kind of call, and an object that is the held one.
 
-One word outside those and the call is carried. So is a message with a question mark, with a number
-the held call does not have, or with a letter the lexicons cannot read.
+One word outside those and the call is carried. So is a message with a question mark, with a mark of
+doubt (:data:`DOUBT_EMOJI`), with a number the held call does not have, or with a letter the lexicons
+cannot read. A mark that refuses (:data:`NEGATIVE_EMOJI`) refuses, whatever the words beside it.
 
 **What is held, and what is only beside it.** A yes may repeat the name, the time and the values of the
 held call. The name is read from ONE argument, the one a tool declares: a person named in the context of
@@ -48,16 +49,18 @@ from typing import Any, Callable, Collection, Mapping, Optional, Sequence
 
 from cogno_anima import metakeys as mk
 
-from cogno_soma.holds._reading import (AFFIRMATIVE_WORDS, OBJECT_LINKS, TYPED_WORD_RE,
-                                       YES_COMPANIONS, call_parts, has_number, has_question_mark,
-                                       has_unread_letter, held_rows, is_count, points_elsewhere,
-                                       raw_parts, refusal_words, split, words_of)
+from cogno_soma.holds._reading import (AFFIRMATIVE_WORDS, DOUBT_EMOJI, NEGATIVE_EMOJI,
+                                       NEGATIVE_WORDS, OBJECT_LINKS, TYPED_WORD_RE, YES_COMPANIONS,
+                                       call_parts, has_held_back_mark, has_number,
+                                       has_question_mark, has_refusal_mark, has_unread_letter,
+                                       held_rows, is_count, points_elsewhere, raw_parts,
+                                       refusal_words, split, words_of)
 from cogno_soma.holds.facts import CallFacts, ClockReading, ClockSpans, Fold, Tokenizer
 from cogno_soma.holds.immediacy import overrides_the_schedule
 
 __all__ = [
     "ACTION_VERBS", "AFFIRMATIVE_EMOJI", "AFFIRMATIVE_WORDS", "BARE_MAX_WORDS", "CANCEL", "CHARGE",
-    "DROP_COUNTER_HOUR", "DROP_COUNTER_NUMBER", "DROP_NEGATIVE", "DROP_NO_HOLD", "DROP_STALE",
+    "DOUBT_EMOJI", "DROP_COUNTER_HOUR", "DROP_COUNTER_NUMBER", "DROP_NEGATIVE", "DROP_NO_HOLD", "DROP_STALE",
     "HELD_TURNS_KEY", "HELD_UNDELIVERED_KEY", "HOLD_CARRY", "HOLD_DROP", "HOLD_DROP_REASONS",
     "HOLD_RELEASE", "HoldRules", "KINDS", "MAX_READ_CHARS", "NEGATION_ADVERBS", "NEGATIVE_EMOJI",
     "NEGATIVE_WORDS", "RECORD", "REMOVE", "REPROPOSED_TURN_KEY", "RESTATED_MAX_WORDS", "SEND",
@@ -71,11 +74,6 @@ __all__ = [
 
 #: An emoji sent alone confirms too.
 AFFIRMATIVE_EMOJI = ("👍", "✅", "🆗", "👌", "🙏", "✔️", "☑️")
-#: Words that refuse. ANY of them, anywhere in the message, refuses.
-NEGATIVE_WORDS = frozenset({
-    "não", "nao", "recusar", "recuso", "recusa", "cancelar", "cancela", "cancelo", "nega", "negar",
-    "negativo", "jamais", "desmarcar", "desmarca"})
-NEGATIVE_EMOJI = ("👎", "❌", "🚫")
 #: The adverbs that turn a sentence round ("ok, mas não quero"). The verbs of
 #: :data:`NEGATIVE_WORDS` are not here: "sim, pode cancelar" says yes to a held cancellation.
 NEGATION_ADVERBS = frozenset({"não", "nao", "nunca", "jamais"})
@@ -98,8 +96,8 @@ _GO_AHEAD_VERBS = frozenset({"mandar", "enviar", "seguir", "prosseguir", "contin
 #: only when the message says ALL of it.
 _NEVER_A_NAME = frozenset({
     "no", "nem", "sem", "se", "mas", "porém", "talvez", "acho", "quase", "exceto", "menos", "espera",
-    "espere", "peraí", "aguarda", "aguarde", "segura", "calma", "deixa", "deixe", "pare", "para",
-    "esquece", "esqueça", "desisto", "cancele", "desmarque", "antes", "depois", "ainda", "outro",
+    "espere", "peraí", "aguarda", "aguarde", "segura", "calma", "deixa", "deixe", "para",
+    "cancele", "desmarque", "antes", "depois", "ainda", "outro",
     "outra", "outros", "outras", "errado", "errada", "troca", "troque", "trocar", "muda", "mude",
     "mudar",
     "hoje", "amanhã", "ontem", "segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo",
@@ -250,10 +248,11 @@ _SIGNED_RE = re.compile(r"(?<!\w)[-\u2212+.,]\d")
 
 def whole_message_words(text: str) -> "Optional[str]":
     """The words of ``text``, lower-cased and joined by one space, punctuation out, or ``None``
-    when it cannot be read as one whole answer: it asks, it has a number, or it has a letter the
-    lexicons do not read. Never raises."""
+    when it cannot be read as one whole answer: it asks, it has a mark that refuses or doubts, it has a
+    number, or it has a letter the lexicons do not read. Never raises."""
     raw = str(text or "")
-    if has_question_mark(raw) or has_number(raw) or has_unread_letter(raw):
+    if (has_question_mark(raw) or has_held_back_mark(raw) or has_number(raw)
+            or has_unread_letter(raw)):
         return None
     return " ".join(words_of(raw))
 
@@ -271,12 +270,12 @@ def _is_whole_refusal(text: str) -> bool:
 
 
 def has_affirmative(text: str) -> bool:
-    """Is SOME word of ``text`` an affirmative, with no negation adverb in it? It says nothing about
-    the rest of the message, so it is never a confirmation by itself."""
+    """Is SOME word of ``text`` an affirmative, with no negation adverb and no mark that refuses in it?
+    It says nothing about the rest of the message, so it is never a confirmation by itself."""
     raw = str(text or "")
     if is_whole_message(raw, WHOLE_YES_PHRASES):
         return True
-    if refusal_words(raw) & NEGATION_ADVERBS:
+    if refusal_words(raw) & NEGATION_ADVERBS or has_refusal_mark(raw):
         return False
     return any(e in raw for e in AFFIRMATIVE_EMOJI) or bool(set(words_of(raw)) & AFFIRMATIVE_WORDS)
 
@@ -285,7 +284,7 @@ def is_negative(text: str) -> bool:
     """Is there a refusal in ``text``: a word of :data:`NEGATIVE_WORDS`, an emoji of
     :data:`NEGATIVE_EMOJI`, or a whole message of :data:`WHOLE_NO_PHRASES`?"""
     raw = str(text or "")
-    return (any(e in raw for e in NEGATIVE_EMOJI) or _is_whole_refusal(raw)
+    return (has_refusal_mark(raw) or _is_whole_refusal(raw)
             or bool(refusal_words(raw) & NEGATIVE_WORDS))
 
 
@@ -295,21 +294,23 @@ def is_decision(text: str) -> bool:
 
 
 def says_yes_somewhere(text: str) -> bool:
-    """:func:`has_affirmative`, and no question mark. The PRECONDITION of a reader that closes the
-    message with a word list of its own. Never a confirmation."""
-    return has_affirmative(text) and not has_question_mark(str(text or ""))
+    """:func:`has_affirmative`, with no question mark and no mark of doubt. The PRECONDITION of a reader
+    that closes the message with a word list of its own. Never a confirmation."""
+    raw = str(text or "")
+    return has_affirmative(raw) and not has_question_mark(raw) and not has_held_back_mark(raw)
 
 
 def only_closed_words(text: str, lexicon: "Collection[str]", *,
                       also: "Optional[Callable[[str], bool]]" = None, max_words: int = 0) -> bool:
     """Is every word of ``text`` in ``lexicon``, or accepted by ``also``, and is nothing else in it?
 
-    ``False`` for a message that asks, that has a negation adverb, that has a letter the lexicons do
-    not read, or that has more than ``max_words`` words (zero: no bound on the count). A message with
-    no word at all is closed when it has an affirmative emoji. Numbers are the caller's to refuse. An
-    ``also`` that raises refuses."""
+    ``False`` for a message that asks, that has a negation adverb or a mark that refuses or doubts,
+    that has a letter the lexicons do not read, or that has more than ``max_words`` words (zero: no
+    bound on the count). A message with no word at all is closed when it has an affirmative emoji.
+    Numbers are the caller's to refuse. An ``also`` that raises refuses."""
     raw = str(text or "")
-    if has_question_mark(raw) or has_unread_letter(raw) or refusal_words(raw) & NEGATION_ADVERBS:
+    if (has_question_mark(raw) or has_held_back_mark(raw) or has_unread_letter(raw)
+            or refusal_words(raw) & NEGATION_ADVERBS):
         return False
     words = words_of(raw)
     if not words:
@@ -536,7 +537,7 @@ def _said_short(text: str, name: "list[str]", names: "Collection[str]", rules: H
 
 def _restates(raw: str, held: "Sequence[Any]", rules: HoldRules, *, values: bool) -> bool:
     """:func:`restates_the_hold`. With ``values``, the numbers of the held call may be said too."""
-    if (has_question_mark(raw) or refusal_words(raw) & NEGATION_ADVERBS
+    if (has_question_mark(raw) or has_held_back_mark(raw) or refusal_words(raw) & NEGATION_ADVERBS
             or not all(split(w, rules.tokens) for w in TYPED_WORD_RE.findall(raw))
             or len(split(_NUMBER_RE.sub(" ", raw), rules.tokens)) > RESTATED_MAX_WORDS):
         return False
@@ -616,8 +617,6 @@ def _goes_ahead_with_the_refusal_verb(text: str, held: "Sequence[Any]", rules: H
     held. A refusal word is one of a yes only as the action verb right after "pode"
     (:func:`restates_the_hold`). Anything else is the refusal."""
     try:
-        if any(e in text for e in NEGATIVE_EMOJI):
-            return False
         return (not names_another_time(text, held, clock_spans=rules.clock_spans)
                 and says_yes_to(without_the_clock(text, clock_spans=rules.clock_spans), held,
                                 rules=rules))

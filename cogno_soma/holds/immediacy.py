@@ -32,9 +32,9 @@ from __future__ import annotations
 import re
 from typing import Any, Collection, Iterable, Optional, Sequence
 
-from cogno_soma.holds._reading import (AFFIRMATIVE_WORDS, OBJECT_LINKS, YES_COMPANIONS,
-                                       call_parts, has_number, has_question_mark, plain,
-                                       points_elsewhere, raw_parts)
+from cogno_soma.holds._reading import (AFFIRMATIVE_WORDS, NEGATIVE_WORDS, OBJECT_LINKS,
+                                       YES_COMPANIONS, call_parts, has_held_back_mark, has_number,
+                                       has_question_mark, plain, points_elsewhere, raw_parts)
 from cogno_soma.holds.facts import CallFacts, Fold
 
 __all__ = ["asks_immediate", "asks_now", "asks_which_now", "drop_held_when", "held_names",
@@ -81,10 +81,10 @@ _TIME_OR_DAY_RE = re.compile(
     r"|\b(?:de\s+novo|outra\s+vez|novamente|repete|repita|tambem)\b"
     r"|\b(?:as|pras|pelas|das)\s+(?:uma|duas|dois|tres|quatro|cinco|seis|sete|oito|nove|dez"
     r"|onze|doze|treze|quatorze|catorze|quinze|dezesseis|dezessete|dezoito|dezenove|vinte)\b")
-#: A negation, a condition or a wait.
+#: A refusal, a condition or a wait.
 _HELD_BACK_RE = re.compile(
-    r"\b(?:nao|nunca|nem|sem|se|quando|caso|ate|evit\w*|cancel\w*|esper\w*|aguard\w*|segur\w*"
-    r"|pare|parem|deix\w*|ainda|daqui|logo|outr[oa]s?)\b")
+    r"\b(?:nunca|nem|sem|se|quando|caso|ate|evit\w*|cancel\w*|esper\w*|aguard\w*|segur\w*"
+    r"|deix\w*|ainda|daqui|logo|outr[oa]s?|" + "|".join(sorted(map(plain, NEGATIVE_WORDS))) + r")\b")
 #: A verb that schedules, the opposite of "now".
 _SCHEDULE_LATER_RE = re.compile(
     r"\bagend\w*|\bprogram\w*|\bdeixa[r]?\s+marcad\w*|\bmais\s+tarde\b|\bdepois\b")
@@ -198,8 +198,8 @@ def asks_immediate(text: Any, *, has_written_clock: bool, ego_confirmed: bool,
     """Does the message order the held action to happen NOW?
 
     It has a now-word, bound to a send or in a message that is nothing but the answer ("claro, agora"),
-    and none of the vetoes: a question mark, a word that schedules, a time or a day anywhere (``names``
-    aside), a negation, a condition or a wait.
+    and none of the vetoes: a question mark, a mark that refuses or doubts, a word that schedules, a
+    time or a day anywhere (``names`` aside), a refusal, a condition or a wait.
 
     ``has_written_clock`` is your own reading of a time in the message, one veto more.
     ``ego_confirmed`` says the turn is the replay of a confirmed call, which nothing re-decides. Only
@@ -210,7 +210,8 @@ def asks_immediate(text: Any, *, has_written_clock: bool, ego_confirmed: bool,
         raw, names = str(text or ""), tuple(names or ())
         low = _without_names(_text(fold(raw)), names, fold)
         head = _request_part(low)
-        return (not has_question_mark(raw) and not _SCHEDULE_LATER_RE.search(low)
+        return (not has_question_mark(raw) and not has_held_back_mark(raw)
+                and not _SCHEDULE_LATER_RE.search(low)
                 and not names_a_time_or_day(raw, names, fold=fold)
                 and not _HELD_BACK_RE.search(head) and _says_now(head)
                 and bool(_SEND_NOW_RE.search(head) or _ORDER_ALREADY_RE.search(head)

@@ -39,7 +39,7 @@ def test_only_an_exact_name_counts():
     ("a segunda", "Ola Brim Teske"), ("1", "Ola Brim"), ("a 2", "Ola Brim Teske"), ("terceira", "Runo Teske"),
     ("second", "Ola Brim Teske"), ("manda na segunda", ""), ("primeira e segunda", ""), ("sim, a segunda", ""),
     ("a segunda?", ""), ("a segunda？", ""), ("não, a segunda", ""), ("2.5", ""), ("4", ""), ("", ""),
-    ("sim", ""), ("a", ""), ("🙂", "")])
+    ("sim", ""), ("a", ""), ("🙂", ""), ("a segunda ❌", ""), ("2 🤔", ""), ("2 👍", "Ola Brim Teske")])
 def test_an_ordinal_picks_when_it_is_all_there_is(text, name):
     assert pick(text) == name
 

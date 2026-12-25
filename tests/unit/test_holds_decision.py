@@ -5,6 +5,7 @@ from __future__ import annotations
 import dataclasses
 import itertools
 import re
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -236,6 +237,52 @@ def test_the_object_and_the_imperative_need_one_call():
                                   "sim, mandar a mensagem", "ok, seguir"])
 def test_only_a_verb_of_the_closed_set_goes_ahead(text):
     assert step(text, POST_NOW) == d.HOLD_CARRY
+
+
+# ── a yes with a refusal or a doubt beside it ─────────────────────────────────────────────────
+
+PLAIN_YES = ["sim", "Ok!", "👍", "yes", "pode mandar", "sim, manda para a Sala Azul", "manda a mensagem", "sim, às 14h"]
+DOUBTS = [":(", ":-(", ":/", "=/", ";|", ":'("]
+
+
+def test_no_yes_releases_beside_a_mark_that_refuses_or_doubts():
+    """Every yes, every mark, on either side and with a skin tone: what refuses drops, what doubts
+    carries, and neither is a yes to any reader."""
+    seen = 0
+    for yes, (marks, expected) in itertools.product(PLAIN_YES, ((d.NEGATIVE_EMOJI, d.DROP_NEGATIVE),
+                                                                ((*d.DOUBT_EMOJI, *DOUBTS), d.HOLD_CARRY))):
+        assert step(yes) == d.HOLD_RELEASE and d.has_affirmative(yes)
+        for mark in marks:
+            for text in (f"{yes} {mark}", f"{mark} {yes}", f"{yes}{mark}\U0001f3fd"):
+                assert step(text) == expected, text
+                assert not d.says_yes_to(text, [POST], rules=RULES), text
+                assert not d.is_bare_affirmative(text) and not d.is_whole_message(text, d.WHOLE_YES_PHRASES)
+                assert not d.restates_the_hold(text, [POST], rules=RULES)
+                assert not d.only_closed_words(text, {"sim", "yes"}) and not d.says_yes_somewhere(text)
+                assert d.has_affirmative(text) is (expected == d.HOLD_CARRY)
+                seen += 1
+    assert seen == 8 * 3 * (len(d.NEGATIVE_EMOJI) + len(d.DOUBT_EMOJI) + len(DOUBTS)) and len(d.DOUBT_EMOJI) == 50
+
+
+@pytest.mark.parametrize("mark", ["👍🏽", "✅", "🙏", "😊", "😂", "❤️", "🎉", "!", "…", ":)", ";-)", "~"], ids=ascii)
+def test_a_friendly_mark_is_no_doubt(mark):
+    assert step(f"sim {mark}") == d.HOLD_RELEASE
+
+
+def test_a_text_struck_out_is_no_yes():
+    assert step("~sim~") == step("ok ~pode mandar~") == step("~, sim~") == d.HOLD_CARRY
+    start = time.perf_counter()
+    assert not d.is_bare_affirmative("~" + "a" * 60_000) and time.perf_counter() - start < 2
+
+
+@pytest.mark.parametrize("word", sorted(d.NEGATIVE_WORDS))
+def test_no_yes_releases_beside_a_word_that_refuses(word):
+    """Not even when the word is one of what is held."""
+    held = call("post", room=f"Turma {word}")
+    for text in (f"sim, {word}", f"{word}, sim", f"ok {word.upper()}", f"sim, manda para a Turma {word}"):
+        assert step(text) == step(text, held) == d.DROP_NEGATIVE, text
+        assert not d.says_yes_to(text, [held], rules=RULES), text
+    assert step("sim, manda para a Turma", held) == d.HOLD_RELEASE
 
 
 # ── a yes to something else ───────────────────────────────────────────────────────────────────

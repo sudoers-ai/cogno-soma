@@ -33,8 +33,8 @@ from dataclasses import dataclass
 from functools import cached_property
 from typing import Any, Callable, Mapping, Optional, Sequence, Union
 
-from cogno_soma.holds._reading import (closed_names, found_by_name, has_question_mark, instant,
-                                       is_count, split, typed_words)
+from cogno_soma.holds._reading import (closed_names, found_by_name, has_held_back_mark,
+                                       has_question_mark, instant, is_count, split, typed_words)
 from cogno_soma.holds.clock import NoClock, inside
 from cogno_soma.holds.decision import AFFIRMATIVE_WORDS, NEGATION_ADVERBS
 from cogno_soma.holds.facts import NOT_FOUND, Fold, SearchName, Tokenizer
@@ -149,7 +149,8 @@ def carry_choice(rec: "Optional[Mapping[str, Any]]", *, consumed: bool) -> "Opti
 def _only_the_answer(text: str, names: "Sequence[str]", words: ChoiceWords) -> bool:
     """Is ``text`` nothing but an answer to the question?"""
     typed = typed_words(text, words.tokens)
-    if has_question_mark(text) or words._negations.intersection(typed):
+    if (has_question_mark(text) or has_held_back_mark(text)
+            or words._negations.intersection(typed)):
         return False
     closed = words._closed | words._read(names)
     said = [w in closed or w.isdigit() for w in typed]

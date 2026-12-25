@@ -43,6 +43,7 @@ def test_an_order_for_now(text):
     "manda agora na sexta", "se der manda agora", "quando chegar manda agora", "ainda manda agora",
     "deixa, manda agora", "espera, manda agora", "agora me fala o preço de tudo que tem",
     "diz que é agora", "manda: agora", "programa e manda agora", "manda agora ½", "", None, 5, "já pode mandar",
+    "jamais manda agora", "manda agora, desisto", "manda agora 🛑", "manda agora 🤔", "~manda agora~",
     "manda já já", "já mandou", "para agora", "agora, para o preço", "agora vi o preço"])
 def test_what_is_no_order_for_now(text):
     assert not im.asks_immediate(text, fold=fold, **SAID)
