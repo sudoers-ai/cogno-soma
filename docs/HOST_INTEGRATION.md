@@ -650,6 +650,81 @@ is the name of a namespace raises too, because two conversations would share one
 name where you create tenants: the ids a channel writes by itself do not go through here. Do not log
 a refused id: it may be a contact's address.
 
+### 7.6 `blocks` — what a turn shows a model
+
+One package, nine modules, each imported by its path. The pipeline calls none of them: a host builds
+its blocks before the turn and stamps them, usually from `Hooks.before_turn`.
+
+**What you inject.** Every sentence, in a frozen wording object with no default
+(`EnvironmentWording`, `ArcWording`, `NextStepWording`, `OriginalWording`, `DidYouMeanWording`,
+`NameQuestionWording`, `LinkWaivedWording`). A wording that lost a placeholder, or has one the block
+does not fill, is a `ValueError` when it is made, not a broken prompt on a turn. A value somebody
+wrote never becomes a template.
+
+**What a block is.** `split.Block` is a `str` (the whole block, for a turn that is not split) with two
+halves: `notes`, which you wrote, and `data`, which somebody else did. `split.stamp(metadata, block,
+slug=…, slugs=…)` puts the notes on `mk.EGO_CONTEXT` and the data on `mk.EGO_CONTEXT_UNTRUSTED`, which
+the stages render inside a fence. `split=False`, literally, puts the whole block on the first.
+
+**What the guard reserves.** A block goes through the prompt guard of `cogno-anima` when it is built
+and again at the door, so `stamp` also guards a block you made by hand. Reserved, and read off the
+tables of the `cogno-anima` you install: the section headers of its prompts at the start of a line
+(`# Task`), the tags of its fences (`<context_data>`, `<tool_output>` and the others) and the markers
+of the executor (`[TOOL RESULTS]`, `[ALREADY EXECUTED]`, `[EXECUTION FAILED]`). A header gets a
+backslash before it; a tag and a marker get parentheses for brackets. The words stay.
+
+The guard also reads a text by its look: any line break of Unicode, letters and brackets of another
+script, a symbol in a letter's place, characters that show no ink. An honest text can meet that rule,
+in two ways. A quotation in angle quotes that begins with the name of a fence comes back in
+parentheses: `«glossary of terms»` as `(glossary of terms)`, with a `cogno-anima` that has a fence of
+that name. And a heading that opens with a short word of another alphabet gets a backslash when half of
+its letters are drawn like those of a reserved one: `# Тази`.
+
+`unguarded=True` gives the raw block back; use it only to compare with a prompt you already have.
+
+**The floor of `cogno-anima` is 0.1.13**, the first version whose guard reserves the markers of the
+executor. With an older one a message could write `[ALREADY EXECUTED]` as the executor does.
+
+**Your own labels are not reserved.** The guard knows nothing about `[ORIGINAL MESSAGE]` or any other
+tag you choose. The one thing that keeps a message from forging an entry is that a value on a line of
+yours, or under a tag of the package, is closed to ONE line: it can say `[ORIGINAL MESSAGE]`, and has
+no second line to put under it. A contact whose name is a label is still an entry with nothing in it.
+`split.entry` and `split.as_data` keep the lines of the value you give them.
+
+| You call | You must decide |
+| --- | --- |
+| `split.stamp(…, slugs)` | the closed list of your blocks; a slug outside it is stamped and not recorded, and `inventory.unaccounted` shows its characters |
+| `split.context_text(metadata)` | nothing, or `unreadable_as_empty=True` if "not in the context" is a safe answer to a context that cannot be read |
+| `environment.environment_block(…)` | what a blank role and a blank channel mean: both are required |
+| `discipline.NameQuestion(…, search_name=…)`, `next_step.detect_hooks(…, search_name=…)` | when two names are the same. Without it only an equal name counts and nothing is suggested |
+| `discipline.NameQuestion.stamp_question(ctx, executions, …)` | where the reply is written: it records the names and returns the text, and you write `with_question(reply, text)`. If you cannot, take `RENDERED_KEY` out of the metadata |
+| `arc.fold_turn(…, words)`, `arc.ArcChecker(…, words)`, `next_step.detect_hooks(…, dates)` | the words of the language; `arc.PORTUGUESE` and `next_step.PORTUGUESE_DATES` are two you can pass |
+| `waived.LinkWaiver.pending(…, now, ttl_s)` | how long an ask lives; zero is expired, and `never_expires=True` is the only way to keep it |
+| `waived.LinkLexicon(…)` | the patterns of your language. One that is found in an empty text, or in any word, is a `ValueError`: it would waive the link on every reply |
+| `arc.fold_turn(…, max_numbers, max_number_chars)` | how many of the contact's figures the state keeps (200 of 40 characters) |
+
+**The record.** `inventory.trace_section(ctx, slugs=…)` is ready for a trace: slugs, lengths, carriers,
+tool names and digests. `context_unaccounted_chars` is 0 on a turn where everything came in by the
+door; a positive number is the size of what did not.
+
+**What is logged.** `error=<class>`, two booleans and `found=<class>` for a stored state that is there and
+cannot be read, never a text (`LOGGING.md`). A block that cannot be built is left out and the turn goes
+on; a question that cannot be asked leaves the reply as it was.
+
+**What stays yours.**
+
+- Close a value to one line before `split.entry`, unless it is a message that has several.
+  `split.data_name` does it for a name.
+- Put every block in with `split.stamp`. It reads a block with the text it lands on, so that a block
+  that ends in `<` and one that begins with `/context_data>` do not close the fence together. If you
+  join texts yourself, that border is yours, and so is the guard of a section you write by hand.
+- Re-export `split.Block` if you wrap the package, and do not define a second class like it: the
+  split would file the whole block as your own text.
+- Pass a real `True` or `False` to a switch. One that relaxes something opens only for the literal, and
+  any other value reads as the strict side.
+- Write the reply, and log the question you asked. The package does neither.
+- Keep the states it returns, and read the environment, the store and the clock. It does none of it.
+
 ## 8. What stays yours
 
 Persona selection, model-ladder/escalation, RBAC, metering/billing, the real
