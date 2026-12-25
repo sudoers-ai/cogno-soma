@@ -24,12 +24,11 @@ from dataclasses import dataclass
 from typing import Any, Callable, Collection, Mapping
 
 from cogno_anima import metakeys as mk
-from cogno_anima.security.pii import PII_RISK_LEVELS
 
 from cogno_soma.dialogue._reading import required_names, text
 
 __all__ = ["NOT_ENTITLED", "NOT_RUN_REASONS", "NOT_VIABLE", "ConsultPlan", "is_restep",
-           "plan_consult", "withheld_for_plan"]
+           "plan_consult", "refused_levels", "withheld_for_plan"]
 
 logger = logging.getLogger(__name__)
 
@@ -40,6 +39,9 @@ NOT_VIABLE = "not_viable"
 #: apart from the others so that it can be counted.
 NOT_ENTITLED = "not_entitled"
 NOT_RUN_REASONS: "tuple[str, ...]" = (NOT_VIABLE, NOT_ENTITLED)
+
+#: The risk levels of ``cogno-anima`` (its ``PII_RISK_LEVELS``), from the lowest to the highest.
+_LEVELS: "tuple[str, ...]" = ("NONE", "LOW", "MEDIUM", "HIGH", "CRITICAL")
 
 
 @dataclass(frozen=True)
@@ -76,6 +78,21 @@ def is_restep(metadata: Any, *, keys: "Collection[str]" = ()) -> bool:
         metadata.get(key) for key in {mk.VOICE_CORRECTION, *required_names(keys, "keys")})
 
 
+def refused_levels(levels: "Collection[str]") -> "frozenset[str]":
+    """The risk levels refused by a host that names ``levels``: those, and every one ABOVE the lowest
+    of them. Whoever refuses ``HIGH`` refuses ``CRITICAL`` too, named or not.
+
+    ``ValueError`` for a name that is no level, and for something that is no collection of names. A
+    misspelled level would refuse nothing, and nobody would know. :func:`plan_consult` reads its
+    ``refused_pii`` through here. A host that keeps the result of this call in a constant hears of a
+    wrong name when it starts. Naming none gives none, which :func:`plan_consult` takes as every turn
+    refused."""
+    named = {name.strip().upper() for name in required_names(levels, "refused_pii")}
+    if not named.issubset(_LEVELS):
+        raise ValueError(f"refused_pii: names out of {list(_LEVELS)}")
+    return frozenset(_LEVELS[min(map(_LEVELS.index, named)):]) if named else frozenset()
+
+
 def plan_consult(*, armed: Any, metadata: Any, pii_risk: Any, refused_pii: "Collection[str]",
                  decide: "Callable[[], Any]", restep_keys: "Collection[str]" = (),
                  unknown_pii_ok: bool = False) -> ConsultPlan:
@@ -88,17 +105,19 @@ def plan_consult(*, armed: Any, metadata: Any, pii_risk: Any, refused_pii: "Coll
     read by attribute: ``target``, ``domain``, and ``kept``, truthy when the first agent keeps the
     request to itself. ``None`` is "no candidate". If it raises, nobody is consulted.
 
-    ``refused_pii`` are the risk levels, of ``PII_RISK_LEVELS``, that end the question. Naming none
-    refuses every turn, and something that is no collection of names is a ``ValueError``. A risk that
-    is missing, or is no level, was not measured and refuses too; ``unknown_pii_ok=True`` lets those
-    through, and a message nobody classified then reaches the second agent.
+    ``refused_pii`` names the lowest risk level that ends the question; every level above it does too
+    (:func:`refused_levels`, which raises ``ValueError`` for a name that is no level, with the switch
+    on or off). Naming none refuses every turn. A risk that is missing, or is no level, was not
+    measured and refuses too; ``unknown_pii_ok=True`` lets those through, and a message nobody
+    classified then reaches the second agent.
 
     Whether the candidate may serve this contact is NOT asked here: that takes the host's stores, and
     is worth asking for one candidate and not for all. :func:`withheld_for_plan` records a no."""
+    refused = refused_levels(refused_pii)
     if armed is not True:
         return ConsultPlan()
     if (not isinstance(metadata, Mapping) or is_restep(metadata, keys=restep_keys)
-            or _pii_refused(pii_risk, required_names(refused_pii, "refused_pii"), unknown_pii_ok)):
+            or _pii_refused(pii_risk, refused, unknown_pii_ok)):
         return ConsultPlan(not_run_reason=NOT_VIABLE)
     try:
         decision = decide()
@@ -115,9 +134,7 @@ def _pii_refused(risk: Any, refused: "frozenset[str]", unknown_ok: Any) -> bool:
     if not refused:
         return True
     level = risk.strip().upper() if isinstance(risk, str) else ""
-    if level not in PII_RISK_LEVELS:
-        return unknown_ok is not True
-    return level in {name.strip().upper() for name in refused}
+    return level in refused if level in _LEVELS else unknown_ok is not True
 
 
 def withheld_for_plan(plan: ConsultPlan) -> ConsultPlan:

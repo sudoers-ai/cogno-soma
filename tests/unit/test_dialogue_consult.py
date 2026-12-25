@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import itertools
 import logging
 from types import SimpleNamespace as NS
 
 import pytest
 
 from cogno_anima import metakeys as mk
+from cogno_anima.security.pii import PII_RISK_LEVELS, PII_RISK_MAP, compute_pii_risk
+from cogno_soma.dialogue import consult
 from cogno_soma.dialogue.consult import (NOT_ENTITLED, NOT_RUN_REASONS, NOT_VIABLE, ConsultPlan,
-                                         is_restep, plan_consult, withheld_for_plan)
+                                         is_restep, plan_consult, refused_levels, withheld_for_plan)
 
 REFUSED = ("HIGH", "CRITICAL")
 
@@ -57,10 +60,35 @@ def test_a_risk_nobody_measured_passes_only_by_option(risk, runs):
     assert plan(pii_risk=risk, unknown_pii_ok=1)[0].runs is (risk == "NONE")
 
 
-@pytest.mark.parametrize("refused", ["HIGH", None, [3]], ids=repr)
+RISING = ("NONE", "LOW", "MEDIUM", "HIGH", "CRITICAL")
+
+
+def test_refusing_a_level_refuses_every_level_above_it():
+    for size in range(1, 6):
+        for named in itertools.combinations(RISING, size):
+            lowest = min(map(RISING.index, named))
+            assert refused_levels(named) == refused_levels(refused_levels(named)) == set(RISING[lowest:])
+            for at, risk in enumerate(RISING):
+                expected = ConsultPlan(not_run_reason=NOT_VIABLE) if at >= lowest else ConsultPlan("tax", "LAW")
+                for unknown_ok in (False, True):
+                    assert plan(pii_risk=risk, refused_pii=named, unknown_pii_ok=unknown_ok)[0] == expected
+    assert refused_levels({" high"}) == {"HIGH", "CRITICAL"} and refused_levels(()) == frozenset()
+
+
+def test_the_order_of_the_levels_is_the_one_they_are_measured_with():
+    assert consult._LEVELS == RISING and set(RISING) == PII_RISK_LEVELS
+    for one, other in itertools.product(PII_RISK_MAP, repeat=2):
+        assert compute_pii_risk([one, other]) == max(PII_RISK_MAP[one], PII_RISK_MAP[other], key=RISING.index)
+
+
+@pytest.mark.parametrize("refused", ["HIGH", None, [3], ["HGIH"], ["HIGH", "CRITICO"], [""], ["HIGH", " "]],
+                         ids=repr)
 def test_a_list_of_levels_that_cannot_be_read_is_refused(refused):
+    for armed in (True, False, None):
+        with pytest.raises(ValueError, match="refused_pii"):
+            plan(refused_pii=refused, armed=armed)
     with pytest.raises(ValueError, match="refused_pii"):
-        plan(refused_pii=refused)
+        refused_levels(refused)
 
 
 def test_a_decision_that_fails_consults_nobody_and_says_so(caplog):
