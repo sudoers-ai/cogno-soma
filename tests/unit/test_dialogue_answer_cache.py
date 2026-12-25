@@ -13,9 +13,9 @@ from cogno_anima.types import ToolExecution
 from cogno_soma.dialogue.answer_cache import (FAILURE_STEPS, AnswerCache, AnswerHit, AnswerScope,
                                               AnswerStore, InMemoryAnswerStore,
                                               depends_on_the_conversation, has_personal_data,
-                                              safe_to_store, same_question, speaks_of_a_moment)
+                                              question_key, safe_to_store, speaks_of_a_moment)
 from tests.conftest import FakeNER
-from tests.unit._dialogue import INF, NAN, finished_turn, fold
+from tests.unit._dialogue import INF, NAN, finished_turn
 
 PARTS = ("tenant_id", "persona_id", "role", "contact_id", "room", "knowledge_version")
 
@@ -25,14 +25,14 @@ def scope(*parts):
 
 
 ANA = scope("acme", "shop", "guest", "ana", "private", "v7")
-VECTORS = {"when do you open": [1.0, 0.0], "when, do you open": [0.99, 0.05], "do you deliver": [0.0, 1.0]}
+VECTORS = {"when do you open": [1.0, 0.0], "do you deliver": [0.0, 1.0]}
 WRITE = ToolExecution(tool="book", ok=True, side_effect=True, args={}, result="ok")
 PRICES = ToolExecution(tool="price_list", ok=True, args={}, result="50")
 AGENDA = ToolExecution(tool="my_lessons", ok=True, args={}, result="Tuesday at ten")
 
 
 async def embed(text):
-    return VECTORS.get(text.strip().lower().rstrip("?"), [0.5, 0.5])
+    return VECTORS.get(question_key(text), [0.5, 0.5])
 
 
 FREE = {"awaiting_confirmation": False, "context_dependent": False}
@@ -73,7 +73,7 @@ def cache(store=None, *, kind=Free, **changes):
 async def test_an_answer_is_said_again_to_the_same_audience_only():
     mine = cache()
     assert await mine.store(ANA, "When do you open?", finished_turn("At nine.")) is True
-    hit = await mine.lookup(ANA, "when, do you open?")
+    hit = await mine.lookup(ANA, "when do  you open")
     assert (hit.response, hit.voice_gender, hit.text_only, hit.language) == ("At nine.", "", False, "")
     assert AnswerHit("r", 1.0, "q", "s").text_only is False
     for part, other in zip(PARTS, ("other", "clinic", "admin", "bruno", "the garden group", "v8")):
@@ -270,15 +270,6 @@ async def test_an_answer_that_could_not_be_taken_back_is_not_a_silence():
     assert seen == []
 
 
-async def test_of_two_equally_close_answers_the_later_one():
-    for first, second in ((1, 2), (2, 1)):
-        store = shelf()
-        await store.put("s", [1.0], text="minha avó vem", response="1", stored_at=NOW + first)
-        await store.put("s", [1.0], text="minha avô vem", response="2", stored_at=NOW + second)
-        hit = await store.lookup("s", [1.0], text="minha avo vem", threshold=0.5)
-        assert hit.stored_at == NOW + 2
-
-
 # ── which messages, and when ───────────────────────────────────────────────────────────────
 
 DEPENDENT = ["sim", "Sim!", "siiim", "não", "NAO, obrigado", "isso mesmo", "pode mandar", "ok", "kkkk", "s",
@@ -304,7 +295,7 @@ async def test_a_message_that_needs_the_one_before_it_is_never_stored_and_never_
         assert await mine.lookup(ANA, message) is None
         assert await mine.store(ANA, message, finished_turn("Sent.")) is False
     kept = await held.lookup(ANA.key, [0.5, 0.5], text=message or "", threshold=0.5)
-    assert (kept.response if kept else None) == ("Booked." if same_question(message, message) else None)
+    assert (kept.response if kept else None) == ("Booked." if question_key(message) else None)
     assert caplog.records == []
 
 
@@ -545,100 +536,99 @@ async def test_what_is_stored_is_the_reply_that_was_allowed():
 
 # ── the same question ──────────────────────────────────────────────────────────────────────
 
-# Sentences with a hole, and the words of one kind that fill it. Two fillers of a kind are two questions.
-KINDS = [
-    (("tem desconto para {} alunos?", "a room for {} people", "a sala {} tem janela?"),
-     ("2", "3", "23", "32", "2 3", "2,3", "2.3", "2-3", "2/3", "2+3", "-2", "dois", "três", "1.500", "1500",
-      "1,500", "15,00", "½", "²")),
-    (("a aula da {} é boa?", "quanto cobra o professor {}?", "is {} a good teacher?"),
-     ("Ana", "Anna", "Bruno", "Bruna", "Ana Lima", "Ana Luz", "Lima Ana", "Inês", "Zoë",
-      "мой", "мои", "が", "か")),
-    (("a aula {} tem prova?", "a loja {} abre no feriado?", "the course does {} have a test"),
-     ("", "não", "nunca", "sem", "nem", "jamais", "no", "not", "never", "without", "sim")),
-    (("a loja abre em {}?", "is the shop open on {}?"),
-     ("10/12", "10/11", "12/10", "10/12/2030", "10-12", "10 12", "1012", "10h", "10h30", "10:30", "10.30",
-      "10:30h", "22h", "10 am", "10 pm", "sábado", "domingo", "maio", "junho")),
-    (("o vaso de 30 {} é bom?", "a pot of 30 {} is good?"),
-     ("cm", "mm", "m", "m²", "m³", "kg", "g", "%", "$", "€", "reais", "dias", "horas", "'", '"', "°")),
-    (("a loja {} no feriado?", "o preço {} da prova?", "the price {} the test"),
-     ("abre", "fecha", "antes", "depois", "sobe", "desce", "before", "after", "with", "without", "up", "down",
-      "+", "-1", "😀", "😢", ":)", ":(")),
-]
+# Sentences with a hole, and what may fill it. Two fillers of a class are two questions.
+KINDS = {
+    "sign of a sum": (("qual é o resultado de 6{}2?", "the result of 6 {} 2?", "faz {}5 graus na sala?"),
+                      ("+", "-", "*", "/", "x", "X", "×", "÷", "^", "**", "//", ":", "=", "%", "±", "−", "–", "·",
+                       "<", ">", "~", "")),
+    "decimal": (("o vaso de {} kg cabe na sala?", "is {} m enough for the pot?"),
+                ("1.5", "1,5", "15", "1.50", "1,50", "150", "1 5", "1'5", "0.15", ".15", "1.5.0", "01.5", "1·5",
+                 "1-5", "1/5", "1:5", "1_5", "1. 5", "1 ,5")),
+    "punctuation": (("não{} abre a loja?", "a loja vende vasos{} terra?", "a loja {} vende vasos?"),
+                    ("", ",", ";", ":", "!", ".", "?", "...", "…", "/", "-", "–", "(", ")", "'", '"', "“", "&",
+                     "*", "_", "#", "+")),
+    "accent": (("minha {} faz vasos?", "o preço {} subiu?"),
+               ("avó", "avô", "avo", "avò", "ávo", "avo\u0301", "avö", "coco", "cocô", "côco", "pais", "país", "sabia",
+                "sábia", "sabiá", "ano", "año", "forma", "fôrma", "e", "é", "ê")),
+    "case": (("o curso de {} vale?", "is the {} course good?", "a {} faz vasos?"),
+             ("ti", "TI", "Ti", "tI", "us", "US", "Us", "rosa", "Rosa", "ROSA", "ana", "Ana", "ANA", "straße",
+              "STRASSE", "strasse")),
+    "number": (("tem desconto para {} alunos?", "a room for {} people", "a sala {} tem janela?"),
+               ("2", "3", "23", "32", "2 3", "2,3", "2.3", "2-3", "2/3", "2+3", "-2", "dois", "três", "1.500",
+                "1500", "1,500", "15,00", "½", "²", "٢")),
+    "name": (("a aula da {} é boa?", "quanto cobra o professor {}?", "is {} a good teacher?"),
+             ("Ana", "Anna", "Bruno", "Bruna", "Ana Lima", "Ana Luz", "Lima Ana", "Inês", "Zoë",
+              "мой", "мои", "が", "か")),
+    "negation": (("a aula {} tem prova?", "a loja {} abre no feriado?", "the course does {} have a test"),
+                 ("", "não", "nunca", "sem", "nem", "jamais", "no", "not", "never", "without", "sim")),
+    "day": (("a loja abre em {}?", "is there a class on {}?"),
+            ("10/12", "10/11", "12/10", "10/12/2030", "10-12", "10 12", "1012", "10h", "10h30", "10:30", "10.30",
+             "10:30h", "22h", "10 am", "10 pm", "sábado", "domingo", "maio", "junho")),
+    "unit": (("o vaso de 30 {} é bom?", "a pot of 30 {} is good?"),
+             ("cm", "mm", "m", "m²", "m³", "kg", "g", "%", "$", "€", "reais", "'", '"', "°")),
+    "word": (("a loja {} no feriado?", "o preço {} da prova?", "the price {} the test"),
+             ("abre", "fecha", "antes", "depois", "sobe", "desce", "before", "after", "with", "without", "up",
+              "down", "+", "-1", "\N{GRINNING FACE}", "\N{CRYING FACE}", ":)", ":(")),
+    "space inside a word": (("tem {} na sala?", "is there {} in the room?"),
+                            ("wifi", "wi fi", "wi-fi", "Wi-Fi", "w i f i", "wi\u200bfi")),
+}
 
 
-async def test_two_questions_that_differ_in_one_word_never_share_an_answer():
+@pytest.mark.parametrize("kind", KINDS)
+async def test_a_question_that_differs_in_anything_never_gets_the_answer_of_another(kind):
     async def alike(text):          # the worst embedder there is: every question is the same to it
         return [1.0]
 
-    asked = 0
-    for holes, fillers in KINDS:
-        for hole in holes:
-            questions = [hole.format(filler) for filler in fillers]
-            for stored in questions:
-                mine = cache(embed=alike)
-                assert await mine.store(ANA, stored, finished_turn("Yes.")) is True
-                answered = [other for other in questions if await mine.lookup(ANA, other)]
-                assert answered == [stored]
-                asked += len(questions)
-    assert asked > 2_500
+    holes, fillers = KINDS[kind]
+    asked = stored = 0
+    for hole in holes:
+        questions = [hole.format(filler) for filler in fillers]
+        for question in questions:
+            mine = cache(embed=alike)
+            kept = await mine.store(ANA, question, finished_turn("Yes."))
+            answered = [other for other in questions if await mine.lookup(ANA, other)]
+            assert answered == [question] * kept
+            asked, stored = asked + len(questions) - 1, stored + kept
+    assert asked == len(holes) * len(fillers) * (len(fillers) - 1)
+    assert stored > len(holes) * len(fillers) / 2
 
 
-def worn(question, chosen):
-    """The question as somebody types it again: other case, spaces and marks, without its accents."""
-    if chosen.random() < 0.5:
-        question = fold(question)
-    question = "".join(chosen.choice((char.upper(), char)) for char in question)
-    words = [word + chosen.choice(("", "", ",", "...", "!", ";")) for word in question.rstrip("?").split()]
-    text = chosen.choice((" ", "  ", "\n")).join(words) + chosen.choice(("", "?", " ?", "?!", "!!", "..."))
-    return chosen.choice(("{}", " {} ", "¿{}", "“{}”", "*{}*", "«{}»")).format(text)
-
-
-async def test_the_same_words_are_the_same_question_however_they_are_typed():
+async def test_the_first_letter_the_spaces_and_the_marks_at_the_end_say_nothing():
     chosen, mine = random.Random(11), cache()
-    questions = [hole.format(filler) for hole, filler in (
-        ("tem desconto para {} alunos?", "23"), ("a aula da {} é boa?", "Inês"),
-        ("a loja {} abre cedo?", "já"),
-        ("the shop does {} open early", "ever"), ("a loja abre em {}?", "maio às 10h30"),
-        ("o vaso de {} é bom?", "30 cm"), ("quem {} matrícula?", "paga a"),
-        ("¿cuánto cuesta {}?", "la matrícula"))]
+    questions = ["Tem desconto para 23 alunos?", "a aula da Inês é boa?", "The shop does not sell pots",
+                 "o vaso de 1,5 kg é bom?", "quem paga a matrícula?", "¿Cuánto cuesta la matrícula?", "É de barro?"]
     for question in questions:
         await mine.store(ANA, question, finished_turn(question))
     for question in questions * 50:
-        hit = await mine.lookup(ANA, worn(question, chosen))
-        assert hit is not None and hit.response == question
+        at = question.startswith("¿")
+        typed = question[:at] + chosen.choice((str.upper, str.lower))(question[at]) + question[at + 1:].rstrip("?")
+        spaced = "".join(chosen.choice((" ", "  ", "\n", "\t", "\u00a0")) if c == " " else c for c in typed)
+        worn = chosen.choice(("{}", " {} ", "\n{}")).format(
+            spaced + chosen.choice(("", "?", " ?", "??", ".", "...", " . ", "?.")))
+        hit = await mine.lookup(ANA, worn)
+        assert hit is not None and hit.response == question, worn
 
 
-@pytest.mark.parametrize("one, other", [
-    ("minha avó vem", "minha avô vem"), ("no, open the shop", "no open the shop"),
-    ("não. Abre?", "Não abre?"),
-    ("its price", "it's price"), ("aulas 5 - 8", "aulas 5, 8"), ("aulas 5 - 8", "aulas 5 8"),
-    ("aulas 5 , - 8", "aulas 5 8"),
-    ("sala -5", "sala 5"), ("dose .5 mg", "dose 5 mg"), ("tela 5'", "tela 5"), ("tela 5'", 'tela 5"'),
-    ("a b", "b a"), ("a b", "a"), ("a", "a a"), ("", ""), ("?", "?"), (None, None), ("...", ""), ("a", None)],
-    ids=ascii)
-def test_what_changes_the_question_changes_the_answer(one, other):
-    assert same_question(one, other) is same_question(other, one) is False
-
-
-@pytest.mark.parametrize("one, other", [
-    ("minha avó vem", "minha avo vem"), ("aulas 5-8", "aulas 5 - 8"), ("aulas 5 , - 8", "aulas 5,-8"), ("sala 5?", "Sala 5"),
-    ("30cm", "30 CM"),
-    ("oi, no sábado abre?", "oi no sabado abre"), ("a aula é boa? não", "a aula é boa, não?"),
-    ("Voce\u0302 vende", "você vende"), ("wi-fi", "WI FI"), ("aula 'boa'", "aula boa")], ids=ascii)
-def test_what_says_nothing_does_not(one, other):
-    assert same_question(one, other) is same_question(other, one) is True
+@pytest.mark.parametrize("text, key", [
+    ("Abre?", "abre"), (" a  b\n c ", "a b c"), ("ANA vem", "aNA vem"), ("¿Cuánto es?", "¿cuánto es"),
+    ("É boa", "é boa"), ("2 Vasos", "2 Vasos"), ("“Abre”", "“Abre”"), ("a.b?c", "a.b?c"), (".a", ".a"),
+    ("abre!?", "abre!"), ("abre ? . ?", "abre"), ("Straße", "straße"),
+    ("\u212a é boa", "\u212a é boa"), ("\u0130 é boa", "\u0130 é boa"),      # the kelvin, an i with its dot
+    ("?.", ""), ("...", ""), ("", ""), ("  ", ""), (None, ""), ("¿?", "¿")], ids=ascii)
+def test_the_key_of_a_question_is_its_text(text, key):
+    assert question_key(text) == key and question_key(key) == key
 
 
 async def test_a_store_that_only_compares_vectors_is_no_fault_and_no_answer(caplog):
     class Closest(InMemoryAnswerStore):
         async def lookup(self, scope, embedding, *, text, threshold):
-            return AnswerHit("Two lessons a week.", 0.99, "2 students", scope, stored_at=NOW)
+            return AnswerHit("Two lessons a week.", 0.99, "room for 2 students", scope, stored_at=NOW)
 
     store = Closest(max_per_scope=8, max_scopes=None)
     with caplog.at_level(logging.DEBUG, logger="cogno_soma"):
         assert await cache(store).lookup(ANA, "room for 3 students") is None
         assert await cache(store).lookup(ANA, "3 students") is None
-    assert (await cache(store).lookup(ANA, "2 Students!")).response == "Two lessons a week."
+    assert (await cache(store).lookup(ANA, "Room for 2 students?")).response == "Two lessons a week."
     assert caplog.records == []
 
 
@@ -680,29 +670,21 @@ async def test_how_long_a_vector_is_says_nothing_about_the_question(asked, store
     assert await store.lookup("s", asked, text="opening hours?", threshold=0.7072) is None or cosine >= 0.96
 
 
-async def test_a_question_is_the_same_whatever_its_case_and_its_edges():
+async def test_a_question_is_the_same_whatever_its_first_letter_and_its_edges():
     store = shelf()
     await store.put("s", [1.0], text=" One ", response="first")
-    await store.put("s", [0.0], text="oNE  ", response="second")
-    assert (await store.lookup("s", [0.0], text="ONE\n", threshold=1.0)).response == "second"
+    await store.put("s", [1.0], text="one  ?", response="second")
+    assert (await store.lookup("s", [1.0], text="One\n", threshold=1.0)).response == "second"
     assert await store.lookup("s", [1.0], text="other", threshold=0.5) is None      # one entry, refreshed
 
 
 async def test_a_question_asked_again_replaces_the_one_that_was_there():
     store = shelf(max_per_scope=2)
-    for text in ("other", "quando você abre?", "Quando voce abre"):
+    for text in ("other", "quando você abre?", "Quando  você abre"):
         await store.put("s", [1.0], text=text, response=text)
     hit = await store.lookup("s", [1.0], text="quando você abre", threshold=0.5)
-    assert (hit.question, hit.response) == ("Quando voce abre",) * 2
+    assert (hit.question, hit.response) == ("Quando  você abre",) * 2
     assert await store.lookup("s", [1.0], text="other", threshold=0.5) is not None        # two, not three
-
-
-async def test_a_word_without_accents_that_may_be_two_words_gets_the_closest_answer():
-    store = shelf()
-    await store.put("s", [1.0, 0.0], text="minha avó vem", response="she", stored_at=NOW - 1)
-    await store.put("s", [0.0, 1.0], text="minha avô vem", response="he")
-    for vector, response in (([0.9, 0.5], "she"), ([0.5, 0.9], "he")):
-        assert (await store.lookup("s", vector, text="minha avo vem", threshold=0.5)).response == response
 
 
 async def test_an_answer_keeps_how_it_is_delivered():
@@ -725,7 +707,7 @@ async def test_the_oldest_answer_and_the_oldest_scope_go_first():
 
     for text in ("one", "two", "three"):
         await store.put("a", [1.0], text=text, response="r")
-    assert [await there("a", t) for t in ("one", "two", "THREE ")] == [False, True, True]
+    assert [await there("a", t) for t in ("one", "two", "Three ")] == [False, True, True]
     await store.put("b", [1.0], text="one", response="r")
     await store.put("a", [1.0], text="two", response="r")            # `a` is written again
     await store.put("c", [1.0], text="one", response="r")
