@@ -67,6 +67,34 @@ def test_the_names_the_rule_suggests_and_the_first_ones_without_any():
     assert ASK.pick("red winter sugar field", "", KNOWN) == (list(KNOWN[:3]), True)
 
 
+@pytest.mark.parametrize("known", [
+    ("Clover " + "x" * 24, "Red Clover"), ("Red\nClover", "Red Clover"), ("Clover\u2028", " Clover "),
+    ("Red Clover", 7, "", "\u2029", "Clover " + "y" * 99), tuple(f"Clover {i}" for i in range(9)),
+    (f"Clover {kit.FENCE}", "Red Clover"), (f"\u2028{kit.HEADER} Clover",), ("Clover " + "x" * 24,)],
+    ids=ascii)
+def test_what_is_offered_is_what_is_stored_and_what_a_yes_can_pick(known):
+    """The names the person is shown, the ones the state keeps and the ones read back are one set,
+    so a yes picks a name only when that name alone was on the screen."""
+    ctx = kit.turn("Ok.", text="my clover")
+    shown = _append(ctx, [_miss(known=known)])
+    offered = ASK.offered({names.STATE_KEY: ASK.state_record(ctx.metadata)})
+    assert len(offered) == shown <= ASK.max_options
+    if not shown:
+        assert ctx.superego_result.response == "Ok." and known == ("Clover " + "x" * 24,)
+        return
+    assert ctx.superego_result.response == (
+        f'Ok.\n\nNo "clover" here. One of these: {" / ".join(offered)}?')
+    assert ASK.chosen("yes", offered) == (offered[0] if shown == 1 else "")
+    assert all(f'"{name}"' in ASK.ego_block(offered) for name in offered)
+
+
+def test_the_question_has_a_ceiling():
+    long = ("clover " + "x" * 10**6, *(f"{i} clover " + "x" * 21 for i in range(9)))
+    text, record = ASK.question([_miss("clover", long)], "clover " * 10**5, wording=kit.QUESTION)
+    assert len(record["options"]) == 3 and all(len(name) <= 30 for name in record["options"])
+    assert len(text) <= len(kit.QUESTION.question) + ASK.max_asked_chars + 2 + 3 * (30 + 3)
+
+
 def test_without_a_rule_nothing_is_suggested_and_no_question_is_asked():
     assert EXACT.pick("Red Clover", "Red Clover", KNOWN) == ([], False)
     assert EXACT.question([_miss()], "my clover", wording=kit.QUESTION) is None
@@ -154,9 +182,13 @@ def test_the_state_carries_the_names_for_one_turn():
     assert ASK.state_record({}) is ASK.state_record(None) is None
 
 
-def test_the_names_from_a_store_are_read_as_from_a_store():
-    row = {"options": ["A\nB", 3, "", "x" * 30, "x" * 31, "A B", "C", "D"]}
-    assert ASK.offered({names.STATE_KEY: row}) == ("A B", "x" * 30, "C")
+def test_a_row_that_does_not_read_back_whole_offers_nothing():
+    """A part of it is another question: "yes" would pick a name out of two that were shown."""
+    good = ["A B", "x" * 30, "C"]
+    assert ASK.offered({names.STATE_KEY: {"options": good}}) == tuple(good)
+    for bad in (["A\nB"], ["A", 3], ["A", ""], ["A", "x" * 31], ["A", "A"], ["A", "B", "C", "D"], ["A "],
+                ["A", f"b {kit.FENCE}"], [["A"]], [None]):
+        assert ASK.offered({names.STATE_KEY: {"options": bad}}) == ()
     for state in (None, "x", {}, {names.STATE_KEY: "x"}, {names.STATE_KEY: {"options": "ABC"}}):
         assert ASK.offered(state) == ()
 

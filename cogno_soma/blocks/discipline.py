@@ -18,7 +18,9 @@ answers in three moments:
   guard, and a block that tells the executor to call the tool again with exactly that name.
 
 Whatever cannot be read is a turn with no question. The names are third-party text: they are
-closed to one line and go through the prompt guard. In the block the picked one is copied into a
+closed to one line, go through the prompt guard and are left out when they are too long, all of it
+BEFORE some are chosen. So the names offered are the names stored, and a "yes" to the one name of
+the state is a yes to the one name the person was shown. In the block the picked one is copied into a
 tool call, so its form is never imposed by cutting: on a split turn a name that does not fit the
 in-line form is not named at all.
 """
@@ -33,7 +35,8 @@ from cogno_anima import metakeys as mk
 
 from cogno_soma.blocks._block import Block
 from cogno_soma.blocks._names import SearchName, suggested, the_one
-from cogno_soma.blocks._text import check_templates, closed, guarded, positive
+from cogno_soma.blocks._text import (check_templates, closed, guarded, guarded_in_line,
+                                     positive)
 from cogno_soma.blocks.did_you_mean import DidYouMeanWording, did_you_mean_text, quotable
 from cogno_soma.blocks.split import NameForm, fits_inline
 
@@ -109,6 +112,12 @@ class NameQuestion:
     def _folded(self, text: Any) -> str:
         return " ".join(self.fold(_flat(text)).split())
 
+    def _names(self, values: "Iterable[Any]") -> "list[str]":
+        """The names a question can carry, in the one form they are offered, stored and read back
+        in: one line, through the prompt guard, at most ``max_name_chars``, no repeats."""
+        names = (guarded_in_line(_flat(value)) for value in values)
+        return list(dict.fromkeys(n for n in names if n and len(n) <= self.max_name_chars))
+
     # ── this turn ─────────────────────────────────────────────────────────────────────────
 
     def unmatched(self, executions: "Optional[Iterable[Any]]",
@@ -131,12 +140,13 @@ class NameQuestion:
         return miss[1] if miss is not None else None
 
     def pick(self, message: str, asked: str, known: Sequence[str]) -> "tuple[list[str], bool]":
-        """``(options, by_term)``: at most ``max_options`` names of ``known``. The ones the host's
-        ``search_name`` suggests for what the tool was asked, given what the contact said; when it
-        suggests none, the first of the listing. With no ``search_name``, none at all."""
+        """``(options, by_term)``: at most ``max_options`` names of ``known``, none longer than
+        ``max_name_chars``. The ones the host's ``search_name`` suggests for what the tool was
+        asked, given what the contact said; when it suggests none, the first of the listing. With
+        no ``search_name``, none at all."""
         if self.search_name is None:
             return [], False
-        names = list(dict.fromkeys(k for k in known or () if isinstance(k, str) and k.strip()))
+        names = self._names(known or ())
         near = suggested(asked or "", names, self.search_name, said=message or "")
         return (near or names)[:self.max_options], bool(near)
 
@@ -200,13 +210,14 @@ class NameQuestion:
         return {"options": list(names)} if names else None
 
     def offered(self, state: "Optional[Mapping[str, Any]]") -> "tuple[str, ...]":
-        """The names the PREVIOUS turn's question offered. The row comes from a store, so it is
-        read as one: strings, on one line, bounded in length and in number."""
+        """The names the PREVIOUS turn's question offered: all of them, or none. The row comes
+        from a store, and one that does not read back as this object writes it is damaged. A part
+        of it would be another question: with one name left out of two, a "yes" would pick the
+        other."""
         rec = state.get(STATE_KEY) if isinstance(state, Mapping) else None
         raw = rec.get("options") if isinstance(rec, Mapping) else None
-        names = [_flat(item) for item in raw] if isinstance(raw, (list, tuple)) else []
-        fit = [n for n in names if n and len(n) <= self.max_name_chars]
-        return tuple(dict.fromkeys(fit))[:self.max_options]
+        names = list(raw) if isinstance(raw, (list, tuple)) else []
+        return tuple(names) if names == self._names(names)[:self.max_options] else ()
 
     # ── the next message ──────────────────────────────────────────────────────────────────
 
