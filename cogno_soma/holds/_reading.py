@@ -49,10 +49,12 @@ DOUBT_EMOJI = ("🤔", "🤨", "🤷", "🤦", "😕", "🙁", "☹", "😟", "�
 _DOUBT_RE = re.compile(r"[:=;]['’\-]?[(/\\|]|~[^~\n\w]*\w[^~\n]*~")
 #: What points a verb at somebody. "Para" is also "stop", so it points only at a name.
 DIRECTIONS = frozenset({"para", "pra", "pro", "ao", "aos"})
+#: What points at the thing itself: "manda essa".
+THIS = frozenset({"essa", "esse", "esta", "este"})
 #: What ties an object to its verb, folded ("à" is "a"). DEFINITE determiners only: "manda UMA
-#: mensagem" opens another message, "manda A mensagem" is the one that is waiting.
-OBJECT_LINKS = DIRECTIONS | {"a", "o", "as", "os", "de", "do", "da", "com", "essa", "esse", "esta",
-                             "este"}
+#: mensagem" opens another message, "manda A mensagem" is the one that is waiting. "Com" ties nothing:
+#: "confirma com a Ana" has somebody else confirm.
+OBJECT_LINKS = DIRECTIONS | {"a", "o", "as", "os", "de", "do", "da"} | THIS
 
 
 def words_of(text: str) -> "list[str]":

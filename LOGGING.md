@@ -160,6 +160,7 @@ line carries").
 - `cogno_soma.dialogue.visit`
 - `cogno_soma.errors`
 - `cogno_soma.holds`
+- `cogno_soma.holds._clause`
 - `cogno_soma.holds._reading`
 - `cogno_soma.holds.carry`
 - `cogno_soma.holds.choice`

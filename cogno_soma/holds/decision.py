@@ -19,6 +19,9 @@ request as often as it answers an old one). Every word of the message has to be 
 * or a yes that names what is held (:func:`restates_the_hold`): an affirmative first, a verb that
   goes ahead with that kind of call, and an object that is the held one.
 
+**A word of a yes may belong to another request.** "Confirma com a Ana" and "a Ana confirma" have
+somebody else confirm, and neither releases (:mod:`cogno_soma.holds._clause`).
+
 One word outside those and the call is carried. So is a message with a question mark, with a mark of
 doubt (:data:`DOUBT_EMOJI`), with a number the held call does not have, or with a letter the lexicons
 cannot read. A mark that refuses (:data:`NEGATIVE_EMOJI`) refuses, whatever the words beside it.
@@ -51,8 +54,9 @@ from typing import Any, Callable, Collection, Mapping, Optional, Sequence
 
 from cogno_anima import metakeys as mk
 
-from cogno_soma.holds._reading import (AFFIRMATIVE_WORDS, DOUBT_EMOJI, NEGATIVE_EMOJI,
-                                       NEGATIVE_WORDS, OBJECT_LINKS, TYPED_WORD_RE, YES_COMPANIONS,
+from cogno_soma.holds import _clause as cl
+from cogno_soma.holds._reading import (AFFIRMATIVE_WORDS, DIRECTIONS, DOUBT_EMOJI, NEGATIVE_EMOJI,
+                                       NEGATIVE_WORDS, OBJECT_LINKS, THIS, TYPED_WORD_RE, YES_COMPANIONS,
                                        call_parts, has_held_back_mark, has_number,
                                        has_question_mark, has_refusal_mark, has_unread_letter,
                                        held_rows, is_count, points_elsewhere, raw_parts,
@@ -127,6 +131,8 @@ MAX_READ_CHARS = 4096
 
 SEND, RECORD, REMOVE, CANCEL, CHARGE = "send", "record", "remove", "cancel", "charge"
 KINDS = frozenset({SEND, RECORD, REMOVE, CANCEL, CHARGE})
+#: The kinds that go to somebody. Over any other, "manda para a Ana" is a new request.
+_DELIVERS = frozenset({SEND, CHARGE})
 
 #: The verbs that NAME an action, and the kind of held call each one goes ahead with. None of them
 #: is a yes by the text alone: "pode gerar", said over a held message, is about something else.
@@ -178,8 +184,8 @@ class HoldRules:
 
     ``object_args`` maps a tool to the argument that names what its call is for, and wins over
     ``facts.recipient_name``. A tool in neither is named by its only text argument. With two of them
-    ("user" and "description") none names it, because "sim, para a Ana" may be the wrong one, and the
-    bare yes is what releases it."""
+    ("user" and "description") none names it, because "sim, a Ana" may be the wrong one, and the bare yes
+    is what releases it."""
 
     facts: CallFacts
     clock_spans: ClockSpans
@@ -229,6 +235,18 @@ class HoldRules:
     @cached_property
     def _go_verbs(self) -> "frozenset[str]":
         return self.folded(_GO_AHEAD_VERBS)
+
+    @cached_property
+    def _parts(self) -> "dict[str, str]":
+        """The part each word of the lists plays in a sentence (:mod:`cogno_soma.holds._clause`). What is
+        not here is only beside the yes."""
+        parts = {"ser": cl.IS, "tá": cl.IS, "ta": cl.IS}
+        for part, words in ((cl.LINK, OBJECT_LINKS), (cl.THAT, THIS), (cl.DIRECTION, DIRECTIONS),
+                            (cl.MOVES, cl.MOVING_WORDS), (cl.AGREES, cl.AGREEING_WORDS),
+                            (cl.CONFIRMS, cl.CONFIRMING_WORDS), (cl.SENDS, cl.SENDING_WORDS),
+                            (cl.GO, _GO_AHEAD_BEFORE)):
+            parts.update(dict.fromkeys(words, part))
+        return {t: part for word, part in parts.items() for t in split(word, self.tokens)}
 
     @cached_property
     def _action_verbs(self) -> "dict[str, str]":
@@ -549,7 +567,7 @@ def _restates(raw: str, held: "Sequence[Any]", rules: HoldRules, *, values: bool
     if not calls or not all(tool for tool, _args in calls):
         return False
     kinds = {rules.kind_of(tool) for tool, _args in calls}
-    sends = len(calls) == 1 and kinds == {SEND}
+    sends, delivers = len(calls) == 1 and kinds == {SEND}, _all_deliver(held, rules)
     name = _name_of(held[0], rules) if len(calls) == 1 else []
     names = {w for w in name if w.isalpha()} - rules._never_a_name
     said = _said_short(raw, name, names, rules)
@@ -560,26 +578,30 @@ def _restates(raw: str, held: "Sequence[Any]", rules: HoldRules, *, values: bool
     if (not words or words[0] not in rules._yes | imperatives
             or points_elsewhere(words, names)):
         return False
-    named = False
+    named, parts = False, []
     for before, word in zip(["", *words], words):
+        part = rules._parts.get(word, cl.BESIDE)
         after_go = before in rules._go_before
         if after_go and word in rules._action_verbs:
             if kinds != {rules._action_verbs[word]}:
                 return False                    # "pode gerar" over a held message
-            named = True
+            named, part = True, cl.ACTS
         elif (after_go and word in rules._go_verbs) or word in imperatives:
-            named = True
+            named, part = True, cl.SENDS if word in imperatives else part
         elif word in rules._yes or word in rules._filler:
-            continue
+            pass
         elif word in names or word in nouns:
-            named = True
+            named, part = True, cl.NAME if word in names else cl.NOUN
         else:
             return False                        # a word the held call does not have
-    return named
+        parts.append(part)
+    return named and not cl.asks_another_thing(parts, delivers=delivers)
 
 
 def restates_the_hold(text: str, held: "Sequence[Any]", *, rules: HoldRules) -> bool:
     """A yes that NAMES what is held: "sim, pode mandar a mensagem ao <the held recipient>".
+
+    Not when those words are another request (:mod:`cogno_soma.holds._clause`).
 
     An affirmative first (or the imperative of sending, over one held message), and every other word
     a word of a yes, a verb that goes ahead with what is held, a link, a noun of a message when one is
@@ -595,6 +617,10 @@ def restates_the_hold(text: str, held: "Sequence[Any]", *, rules: HoldRules) -> 
         return _restates(str(text or ""), held, rules, values=False)
     except Exception:      # noqa: BLE001 — see the docstring
         return False
+
+
+def _all_deliver(held: "Sequence[Any]", rules: HoldRules) -> bool:
+    return {rules.kind_of(call_parts(call)[0]) for call in held} <= _DELIVERS
 
 
 def says_yes_to(text: str, held: "Sequence[Any]", *, rules: HoldRules) -> bool:

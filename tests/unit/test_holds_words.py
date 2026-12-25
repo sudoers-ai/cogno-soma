@@ -8,6 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from cogno_soma.holds import _clause as cl
 from cogno_soma.holds import _reading as r
 from cogno_soma.holds import decision as d
 from cogno_soma.holds import immediacy as im
@@ -21,7 +22,7 @@ YES = """sim confirmo confirma confirmar confirmado confirmada pode isso claro o
     uhum aham aceita confirme prossiga prossegue siga autorizo autoriza autorizado""".split()
 YES_EMOJI = ["👍", "✅", "🆗", "👌", "🙏", "✔️", "☑️"]
 COMPANIONS = "por favor obrigado obrigada então entao e é mesmo já ja ser agora".split()
-DETERMINERS = "a o as os de do da com essa esse esta este".split()
+DETERMINERS = "a o as os de do da essa esse esta este".split()
 DIRECTIONS = "para pra pro ao aos".split()
 NO = """não nao recusar recuso recusa recuse cancelar cancela cancelo nega negar negativo jamais desmarcar
     desmarca pare parem esquece esqueça esqueca desisto""".split()
@@ -49,6 +50,12 @@ def test_every_word_of_the_lists_is_here():
     assert r.DIRECTIONS == set(DIRECTIONS) and r.OBJECT_LINKS == {*DIRECTIONS, *DETERMINERS}
     assert r.NEGATIVE_WORDS == set(NO) and list(r.NEGATIVE_EMOJI) == NO_EMOJI and list(r.DOUBT_EMOJI) == DOUBT_EMOJI
     assert d.NEGATION_ADVERBS == {"não", "nao", "nunca", "jamais"}
+    assert cl.SENDING_WORDS == {"manda", "mandar", "enviar"} and cl.CONFIRMING_WORDS == {"confirma", "confirme", "confirmar"}
+    assert cl.AGREEING_WORDS == set("confirmo aceito autorizo combinado fechado".split())
+    assert cl.MOVING_WORDS == set("""confirmado confirmada autorizado aceita aceitar autoriza fechou bora vamos prossiga
+        prossegue siga seguir prosseguir continuar fazer""".split())
+    assert set(YES) - cl.SENDING_WORDS - cl.CONFIRMING_WORDS - cl.AGREEING_WORDS - cl.MOVING_WORDS == set(
+        "sim pode isso claro ok okay yes exato certeza positivo correto ta tá beleza blz perfeito certo uhum aham".split())
     assert d._GO_AHEAD_VERBS == set(GO_AHEAD) and d._NEVER_A_NAME == set(NEVER_A_NAME)
 
 
