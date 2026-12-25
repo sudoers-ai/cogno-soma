@@ -725,6 +725,76 @@ on; a question that cannot be asked leaves the reply as it was.
 - Write the reply, and log the question you asked. The package does neither.
 - Keep the states it returns, and read the environment, the store and the clock. It does none of it.
 
+### 7.7 A held action and the answer to it (`cogno_soma.holds`)
+
+The confirmation gate holds a call and the contact is asked. On the next turn:
+
+1. **Decide.** `decision.decide_hold(state, text, rules=…, fresh=…, proactive=…, asks_persona=…,
+   other_target=…, reproposed=…)`. The five facts are yours and none has a default. A release needs
+   `fresh` and `reproposed` to be `True` and the other three `False`; any other value carries. When a
+   fact is expensive, ask first with the value that would release, and again with the real one only if
+   the answer was `release`.
+2. **On `release`**, put `decision.confirm_stamp(held)` in the turn's metadata and save
+   `decision.clear_hold(state)` on EVERY exit, the failed ones too. A state that still holds a call
+   that ran would run it again.
+3. **On `carry`**, show the proposal again below the reply and mark it: `reproposal.stamp`, then
+   `reproposal.settle` when every other rule has run. "Now" over a scheduled call takes its time off
+   first (`immediacy.reschedule_held_to_now`), from the call or calls it is about. When `immediacy.asks_which_now` is
+   `True` there are several it could be: ask which, and change none. "Os dois", "todas" and a list of
+   names change each one they say.
+4. **On `drop`**, `decision.hold_drop_reason` says why. It is a closed word and can be logged.
+
+**`HoldRules`** is built once. `clock_spans` is `cogno_anima.explicit_values.clock_time_spans`
+(cogno-anima 0.1.15 or later). `tokens` must return something for every word: a word it drops makes the
+message unreadable, and nothing is released. `fold` takes case AND accents out
+(`cogno_engram.textfold.fold`): `str.lower` leaves "não" and "nao" two different words. `max_turns` is
+required. `object_args` gives, for a tool with no `recipient_name`, the ONE argument whose words a yes
+may repeat. A tool with neither may be named only by its single text argument, and with several of them
+only a plain yes releases it. The words of a context, a note or a delivered text never count. "Manda para a
+Ana" is a yes only to a send or a charge whose recipient is DECLARED and is her: declare it for each tool
+that has one, and never the description of a charge in its place. A charge that always goes to the contact
+has no such argument: leave it out of `object_args`. A channel ("email") is not one of the `message_nouns`
+unless every send goes by it.
+
+**A sentence made of the words of a yes may be another request.** "Confirma com a Ana", "a Ana confirma",
+"manda por email", "ok, já já", "manda o certo" and "obrigada 🙏" are carried, and the proposal is shown
+again. So is a doubt you may think harmless ("vamos confirmar"): asking twice costs a message.
+
+**A held row** is `{"tool": …, "arguments": {…}}`, with an empty mapping for a call that takes none. Any
+other row is never released, and a yes to it logs `hold_row_unreadable`.
+
+**The state is keyed by company, persona, person, room AND channel.** All five MUST be in the key you save it
+under. With one missing, the "sim" of one conversation releases what another one holds: the same person in
+a group and in private, one person on two channels, two personas of one company.
+
+**The turn that asks "which one?" leaves no mark in the held rows**, and none of these functions remembers
+that it asked. When you ask it over names, stamp `choice.asked_stamp` on that turn and save
+`choice.choice_record` in the state under `choice.STATE_KEY`; without it the answer ("a segunda") is read
+as a new message. When you ask which held call is for NOW (`immediacy.asks_which_now`) there is no record at
+all: the rows keep their times, so the question has to have the contact say both ("manda agora a da Sala
+Azul"), and that turn is not `reproposed`, or a plain "sim" after it would release them at the old times.
+
+**Names.** `choice.chosen`, `nothing_held.service_choice_rearm` and `nothing_held.group_choice_rearm`
+take `search_name(query, [(id, label), …], said="")` and read `.outcome` (`"sure"`, `"ask"`, `"none"`)
+and `.chosen.id`. Without one, only a name typed exactly as it was listed counts. Whatever your search answers, `choice.chosen`
+picks nobody when a word or a number of the message is not that name's, or is also the place of another
+one ("sim, a 2" over "Sala 2" and "Sala 1"): ask again.
+
+**Clocks.** The records of `choice` and `nothing_held` are read inside `ttl_s`. Zero, a negative number,
+infinity and NaN read nothing. `clock.NO_CLOCK` reads a record of any age, and is unsafe: a yes said
+days later is taken for the answer to a question nobody has on screen. Three have NO deadline of their
+own: a held action (you say it in `fresh`), the request of `carry` and the date of `date_resume`. Ask
+`clock.inside` with the time you saved the session at, and leave the state out when it is past your
+bound. A state with no time is an old one.
+
+**One turn at a time.** Read the state, decide and save inside one lock per key (company, persona, person,
+room and channel): `decide_hold` reads the state it is given, and one release belongs to one saved state.
+Two "sim" at the same moment, with no lock, run the call twice.
+
+**What a caller may do with an answer.** `answers_text_proposal` chooses a route and confirms nothing.
+`answers_read` may force the READ it names, never a write. The call a `*_rearm` returns goes to the
+confirmation gate from the start.
+
 ## 8. What stays yours
 
 Persona selection, model-ladder/escalation, RBAC, metering/billing, the real

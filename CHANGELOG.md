@@ -37,6 +37,25 @@
     only for a turn it stamped, and never without the reason on the turn. A failure keeps the block.
     A complaint inside a quotation is not the contact's.
   - `domains`: does a tool of this turn already answer for the domain of the request?
+
+- **`cogno_soma.holds`: a held action and the words that answer it.** New sub-package, imported by
+  path; nothing in the pipeline calls it.
+  - `decision` releases, carries or drops a held call (`decide_hold`, `HoldRules`): a yes is the WHOLE
+    message, or a yes that names what is held, and the five facts of the turn are required and must be
+    literal booleans. Beside a refusal or a doubt (a word or a mark), another name, another time or
+    another amount, no yes releases. Neither does a sentence made of the words of a yes that is another
+    request: "confirma com a Ana", "a Ana confirma", "manda para a Ana" over what is no send to her,
+    "manda por email", "ok, já já", "obrigada 🙏".
+  - `immediacy` reads "now" over an action scheduled for later: it changes each call the message is about
+    (the only one, the ones it names, "os dois", "todas"), and else it says to ask which.
+  - `choice` reads the answer to "which of these did you mean?", and finds a name through the
+    application's `search_name`; without one, only an exact name counts. A number is compared whole, and
+    a name that is also the place of another picks nobody.
+  - `date_resume` and `carry` run a request one turn later. `nothing_held` is a yes with nothing to
+    release, and `after_failure` keeps a confirmation question out of a turn whose action failed.
+    `reproposal` lets a yes release only what the contact has just read. `short_reply` records which rule
+    read a short message. What the application declares about its tools comes in as a `CallFacts`.
+
 - **`Hooks.of(hooks)` and `Hooks.chain(field, fn, *, first=False)`** — several behaviours on one
   hook point, without wrapping by hand the callable that is already there.
   - `chain` returns a COPY: a config that kept the old object keeps the old chain.

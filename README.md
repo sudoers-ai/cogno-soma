@@ -204,6 +204,7 @@ any I/O, through the dispatcher you open for it.
 | `cogno_soma.repeated_question` | a question the agent already asked in its previous reply is dropped from this one | the tokenizer and the stop words your deployment ranks text with |
 | `cogno_soma.judge_shadow` | what a "do not judge a clean read before replying" policy would have done to this turn, recorded beside it; the judge runs as before | the function that names the session as your store does |
 | `cogno_soma.self_reads` | a held write is about to be refused because its fact was not read this turn: read it now, once, and let the gate decide on the read | how to open the turn's own dispatcher, how to narrow it to the contact, and what to read |
+| `cogno_soma.holds` | what a held action does with the next message: release it, keep it open or drop it; and the short answers around it ("now", "the second one", a yes with nothing held) | what your tools declare (`CallFacts`), your name comparison, your clock and your sentences |
 | `cogno_soma.session_ids` | the id of a session is made by the host and never chosen by a request: how each id is made, which tenant one declares, why a request's value was not used | your namespaces, declared once |
 
 How to wire each one: `docs/HOST_INTEGRATION.md` §7.
@@ -252,6 +253,41 @@ The other blocks are the environment (`environment`), an order of moves and its 
 
 Every block goes through a guard, so a message that carries a header or a fence of the prompt opens
 neither. What the guard reserves, and what stays yours, is in `docs/HOST_INTEGRATION.md` §7.6.
+
+A held action is released by a yes that is the whole message or that names what is held, and by nothing
+else. A yes beside a refusal, a doubt, another name, another time or another amount releases nothing, and
+neither does a sentence whose yes belongs to another request ("ask Ana to confirm", "in a while"):
+
+```python
+import re
+import unicodedata
+from cogno_soma.holds.decision import HoldRules, decide_hold
+
+def fold(text):                                 # case AND accents out; cogno_engram.textfold.fold is one
+    return "".join(c for c in unicodedata.normalize("NFKD", text.lower()) if not unicodedata.combining(c))
+
+class Facts:                                    # what your manifests declare, by tool name
+    about = "context"
+    def delivered_text(self, tool): return "body" if tool == "post_note" else ""
+    def third_party(self, tool): return tool == "post_note"
+    def recipient_name(self, tool): return "room" if tool == "post_note" else ""
+    def composed_when(self, tool): return ""
+    def schedule_when(self, tool): return ""
+
+rules = HoldRules(facts=Facts(), clock_spans=lambda text: [],   # cogno_anima.explicit_values.clock_time_spans
+                  tokens=lambda text: re.findall(r"\w+", fold(text)), fold=fold,
+                  max_turns=3, tool_kinds={}, send_imperatives=["envie"], message_nouns=["mensagem"])
+state = {"awaiting_confirmation": True,
+         "held": [{"tool": "post_note", "arguments": {"room": "blue", "body": "rehearsal at 9"}}]}
+turn = dict(rules=rules, fresh=True, proactive=False, asks_persona=False, other_target=False,
+            reproposed=True)
+
+decide_hold(state, "sim", **turn)                     # "release"
+decide_hold(state, "manda para a blue", **turn)       # "release": it is where it goes
+decide_hold(state, "ok, a blue confirma", **turn)     # "carry": somebody else confirms
+decide_hold(state, "sim, e quanto custa?", **turn)    # "carry": the proposal stays open
+decide_hold(state, "não", **turn)                     # "drop"
+```
 
 ## The turn the agent opens
 
