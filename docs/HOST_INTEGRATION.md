@@ -848,7 +848,8 @@ and `trust_unjudged=True` leaves it alone.
 **What the business declared stands, and what the contact wrote stands only while nobody refused it.** A
 price in the persona's declared values or rules needs no read. A value the judge refused needs one, and
 the contact having said it is not one. With no verdict to go by theirs still loses to a read that has
-another value of that kind, and to the prices you declared. A link, and in a reply about a payment an
+another value of that kind, and to the prices you declared, but their own telephone stays where nobody
+speaks of a payment. A link, and in a reply about a payment, whichever sentence says so, an
 e-mail address, a telephone, a document, an account or a random key, needs a read or your own declaration
 every time, whatever the judge cited. Two arguments are a MUST when you adopt the withholding:
 
@@ -859,7 +860,9 @@ every time, whatever the judge cited. Two arguments are a MUST when you adopt th
 **When the judge does not answer, a reply is withheld value by value.** The values a read or your
 configuration holds stay, the others go, and the person gets the rest and your note. That costs something
 where the values live in the head of the person asking. Measured on 20 legitimate replies to a company's own
-STAFF and 20 to its CLIENTS, a sentence was lost in about 7 of the first and in about 9 of the second.
+STAFF and 20 to its CLIENTS, a sentence was lost in 5 of the first and in 9 of the second. With a critique to
+go by it was 3 of 200 and 4 of 200. Of 864 correct hours 44 were cut, in sentences
+that say "à noite".
 `trust_unjudged=True` does not avoid it, because a judge that was asked and
 did not answer is not a turn with no verdict. Decide it for your deployment, and count how often your judge
 fails before you do.

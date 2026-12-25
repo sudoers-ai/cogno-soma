@@ -137,11 +137,13 @@
     `known_tools`, and a field nobody measured is `None`.
   - `withheld`: `WithholdingSpec`, `withhold_rejected_claims`. When the judge rejected every attempt, a
     sentence with a value or a name it contested, and nothing the turn has confirms, leaves the reply:
-    whole, with the list it is in and the sentences that lean on it or refer back to it. Values are
+    whole, with the list it is in and the sentences that lean on it or refer back to it, and with what a bare
+    "Não!" refused. What was done to the reader's own thing ("Seu corte foi cancelado.") stays. Values are
     compared however they are written, in Portuguese, English and Spanish, and a number confirms only a
-    number of its kind: the 10 of "5/10" is no price, and "9 in the morning" is not 21:00. A total is the sum of all its
+    number of its kind: the 10 of "5/10" or of "2031-10-06" is no price, and "9 in the morning" is not 21:00. A total is the sum of all its
     parts. What the contact wrote is no source of a value the judge refused, nor of one a read speaks
-    against. A link and a payment key always need a source, whatever the critique cites. With no verdict
+    against, but for their own telephone. A link and a payment key always need a source, whatever the critique
+    cites and whichever sentence speaks of the payment. With no verdict
     to go by every value is contested;
     `trust_unjudged=True` leaves such a turn alone. A reply that cannot be checked is replaced by the
     application's note; `ship_unchecked=True` sends it as it is.
