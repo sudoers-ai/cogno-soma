@@ -67,7 +67,8 @@ __all__ = ["EXHAUSTION_RETENTION_KEY", "OUTCOME_NOTHING", "OUTCOME_UNCHECKED", "
            "OUTCOME_WITHHELD", "VALID_RETENTION_OUTCOMES", "WithholdingSpec",
            "retention_trace_section", "withheld_this_turn", "withhold_rejected_claims"]
 
-#: ``ctx.metadata``: ``{"outcome": <one of VALID_RETENTION_OUTCOMES>, "withheld": <count>}``.
+#: ``ctx.metadata``: ``{"outcome": <one of VALID_RETENTION_OUTCOMES>, "withheld": <count, None when
+#: the check did not run>}``.
 EXHAUSTION_RETENTION_KEY = "_exhaustion_retention"
 
 OUTCOME_WITHHELD = "rejected_claim_withheld"
@@ -470,7 +471,7 @@ def withhold_rejected_claims(ctx: Any, spec: WithholdingSpec, *, already_replace
         if spec.ship_unchecked is True:
             return False
         result.response = spec.note(evidence)
-        meta[EXHAUSTION_RETENTION_KEY] = {"outcome": OUTCOME_UNCHECKED, "withheld": 0}
+        meta[EXHAUSTION_RETENTION_KEY] = {"outcome": OUTCOME_UNCHECKED, "withheld": None}
         count_net(record_net, ctx, OUTCOME_UNCHECKED)
         return True
 
@@ -490,18 +491,20 @@ def withhold_rejected_claims(ctx: Any, spec: WithholdingSpec, *, already_replace
 
 
 def retention_trace_section(raw: Any) -> "dict[str, Any]":
-    """The record as it may be stored: ``{}`` when the rule did not run on this turn."""
+    """The record as it may be stored: ``{}`` when the rule did not run on this turn. ``withheld`` is
+    ``None`` when nobody counted, which is not zero."""
     if not isinstance(raw, Mapping) or raw.get("outcome") not in VALID_RETENTION_OUTCOMES:
         return {}
     count = raw.get("withheld")
     valid = isinstance(count, int) and not isinstance(count, bool) and count >= 0
-    return {"outcome": raw["outcome"], "withheld": count if valid else 0}
+    return {"outcome": raw["outcome"], "withheld": count if valid else None}
 
 
 def withheld_this_turn(meta: Any) -> bool:
-    """Did this rule take something out of the reply? A record that cannot be read says no."""
+    """Did this rule take something out of the reply? The outcome says it, unless the count beside it
+    is zero. A record with no outcome says no."""
     section = retention_trace_section(meta.get(EXHAUSTION_RETENTION_KEY)
                                       if isinstance(meta, Mapping) else None)
     return (section.get("outcome") == OUTCOME_UNCHECKED
             or (section.get("outcome") in (OUTCOME_WITHHELD, OUTCOME_UNJUDGED)
-                and section["withheld"] > 0))
+                and section["withheld"] != 0))

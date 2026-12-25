@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import time
 from decimal import Decimal
+from types import SimpleNamespace
 
 import pytest
 
@@ -474,7 +475,7 @@ def test_a_reply_with_no_value_needs_no_verdict():
 
 # -- when the check cannot be made --------------------------------------------------------------
 
-UNCHECKED = {"outcome": "unchecked_reply_withheld", "withheld": 0}
+UNCHECKED = {"outcome": "unchecked_reply_withheld", "withheld": None}
 
 
 @pytest.mark.parametrize("changes", [{"reader": reader(as_money=broken)}, {"executions": broken},
@@ -523,10 +524,11 @@ def test_the_counter_is_called_and_never_costs_the_reply(caplog):
 
 @pytest.mark.parametrize("raw,section", [
     (None, {}), ({"outcome": "x", "withheld": 1}, {}),
-    ({"outcome": "rejected_claim_withheld", "withheld": True},
+    ({"outcome": "rejected_claim_withheld", "withheld": 0},
      {"outcome": "rejected_claim_withheld", "withheld": 0}),
-    ({"outcome": "nothing_withheld", "withheld": "3"}, {"outcome": "nothing_withheld", "withheld": 0}),
-    ({"outcome": "nothing_withheld", "withheld": -1}, {"outcome": "nothing_withheld", "withheld": 0}),
+    ({"outcome": "nothing_withheld", "withheld": "3"}, {"outcome": "nothing_withheld", "withheld": None}),
+    ({"outcome": "nothing_withheld", "withheld": -1}, {"outcome": "nothing_withheld", "withheld": None}),
+    ({"outcome": "nothing_withheld"}, {"outcome": "nothing_withheld", "withheld": None}),
     ({"outcome": "nothing_withheld", "withheld": 3, "text": "x"},
      {"outcome": "nothing_withheld", "withheld": 3}),
 ], ids=str)
@@ -534,3 +536,64 @@ def test_the_stored_record_is_coerced(raw, section):
     assert wh.retention_trace_section(raw) == section
     assert wh.withheld_this_turn({wh.EXHAUSTION_RETENTION_KEY: raw}) is False
     assert wh.withheld_this_turn(None) is False
+
+
+@pytest.mark.parametrize("count", [True, None, "3", 2], ids=str)
+def test_a_count_that_cannot_be_read_does_not_deny_the_outcome(count):
+    for outcome in ("rejected_claim_withheld", "unjudged_value_withheld", "unchecked_reply_withheld"):
+        raw = {"outcome": outcome, "withheld": count}
+        assert wh.retention_trace_section(raw)["withheld"] == (2 if count == 2 else None)
+        assert wh.withheld_this_turn({wh.EXHAUSTION_RETENTION_KEY: raw}) is True
+
+
+# -- what is logged ------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("critique,changes,message", [
+    ("95?", {}, "rejected_claim_withheld withheld=2 judged=True"),
+    (None, {}, "rejected_claim_withheld withheld=2 judged=False"),
+    ("95?", {"max_chars": 12}, "withheld_check_failed error=_TooLong"),
+    ("95?", {"executions": broken}, "withheld_check_failed error=RuntimeError"),
+    ("nothing", {}, None),
+])
+def test_no_log_line_carries_a_word_of_the_turn(critique, changes, message, caplog):
+    caplog.set_level(logging.DEBUG)
+    plant = "zanzibar"
+    ctx = turn(read(f"{plant} 7", tool=plant, where=plant), said=f"{plant}?",
+               reply=f"Hi {plant}. It is $ 95. Pay 95 to {plant}.",
+               critique=critique and f"{critique} {plant}", **{mk.EGO_CONTEXT: plant})
+    wh.withhold_rejected_claims(ctx, spec(**changes), already_replaced=False, contact=plant,
+                                session=[plant], known_names=[plant], record_net=broken)
+    ours = [r for r in caplog.records if r.name == "cogno_soma.reply.withheld"]
+    assert [r.getMessage() for r in ours] == ([message] if message else [])
+    for line in caplog.records:
+        assert plant not in repr(vars(line)) and "secret" not in repr(vars(line))
+        assert line.exc_info is None and line.stack_info is None
+
+
+# -- what counts as evidence ---------------------------------------------------------------------
+
+@pytest.mark.parametrize("changes,found", [
+    ({}, "$ 95"), ({"ok": False}, ""), ({"ok": 1}, ""), ({"ok": None}, ""), ({"side_effect": True}, ""),
+    ({"side_effect": 1}, "$ 95"), ({"tool_mutating": True}, ""), ({"tool_mutating": None}, "$ 95"),
+    ({"result": None}, ""), ({"result": ""}, ""), ({"result": 95}, "95"),
+], ids=str)
+def test_only_a_read_that_succeeded_is_evidence(changes, found):
+    call = SimpleNamespace(**{"ok": True, "side_effect": False, "result": "$ 95", **changes})
+    assert wh._read_evidence(None, lambda ctx: [call]) == found
+    assert wh._read_evidence(None, lambda ctx: [call, SimpleNamespace(ok=True, result="x")]) == (
+        f"{found}\nx" if found else "x")
+    assert wh._read_evidence(None, lambda ctx: [SimpleNamespace(result="x")]) == ""
+
+
+@pytest.mark.parametrize("text,at,start,span", [
+    ("ana@example.com", 3, 0, (0, 15)), ("ana@example.com", 3, 1, None), ("ana@example.com", 3, 3, None),
+    ("+ana@example.com", 4, 0, (1, 16)), ("+@example.com", 1, 0, None), ("a+@example.com", 2, 0, (0, 14)),
+    ("ana@", 3, 0, None), ("ana", -1, 0, None), ("a ana@example.com x", 5, 0, (2, 17)),
+])
+def test_the_span_of_an_address(text, at, start, span):
+    assert wh._email_at(text, at, start) == span
+
+
+def test_where_a_word_begins_and_ends():
+    assert [wh._boundary("a_1 é.", i) for i in range(7)] == [True, False, False, True, True, True, False]
+    assert wh._word("ab", -1) is False and wh._word("ab", 2) is False and wh._word("ab", 1) is True

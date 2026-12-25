@@ -518,48 +518,52 @@ def _mapping(value: Any) -> "Mapping[str, Any]":
     return value if isinstance(value, Mapping) else {}
 
 
-def _count(value: Any) -> int:
-    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else 0
+def _count(value: Any) -> "Optional[int]":
+    """A count that was made. ``None`` for anything else: nobody counted, which is not zero."""
+    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
 
 
 _KIND_NAMES = frozenset({*KINDS, *(f"unit:{u}" for u in UNITS), "?"})
 
 
-def _kinds(value: Any) -> "list[str]":
-    return [k for k in (value if isinstance(value, list) else [])
-            if isinstance(k, str) and k in _KIND_NAMES]
+def _kinds(value: Any) -> "Optional[list[str]]":
+    """One kind per value, ``"?"`` for one that is not of the alphabet. ``None`` when nobody looked."""
+    if not isinstance(value, list):
+        return None
+    return [k if isinstance(k, str) and k in _KIND_NAMES else "?" for k in value]
 
 
-def _named(tools: "Mapping[Any, Any]", known_tools: "Collection[str]") -> "dict[str, int]":
+def _named(tools: "Mapping[Any, Any]", known_tools: "Collection[str]") -> "dict[str, Optional[int]]":
     """The count of each known tool, and the sum of all the others under ``"?"``."""
-    out: "dict[str, int]" = {}
-    for name, count in tools.items():
-        label = _tool_label(name, known_tools)
-        out[label] = out.get(label, 0) + _count(count)
+    out: "dict[str, Optional[int]]" = {}
+    for name, value in tools.items():
+        label, count = _tool_label(name, known_tools), _count(value)
+        before = out.get(label, 0)
+        out[label] = None if count is None or before is None else before + count
     return out
 
 
 def provenance_section(ctx: Any, *,
                        known_tools: "Collection[str]") -> "Optional[dict[str, Any]]":
     """The record as it may be stored: every field coerced to its closed alphabet. ``None`` when
-    the check did not run on this turn."""
+    the check did not run on this turn, and in a field that is missing or cannot be read: a
+    measurement that was not taken is never a zero."""
     raw = _mapping(getattr(ctx, "metadata", None)).get(PROVENANCE_KEY)
     if not isinstance(raw, Mapping):
         return None
     if raw.get("failed") is True:
         return {"v": VERSION, "failed": True}
     classes = _mapping(raw.get("sources"))
-    tagged = raw.get("in_context")
     return {"v": VERSION, "values": _count(raw.get("values")),
             "sourced": _count(raw.get("sourced")),
             "unsourced": _kinds(raw.get("unsourced")),
             "undecidable": _kinds(raw.get("undecidable")),
             "sources": {c: _count(classes.get(c)) for c in SOURCE_CLASSES},
-            "tools": _named(_mapping(raw.get("tools")), known_tools),
+            "tools": _named(raw["tools"], known_tools) if isinstance(raw.get("tools"), Mapping) else None,
             "multi_source": _count(raw.get("multi_source")),
-            "in_context": _count(tagged) if tagged is not None else None,
+            "in_context": _count(raw.get("in_context")),
             "scanned_bytes": _count(raw.get("scanned_bytes")),
-            "capped": raw.get("capped") is True}
+            "capped": raw["capped"] if isinstance(raw.get("capped"), bool) else None}
 
 
 # -- a stored turn -------------------------------------------------------------------------------

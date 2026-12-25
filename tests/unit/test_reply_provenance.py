@@ -251,9 +251,28 @@ def test_the_stored_record_is_coerced_to_its_alphabet():
         "undecidable": "money", "sources": {"tool": 2, "x": 3}, "tools": {"a b": 1, "Ana": 2, "x": "2"},
         "multi_source": 1, "in_context": None, "scanned_bytes": 9, "capped": 1}})
     assert pv.provenance_section(ctx, known_tools=TOOLS) == {
-        "v": 1, "values": 0, "sourced": 0, "unsourced": ["money", "unit:h"], "undecidable": [],
-        "sources": {**{c: 0 for c in pv.SOURCE_CLASSES}, "tool": 2}, "tools": {"?": 3, "x": 0},
-        "multi_source": 1, "in_context": None, "scanned_bytes": 9, "capped": False}
+        "v": 1, "values": None, "sourced": None, "unsourced": ["money", "?", "?", "unit:h"],
+        "undecidable": None, "sources": {**{c: None for c in pv.SOURCE_CLASSES}, "tool": 2},
+        "tools": {"?": 3, "x": None}, "multi_source": 1, "in_context": None, "scanned_bytes": 9,
+        "capped": None}
+
+
+def test_a_measurement_nobody_took_is_never_a_zero():
+    empty = pv.provenance_section(turn(**{pv.PROVENANCE_KEY: {"v": 1}}), known_tools=TOOLS)
+    assert empty.pop("v") == 1 and empty.pop("sources") == {c: None for c in pv.SOURCE_CLASSES}
+    assert set(empty) == {"values", "sourced", "unsourced", "undecidable", "tools", "multi_source",
+                          "in_context", "scanned_bytes", "capped"}
+    assert set(empty.values()) == {None}
+    named = {"Ana": None, "Bia": 2, "book": 0}
+    stored = turn(**{pv.PROVENANCE_KEY: {"tools": named}})
+    assert pv.provenance_section(stored, known_tools=TOOLS)["tools"] == {"?": None, "book": 0}
+
+
+def test_what_was_measured_is_stored_as_it_was():
+    ctx = turn(read("80"))
+    made = record("$ 80 and $ 95", ctx)
+    assert pv.provenance_section(ctx, known_tools=TOOLS) == made
+    assert made["in_context"] == 0 and made["capped"] is False and made["undecidable"] == []
 
 
 # -- a stored turn ----------------------------------------------------------------------------
@@ -279,8 +298,9 @@ def test_every_tool_row_of_a_trace_is_a_source(trace):
 def test_the_arguments_of_a_ledger_row_are_not_read():
     row = {"tool": "x", "args": {"t": "$ 80"}, "ok": True, "side_effect": True, "truncated": False}
     assert replay("$ 80", {"judge": {"ledger": [{"tools": [row]}]}})["unsourced"] == ["money"]
-    read_row = {**row, "side_effect": None}
-    assert replay("$ 80", {"ego": {"tools": [read_row]}})["unsourced"] == ["money"]
+    for effect in (None, False, 1, "yes"):
+        read_row = {**row, "side_effect": effect}
+        assert replay("$ 80", {"ego": {"tools": [read_row]}})["unsourced"] == ["money"]
 
 
 @pytest.mark.parametrize("ok,field,kind", [
