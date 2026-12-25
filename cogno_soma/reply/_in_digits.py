@@ -373,15 +373,15 @@ _THING = (r"(?:salas?|rooms?|quartos?|habitaci[oó]n|classrooms?|andar|piso|floo
           r"n[ií]vel|level|km|kg|cm|ml|litros?|liters?|metros?|meters?|x|vezes|veces|times)")
 _A_DAY = r"(?:0?[1-9]|[12]\d|3[01])(?!\d)"
 # A key whose name ends in what it counts ("window_days", "roomId"), and one that is a part of a date
-# or an hour on its own. "price_per_hour" is neither.
+# or an hour on its own. "price_per_hour" is neither. A date is taken whole: the 10 of "6/10/2031" is no amount.
 _COUNTS = (r"(?:(?<![^\W_])|(?-i:(?<=[a-z])(?=[A-Z])))(?:days|dias|d[ií]as|hours|horas|min(?:ute|uto)?s|weeks|"
            rf"semanas|months|meses|years|anos|a[nñ]os|{_THING})")
 _SAYS = r"[\"']?\s*[:=]\s*[\"']?"
 _PART = (rf"\b(?:(?:dia|d[ií]a|day|data|date|fecha){_SAYS}(?:0?[1-9]|[12]\d|3[01])|(?:m[eê]s|month){_SAYS}(?:0?[1-9]|1[0-2])"
          rf"|(?:hora|hour){_SAYS}(?:[01]?\d|2[0-4])|(?:minuto|minute){_SAYS}[0-5]?\d"
-         rf"|(?:ano|a[nñ]o|year){_SAYS}\d{{4}})(?![\d%]|[.,]\d)")
+         rf"|(?:ano|a[nñ]o|year){_SAYS}\d{{4}})(?:[/-]\d{{1,4}}){{0,6}}(?![\d%]|[.,/-]\d)")
 _A_RATE = r"(?<!por )(?<!per )(?<!cada )(?<!each )(?<!/)"
-# "10/mai", "10 a 12 de maio", "10-12/5", "May 9, 10 and 11", "sexta, 10", "el 10", "10-5", "10/2031".
+# "10/mai", "10 a 12 de maio", "10-12/5", "May 9, 10 and 11", "sexta, 10", "el 10", "10-5", "10/2031", "2031-10".
 _SHORT_MONTH = (rf"(?:{_MONTH}|(?:jan|fev|feb|mar|abr|apr|mai|jun|jul|ago|aug|set|sept?|out|oct|nov|dez|dec|ene|dic)\b\.?)")
 _MORE_DAYS = rf"(?:\s*(?:,|[-–]|\b(?:e|y|and|ao?|al|to|at[eé])\b)\s*{_A_DAY}(?![%:h]|[.,]\d))"
 _A_WEEKDAY = (r"(?:segunda|ter[cç]a|quarta|quinta|sexta|s[aá]bado|domingo|lunes|martes|mi[eé]rcoles|jueves|viernes|(?:mon|tues|wednes|thurs|fri|satur|sun)day|"
@@ -390,10 +390,12 @@ _DAYS = (rf"(?<![\d.,/$€]){_A_DAY}{_MORE_DAYS}{{1,12}}\s*(?:/\s?\d{{1,2}}(?!\d
          rf"(?<![\d.,/$€]){_A_DAY}{_GAP}?[/.-]?{_GAP}?(?:de\s+)?{_SHORT_MONTH}(?!\w)",
          rf"\b{_SHORT_MONTH}\s?[:/-]?{_GAP}*{_A_DAY}(?![%:h/]|[.,]\d){_MORE_DAYS}{{0,12}}(?!/)",
          rf"\b{_A_WEEKDAY},?{_GAP}+{_A_DAY}(?![%:h/]|[.,]\d)", rf"\bel{_GAP}+{_A_DAY}(?![%:h/]|[.,]\d)",
-         rf"(?<![\w.,/$€-])(?<![$€]\s){_A_DAY}-(?:0?[1-9]|1[0-2])(?![\w/-]|[.,]\d)", r"(?<![\d.,/$€])(?:0?[1-9]|1[0-2])/\d{4}(?![\d/])")
+         rf"(?<![\w.,/$€-])(?<![$€]\s){_A_DAY}-(?:0?[1-9]|1[0-2])(?![\w/-]|[.,]\d)", r"(?<![\d.,/$€])(?:0?[1-9]|1[0-2])/\d{4}(?![\d/])",
+         r"(?<![\w.,/$€-])(?<![$€]\s)(?:19|20)\d\d[/-](?:0[1-9]|1[0-2])(?![\w/-]|[.,]\d)")
 _OTHER_KIND = re.compile("|".join((
     r"https?://\S+", *_DAYS, r"#\s?\d{1,6}(?![\d%]|[.,]\d)",
     r"\+\d[\d\s-]{7,}\d|\(\d{2,3}\)\s?\d{3,5}[\s-]?\d{4}|(?<!\d)\d{5}-\d{4}(?!\d)",      # a telephone
+    r"(?<![\d./-])\d{1,2}/\d{1,2}/\d{4}(?:/\d{1,2}/\d{1,2}/\d{4})+(?!\d)",                       # from a day to another
     r"(?<![\d./-])\d{1,4}([/.-])\d{1,2}\1\d{1,4}(?![\d/-]|\.\d)", r"(?<![\d./-])\d{1,2}/\d{1,2}(?![\d/])",
     r"(?<![\d.,:])\d{1,2}(?::|h)\d{2}(?::\d{2})?(?!\d)",
     r"(?<![\d.,])(?:[01]?\d|2[0-4])\s*(?:[-–]|\b(?:a|às|as|to|e|and|y|at[eé])\b)\s*(?=\d{1,2}(?:\s?h\b|:\d\d|\s?horas?\b))",

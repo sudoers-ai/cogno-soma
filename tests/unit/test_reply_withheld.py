@@ -129,6 +129,13 @@ class TestWhatTheContactWroteIsNoSourceOfARefusedValue:
         ctx = turn(read("$ 80 a day"), reply="Hi! For 3 days it is $ 240.", critique="240 is not shown")
         assert run(ctx, contact="I want 3 days.")[1] == f"Hi!\n\n{READS}"
 
+    @pytest.mark.parametrize("date", ['"date":"2031-10-06"', '"date": "2031-10-06T14:30:00Z"', '"date":"2031-10-06/2031-10-07"', '"data": "06/10/2031"', '"day":"6-10"', '"month":"2031-10"',
+                                      '"year": "2031/10"', "fecha=6/10", '"when": "2031-10-06/2031-10-07"'])
+    def test_a_piece_of_a_date_is_no_price_that_was_read(self, date):
+        for said, critique in itertools.product(("$ 10", "ten dollars", "$ 6", "$ 2031"), ("", "$ 10, $ 6 and $ 2031 are in no result")):
+            ctx = turn(read(f'{{{date}, "price": 60}}'), reply=f"Hi! The kit costs {said}. The class is $ 60.", critique=critique)
+            assert run(ctx)[1] == f"Hi! The class is $ 60.\n\n{READS}", (said, critique)
+
     def test_a_read_holds_the_same_value(self):
         ctx = turn(read("the class is $ 10"), reply="Hi! It is $ 10.", critique="$ 10?")
         assert run(ctx, contact="Is it $ 10?") == (False, "Hi! It is $ 10.", NOTHING)
