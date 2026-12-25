@@ -5,7 +5,6 @@ from __future__ import annotations
 import logging
 import time
 from decimal import Decimal
-from math import factorial
 
 import pytest
 
@@ -109,8 +108,30 @@ def test_a_part_no_read_holds_is_not_a_part():
 
 
 def test_a_total_of_what_was_read_stays_with_no_part_listed():
-    ctx = turn(read("12 58 19"), reply="In all, $ 89.", critique="89 is not shown")
+    ctx = turn(read("$ 12, $ 58 and $ 19"), reply="In all, $ 89.", critique="89 is not shown")
     assert run(ctx)[0] is False
+
+
+@pytest.mark.parametrize("result,reply", [
+    ("room 12, day 83", "In all, $ 95."), ("room 12, $ 83", "In all, $ 95."),
+    ("12 days, $ 83", "In all, $ 95."), ("room 12, day 83", "Room 12, day 83. In all, $ 95."),
+    ("$ 40 and $ 55", "They are $ 40 and $ 55. Room 95."),                    # the total has none
+    ("$ 40, $ 55 and $ 7", "In all, $ 95."),                                  # some of the read ones
+    ("$ 40, $ 7 and $ 55", "They are $ 40, $ 7 and $ 55. In all, $ 95."),     # not one after the other
+    ("9h, 5h", "At 9h and 5h. Until 14h."), ("$ 5 and $ 19", "It is $ 5 and $ 19. Together $ 95."),
+], ids=[str(n) for n in range(9)])
+def test_numbers_that_only_happen_to_add_up_are_no_total(result, reply):
+    ctx = turn(read(result), reply=f"Hello, Bia!\n\n{reply}", critique="95 and 14h are in no result")
+    changed, left, _ = run(ctx)
+    assert changed and "95" not in left and "14h" not in left
+
+
+def test_an_amount_times_the_time_the_reply_lists():
+    ctx = turn(read("$ 80 an hour, 3h, 2 days"), critique="$ 480 is not shown",
+               reply="It is $ 80 an hour. You asked for 3h, on 2 days. That is $ 480.")
+    assert run(ctx)[0] is False
+    ctx = turn(read("$ 80 an hour, 3h, 2 days"), reply="Hi, Bia! That is $ 480.", critique="$ 480?")
+    assert run(ctx)[1] == f"Hi, Bia!\n\n{READS}"
 
 
 def test_an_announcement_of_what_stays_stays_and_a_colon_inside_is_not_one():
@@ -187,23 +208,44 @@ def test_no_part_of_a_contested_sentence_is_left(sentence):
                             {"outcome": "rejected_claim_withheld", "withheld": 1})
 
 
-@pytest.mark.parametrize("parts,target,derived", [
-    ([], 5, False), ([5], 5, True), ([2, 3], 5, True), ([2, 3], 6, True), ([2, 3, 4], 24, True),
-    ([2, 3, 4, 5], 120, False),                      # a product of four is not tried
-    ([5, 5], 10, False),                             # one number read twice is one number
-    ([2 ** n for n in range(12)], 3, True), ([2 ** n for n in range(13)], 3, False),
-    (range(1, 14), 91, True), (range(1, 14), 90, False), (range(1, 14), factorial(13), True),
-    ([Decimal("9e999990"), 7, 11], 7, True),         # out of range is no total, and no error
-    ([Decimal("9e999990"), Decimal("9e999991")], Decimal("Infinity"), False),
-], ids=str)
-def test_which_totals_a_bag_of_numbers_gives(parts, target, derived):
-    assert wh._Totals(Decimal(p) for p in parts).derives(Decimal(target)) is derived
+def money(*amounts):
+    return [("money", Decimal(amount)) for amount in amounts]
+
+
+@pytest.mark.parametrize("listed,found,target,derived", [
+    ([], [], 5, False), ([5], [5], 5, False), ([2, 3], [], 5, True), ([], [2, 3], 5, True),
+    ([2, 3, 4], [], 5, True), ([2, 3, 4], [], 7, True), ([2, 3, 4], [], 9, True),
+    ([2, 3, 4], [], 6, False), ([], [2, 3, 4], 5, False), ([], [2, 3, 4], 9, True),
+    ([2, 3], [], 6, False),                            # two amounts make no product
+    ([5, 5], [], 10, False),                           # one number read twice is one number
+    (range(1, 101), [], 3, True), (range(1, 102), [], 3, False), (range(1, 102), [], 5151, True),
+    (["9e999990", 7, 11], [], 18, True),               # out of range is no total, and no error
+    (["9e999990", "9e999991"], [], "Infinity", False), (["NaN", 2, 3], [], 5, True),
+], ids=[str(n) for n in range(18)])
+def test_which_totals_the_values_of_one_unit_give(listed, found, target, derived):
+    totals = wh._Totals(money(*listed), money(*found), reader())
+    assert totals.derives(("money", Decimal(target))) is derived
 
 
 def test_what_counts_as_a_quantity():
     keys = [("money", Decimal(3)), ("date", 5, 10, None), ("time", 9, 30), ("unit", "x", "h"),
-            ("pct", Decimal("NaN"))]
-    assert wh._magnitudes(keys) == [Decimal(3), Decimal("9.5")]
+            ("pct", Decimal("NaN")), ("unit", Decimal(14), "h"), ("unit", Decimal(30), "h"),
+            ("unit", Decimal(3), "d"), ("pct", Decimal(9))]
+    assert [wh._quantity(key, reader()) for key in keys] == [
+        ("money", 3), None, None, None, None, None, ("unit:h", 30), ("unit:d", 3), ("pct", 9)]
+
+
+@pytest.mark.parametrize("factors,target,derived", [
+    ([("unit", Decimal(3), "h")], 240, True), ([("unit", Decimal(3), "h"), ("unit", Decimal(2), "d")], 480, True),
+    ([("unit", Decimal(3), "h"), ("unit", Decimal(2), "d")], 160, True), ([("pct", Decimal(3))], 240, False),
+    ([("unit", Decimal(n), "d") for n in range(2, 14)], 1040, True),
+    ([("unit", Decimal(n), "d") for n in (*range(2, 14), 17)], 80 * 17, False),    # over the ceiling
+    ([("unit", Decimal(n), "d") for n in (2, 3, 4)], 80 * 24, False),               # three times
+])
+def test_a_product_has_one_amount(factors, target, derived):
+    totals = wh._Totals([*money(80), *factors], [], reader())
+    assert totals.derives(("money", Decimal(target))) is derived
+    assert wh._Totals([], [*money(80), *factors], reader()).derives(("money", Decimal(target))) is False
 
 
 # -- addresses ---------------------------------------------------------------------------------

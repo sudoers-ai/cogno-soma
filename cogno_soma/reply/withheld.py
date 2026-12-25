@@ -9,9 +9,10 @@ something could not be confirmed.
 * **The critique is read for its set of values, never for its meaning.** Telling an endorsement
   from an objection is not something a deterministic rule reads safely. A value the critique cites
   and a read holds STAYS, whatever the critique says about it.
-* **A total stays when the arithmetic comes out**: when it is the sum or the product of values a
-  read returned. The values the reply itself lists are tried first (those that are also in a read),
-  then all the read ones. A part no read holds is never a part.
+* **A total stays when the arithmetic comes out**, over values written with the SAME unit: the sum
+  of values the reply lists one after the other and a read holds, or of all the ones that were read.
+  An amount the reply lists times the units of time it lists ("$ 80 an hour, 3 hours") counts too. A
+  room number and a day are no price, whatever they add up to, and neither is a number with no unit.
 * **A sentence goes whole or stays whole**, and it only ends where that is sure (``_passages``): the
   dot of a title, or a line that goes on in the next, ends none.
 * **An enumeration goes whole.** "Cancelled:" and the hours under it are one statement: with one of
@@ -36,7 +37,6 @@ import logging
 import re
 from dataclasses import dataclass
 from decimal import Context, Decimal, localcontext
-from itertools import combinations
 from typing import Any, Iterable, Mapping, Optional
 
 from cogno_anima import metakeys as mk
@@ -65,10 +65,10 @@ _URL = re.compile(r"\bhttps?://[^\s)>\]]+", re.IGNORECASE)
 _LOCAL_PART = re.compile(r"[\w.+-]")
 _DOMAIN = re.compile(r"[\w-]+\.[\w.-]+\b")
 
-# Above this many distinct read numbers only the sum and the product of ALL of them are tried.
-_DERIVE_SOURCE_CAP = 12
-# The largest subset tried for a product: a rate, the hours, the days.
-_PRODUCT_MAX = 3
+# Above this many values with one unit, only the sum of ALL of them is tried.
+_PARTS_MAX = 100
+# The same for the parts of a product.
+_FACTORS_MAX = 12
 # The arithmetic of a derivation: the default precision, and no trap. A result out of range is not
 # a number, and equals no total.
 _ARITHMETIC = Context(prec=28, traps=[])
@@ -111,50 +111,62 @@ class WithholdingSpec:
         return self.note_after_reads if evidence.strip() else self.note_without_reads
 
 
-def _magnitudes(keys: "Iterable[ValueKey]") -> "list[Decimal]":
-    """The number of every amount, percentage and duration, and of a clock time as hours. A date
-    is not a quantity."""
-    out: "list[Decimal]" = []
-    for key in keys:
-        if key[0] in ("money", "pct", "unit") and isinstance(key[1], Decimal):
-            if key[1].is_finite():
-                out.append(key[1])
-        elif key[0] == "time":
-            out.append(Decimal(int(key[1])) + Decimal(int(key[2])) / Decimal(60))
-    return out
+def _quantity(key: ValueKey, reader: ValueReader) -> "Optional[tuple[str, Decimal]]":
+    """``(unit, how many)`` of a value that can be added to another one with that unit. A date and a
+    clock time are not quantities, and "14h" may be a clock time."""
+    if key[0] not in ("money", "pct", "unit") or not isinstance(key[1], Decimal):
+        return None
+    if not key[1].is_finite() or list(reader.hour_twins(key)):
+        return None
+    return (f"unit:{key[2]}" if key[0] == "unit" else str(key[0])), key[1]
 
 
 class _Totals:
-    """The sums and the products a bag of read numbers gives. Built once per bag."""
+    """What the values the reply ``listed``, in its order, and the ones that were ``read`` add up
+    to. Built once per reply."""
 
-    def __init__(self, parts: "Iterable[Decimal]") -> None:
-        self._bag = sorted(set(parts))
-        self._totals: "Optional[frozenset[Decimal]]" = None
+    def __init__(self, listed: "Iterable[ValueKey]", read: "Iterable[ValueKey]",
+                 reader: ValueReader) -> None:
+        self._listed, self._read = list(dict.fromkeys(listed)), list(dict.fromkeys(read))
+        self._reader = reader
+        self._totals: "Optional[frozenset[tuple[str, Decimal]]]" = None
 
-    def derives(self, target: Decimal) -> bool:
+    def derives(self, key: ValueKey) -> bool:
+        target = _quantity(key, self._reader)
+        if target is None:
+            return False
         if self._totals is None:
             with localcontext(_ARITHMETIC):
-                self._totals = frozenset(t for t in self._all() if t.is_finite())
+                self._totals = frozenset(t for t in self._all() if t[1].is_finite())
         return target in self._totals
 
-    def _all(self) -> "Iterable[Decimal]":
-        bag = self._bag
-        if len(bag) > _DERIVE_SOURCE_CAP:
-            yield sum(bag, Decimal(0))
-            yield _product(bag)
-            return
-        for size in range(1, len(bag) + 1):
-            for subset in combinations(bag, size):
-                yield sum(subset, Decimal(0))
-                if 2 <= size <= _PRODUCT_MAX:
-                    yield _product(subset)
+    def _by_unit(self, keys: "list[ValueKey]") -> "dict[str, list[Decimal]]":
+        out: "dict[str, list[Decimal]]" = {}
+        for key in keys:
+            quantity = _quantity(key, self._reader)
+            if quantity is not None:
+                out.setdefault(quantity[0], []).append(quantity[1])
+        return out
 
-
-def _product(numbers: "Iterable[Decimal]") -> Decimal:
-    out = Decimal(1)
-    for number in numbers:
-        out *= number
-    return out
+    def _all(self) -> "Iterable[tuple[str, Decimal]]":
+        listed = self._by_unit(self._listed)
+        for unit, parts in [*self._by_unit(self._read).items(), *listed.items()]:
+            if len(parts) > 1:
+                yield unit, sum(parts, Decimal(0))
+        for unit, parts in listed.items():
+            for first in range(len(parts) if len(parts) <= _PARTS_MAX else 0):
+                total = parts[first]
+                for part in parts[first + 1:]:
+                    total += part
+                    yield unit, total
+        amounts = listed.get("money", [])[:_FACTORS_MAX]
+        times = [key[1] for key in self._listed
+                 if key[0] == "unit" and isinstance(key[1], Decimal)][:_FACTORS_MAX]
+        for amount in amounts:
+            for i, time in enumerate(times):
+                yield "money", amount * time
+                for other in times[i + 1:]:
+                    yield "money", amount * time * other
 
 
 def _read_evidence(ctx: Any, executions: Executions) -> str:
@@ -222,16 +234,14 @@ def _screen(reply: str, critique: str, evidence: str,
     cited = reader.source_from_text("critique", critique, machine=True)
     read = reader.source_from_text("tool", evidence, machine=True)
     cited_addresses = _addresses(critique) - _addresses(evidence)
-    listed = _Totals(_magnitudes(key for literal, key in reader.machine_values(reply)
-                                 if reader.holds(read, literal, key)))
-    everything = _Totals(_magnitudes(read.keys))
+    totals = _Totals((key for literal, key in reader.values(reply) if reader.holds(read, literal, key)),
+                     (key for _, key in reader.values(evidence)), reader)
 
     def contested(sentence: str) -> bool:
+        written = {key for _, key in reader.values(sentence)}          # with a unit
         for literal, key in reader.machine_values(sentence):
-            if not reader.holds(cited, literal, key) or reader.holds(read, literal, key):
-                continue
-            total = _magnitudes([key])
-            if not (total and (listed.derives(total[0]) or everything.derives(total[0]))):
+            if (reader.holds(cited, literal, key) and not reader.holds(read, literal, key)
+                    and not (key in written and totals.derives(key))):
                 return True
         return bool(cited_addresses and cited_addresses & _addresses(sentence))
 
