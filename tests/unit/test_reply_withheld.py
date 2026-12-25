@@ -245,6 +245,40 @@ def test_a_capital_that_does_not_make_a_name(reply, critique):
     assert run(turn(read("x"), reply=reply, critique=critique)) == (False, reply, NOTHING)
 
 
+class TestWhatIsANameAndWhatOnlyOpensASentence:
+    OPENERS = ("Sua Seu Suas Seus Nossa Nosso Minha Meu Cada Outra Alguma Infelizmente Confirmado Valor Turma Também Porém Entre Sobre Até "
+               "Após Durante Temos Your Our My His Her Their Each Another Unfortunately Class However Between After Su Sus Nuestra Mi Otra "
+               "Alguna Clase También Hasta Tras Tenemos Ahora Según").split()
+
+    @pytest.mark.parametrize("word", OPENERS)
+    def test_a_possessive_and_its_like_are_no_names(self, word):
+        reply = f"Oi! {word} aula de argila abre cedo. Traga argila."
+        for critique in (f"{word} resposta tem um tom frio.", f"O tom é frio. {word} frase é longa.", f'"{word} aula" sounds cold.'):
+            assert run(turn(read("x"), reply=reply, critique=critique)) == (False, reply, NOTHING), critique
+
+    # Short for something else, or a word of every day: somebody is called by it all the same.
+    NAMES = ["Max", "Ed", "Art", "Mar", "Cel", "Clara", "Rosa", "Sol", "Luz", "Flor", "Lima", "Will", "Zé", "D'Ávila", "Ana-Lia", "IARA"]
+
+    @pytest.mark.parametrize("name", NAMES)
+    def test_somebody_nobody_read_about_goes(self, name):
+        found = "a clara de ovo é rosa; luz do sol e flor do mar, lima; an art book, max 3; it will open"
+        for claim in ("A aula é com {}.", "Quem recebe é {}, na porta.", "The class is with {}.", "La clase es con {}."):
+            for critique in ("{} não aparece em nenhum resultado", "the reply names {}, which no tool returned", '"{}" is invented'):
+                ctx = turn(read(found), reply=f"Oi! {claim.format(name)} Traga argila.", critique=critique.format(name))
+                assert run(ctx)[1] in (f"Oi! Traga argila.\n\n{READS}", f"Oi!\n\n{READS}"), (claim, critique)
+
+    @pytest.mark.parametrize("found", ['{"teacher": "rosa lemos"}', "teacher: rosa lemos", "teacher=rosa lemos; room=2", "rosa lemos\n7", "Rosa Lemos dá a aula",
+                                       "ROSA LEMOS", "x | rosa lemos | 7"])
+    def test_somebody_a_read_names_stays(self, found):
+        reply = "Oi! A aula é com Rosa Lemos. Traga argila."
+        assert run(turn(read(found), reply=reply, critique="Rosa Lemos is in no result")) == (False, reply, NOTHING)
+
+    def test_an_abbreviation_is_no_name_and_neither_is_the_word_of_a_link(self):
+        for reply, critique in (("Hi! It is at Av. Azul today.", "Av. X, approx. 3, is not there"), ("Hi! See www.example.com/a now.", "Example is cold"),
+                                ("Hi! Write to Ana@example.com now.", "ana@example.com. The tone of Ana is cold")):
+            assert run(turn(read("Azul www.example.com/a ana@example.com"), reply=reply, critique=critique)) == (False, reply, NOTHING)
+
+
 def test_a_name_that_opens_both_sentences_may_be_one():
     ctx = turn(read("x"), reply="Hi! Rafaela teaches it. Bring clay.", critique="Rafaela is in no result")
     assert run(ctx)[1] == f"Hi! Bring clay.\n\n{READS}"

@@ -62,8 +62,9 @@ from cogno_anima import metakeys as mk
 from cogno_anima.verdict import VERDICT_BOOLEAN
 
 from cogno_soma.pipeline import LEDGER_REPAIRS, LEDGER_VERDICT_READ
-from cogno_soma.reply._in_digits import (WORDS_OF_VALUES, announced_prices, day_names, days_of,
+from cogno_soma.reply._in_digits import (announced_prices, day_names, days_of,
                                          in_digits, visible)
+from cogno_soma.reply._name_words import NOT_A_NAME
 from cogno_soma.reply._passages import ABBREVIATIONS, passages, plain, without_numbering
 from cogno_soma.reply._references import asks, with_what_goes
 from cogno_soma.reply.protocols import (Executions, RecordNet, count_net, judge_exhausted,
@@ -105,16 +106,11 @@ _DOMAIN = re.compile(r"[\w-]+\.[\w.-]+\b")
 _A_TOTAL = re.compile(r"\b(?:tota(?:l|is|les|ls|liza\w*)|soma\w*|sum\w*|suma\w*|juntos?|juntas?|together|"
                       r"altogether|(?:in|ao|en)\s+(?:all|todo|total)|add\w*\s+up)\b")
 _A_WORD = re.compile(r"[^\W\d_]{2,}")
-# Words that a capital at the start of a sentence does not make a name. Portuguese, English, Spanish.
-_NOT_A_NAME = WORDS_OF_VALUES | ABBREVIATIONS | frozenset(
-    "a an the o os as um uma uns umas el la los las un una unos unas and or but e ou mas y pero of de "
-    "do da dos das del to in on at em no na nos nas por para pra com con sem sin with without for from "
-    "by is are was were be been it its this that these those there here he she they we you i me my "
-    "your our his her their eu tu ele ela eles elas nos voce voces isso isto esse essa este esta que "
-    "se si not nao yes sim if when quando where onde who quem what how como why so then also ja ainda "
-    "hi hello oi ola hola bom boa dia tarde noite good morning afternoon evening obrigado obrigada "
-    "thanks please favor all any some each every none nenhum nenhuma todo toda todos todas ha tem "
-    "reply response resposta judge result results resultado resultados tool tools value valor".split())
+# An abbreviation, where a dot says it is one ("Av. Azul"). "Max" is a name with no dot after it.
+_ABBREVIATED = re.compile(r"([^\W\d_]{2,})\.(?=\s*\S)")
+# A field of a machine's text that is a few words in small letters: ``"teacher": "ana lemos"``.
+_WORDS = r"[^\W\d_]+(?:[ '-][^\W\d_]+){0,3}"
+_A_FIELD = re.compile(rf"""["']({_WORDS})["']|[:=|]\s*({_WORDS})\s*(?=[|,;\n}}\]]|$)|^({_WORDS})$""", re.MULTILINE)
 # Above this many values with one unit, only the sum of ALL of them is tried.
 _PARTS_MAX = 100
 # The same for the parts of a product.
@@ -358,7 +354,11 @@ class _Read:
                                           for key in reader.bare_numbers(text))])
         self.days = days_of(keys).union(*(day_names(text) for text, _ in written))
         self.addresses: "set[str]" = set().union(*(_addresses(text) for text, _ in texts))
-        self.words = {plain(word) for text, _ in texts for word in _A_WORD.findall(text)}
+        # What a name may be read from: a word with a capital, or one that is a field of its own. The
+        # "rosa" of "a cor rosa" says nothing of somebody called Rosa.
+        self.names = {word for text, _ in texts for word in _capitals(text)}.union(
+            plain(word) for text, machine in texts if machine for field in _A_FIELD.finditer(text)
+            for word in _A_WORD.findall(field.group(0)))
 
     def holds(self, literal: str, key: ValueKey) -> bool:
         return any(self._reader.holds(source, literal, key) for source in self._sources)
@@ -388,12 +388,21 @@ class _Cited(_Read):
     def __init__(self, critique: "Optional[str]", reader: ValueReader) -> None:
         super().__init__([(critique or "", True)], reader)
         self.everything = critique is None
+        said = _prose(critique or "")
         self.hosts = {_host(address) for address in self.addresses}
-        self.named = _capitals(critique or "")
+        self.named = _capitals(said)
+        # "Av." is no name, and "Max" is one: a word with no dot after it is not short for another.
+        whole = {plain(word) for word in _A_WORD.findall(_ABBREVIATED.sub(" ", said))}
+        self.words = {word for word in map(plain, _A_WORD.findall(said)) if word in whole or word not in ABBREVIATIONS}
 
     def says(self, literal: str, key: ValueKey) -> bool:
         return (self.everything or self.holds(literal, key)          # a value with no number too
                 or bool(_numbers([key]) & self.numbers))
+
+
+def _prose(text: str) -> str:
+    """``text`` without its links and its e-mail addresses, whose words name nobody."""
+    return _URL.sub(" ", re.sub(r"\S+", lambda word: " " if "@" in word[0] else word[0], text))
 
 
 def _capitals(text: str) -> "dict[str, bool]":
@@ -418,12 +427,12 @@ def _names(cited: _Cited, known: _Known, reply: str, others: "list[str]") -> "Ca
     """Does a passage name what the critique names, and nothing the turn has says? A name is a word
     with a capital, in the reply or in the critique, that no text of the turn writes without one
     when all that shows it is the start of a sentence."""
-    in_reply, small_here, small_there = _capitals(reply), _lower([reply]), _lower(others)
-    contested = {word for word in cited.words - known.words - _NOT_A_NAME if (
+    in_reply, small_here, small_there = _capitals(_prose(reply)), _lower([reply]), _lower(others)
+    contested = {word for word in cited.words - known.names - NOT_A_NAME if (
         in_reply.get(word) and word not in small_here
-        or cited.named.get(word) and word not in small_there
+        or cited.named.get(word)
         or word in cited.named and word in in_reply and word not in small_here | small_there)}
-    return lambda passage: any(plain(word) in contested for word in _A_WORD.findall(passage))
+    return lambda passage: any(plain(word) in contested for word in _A_WORD.findall(_prose(passage)))
 
 
 def _screen(reply: str, critique: "Optional[str]", evidence: str,

@@ -18,7 +18,8 @@ It acts when ALL of these hold, and for all the held calls or for none:
   for your guard against repeats to answer;
 * it does not speak to somebody else. "Ana, the kiln opens today" was written for Ana: it does not go
   to Bia in those words when it holds the name of where it went, opens by calling a name the
-  destination does not have, or has a name in it that the held text has not.
+  destination does not have, has a name in it that the held text has not, or lacks the name of the
+  destination when the held text has it.
 
 **Only before the confirmation**, as in ``dictated``: ``confirmed`` has to be the literal ``False``.
 """
@@ -65,8 +66,15 @@ _EVERYBODY = frozenset(
     "pessoal gente turma equipe equipa time galera todos todas alunos alunas amigos amigas colegas "
     "familia grupo senhores senhoras atencao aviso recado lembrete importante urgente all everyone "
     "everybody team folks class friends guys attention reminder notice important".split())
+# How a text thanks and says goodbye: a capital and a comma make no name of these.
+_COURTESY = frozenset(
+    "obrigado obrigada obrigados obrigadas grato grata abraco abracos beijo beijos atenciosamente cordialmente "
+    "valeu sim nao ok certo combinado thanks thank regards cheers yes gracias saludos cordiales si bom boa "
+    "otimo oi ola hi hello hey hola".split())
 _PARTICLES = frozenset("a o as os e da de do das dos the of and to for in na no em".split())
 _A_NAME = re.compile(r"[^\W\d_]{2,}")
+_AFTER_A_NAME = frozenset(",!:;.–—")
+_EDGE = EDGE_PUNCT + "*_~"
 
 
 def references_prior_message(said: Any) -> bool:
@@ -107,15 +115,26 @@ def _for_somebody_else(text: str, held: str, sent_to: "list[tuple[str, str]]", g
     called = _called(text, rules)
     if called - destination and called != _called(held, rules):
         return True
+    words_of = {text: set(_A_NAME.findall(rules.folded(text))) for text in (held, text)}
+    if (destination - went - _PARTICLES - _EVERYBODY) & (words_of[held] - words_of[text]):
+        return True                          # the held text names its reader, and the earlier one does not
     diff = rules.diff(held, text)
     for _, i1, i2, j1, j2 in diff.ops:
-        kept = {rules.folded(word).strip(EDGE_PUNCT) for word in diff.model[i1:i2]}
+        kept = {rules.folded(word).strip(_EDGE) for word in diff.model[i1:i2]}
         for at in range(j1, j2):
-            word = diff.author[at].strip(EDGE_PUNCT)
-            # The first word of all may be the reader's name, and a sentence opens with a capital.
+            word = diff.author[at].strip(_EDGE)
+            folded = rules.folded(word)
+            if not folded or folded in kept | destination | _EVERYBODY | _PARTICLES | _COURTESY:
+                continue
+            # The first word of all may be the reader's name, and a sentence opens with a capital. After
+            # a full stop it is a name when a comma or the end follows it: "Aviso: Ana, ...", "... Ana".
             opens = at > 0 and diff.author[at - 1].rstrip("\"')*_”»")[-1:] in ".!?…:"
-            if (word[:1].isupper() and not opens
-                    and rules.folded(word) not in kept | destination | _EVERYBODY | _PARTICLES):
+            called = diff.author[at].rstrip("*_\"'”»)")[-1:] in _AFTER_A_NAME or at + 1 == len(diff.author)
+            inflected = folded[:3] in {other[:3] for other in kept}                  # "Traga", "Tragam"
+            if word[:1].isupper() and (not opens or called and not inflected):
+                return True
+            # With no name to go by, a word written over by a wholly different one may be a name.
+            if not destination and i1 < i2 and not inflected:
                 return True
     return False
 

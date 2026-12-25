@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import logging
 from types import SimpleNamespace
 
@@ -98,6 +99,29 @@ def test_a_text_for_anybody_is_reused(sent, wrote, name, person):
     assert restore([held], sources=[(sent, "p-1", name)], where=lambda t, a: a["person"]) == [
         "tell_person"]
     assert held.arguments["message"] == sent
+
+
+class TestTheNameOfSomebodyElseDoesNotGoOut:
+    """The earlier text calls its first reader, wherever it does, and in capitals or not."""
+
+    PLACES = ["{n}, %s", "*{n}*, %s", "_{n}_, %s", "Aviso: {n}, %s", "Lembrete: {n}, %s", "Recado da oficina. {n}, %s", "Oi, tudo bem? {n}, %s",
+              "Reminder: {n}, %s", "Hola. {n}, %s", "%s {n}, não esqueça.", "%s {n}", "%s\n{n}", "%s Obrigado, {n}!", "%s Abraço, {n}.", "%s Thanks, {n}!",
+              "Falei com {n} e %s", "%s (é para {n})."]
+
+    @pytest.mark.parametrize("place", PLACES)
+    @pytest.mark.parametrize("fold_case", [str, str.lower], ids=["Ana", "ana"])
+    def test_wherever_it_is(self, place, fold_case):
+        for first, second in itertools.permutations(["Ana", "Caio", "Vera Prado"], 2):
+            sent, wrote = ((place % FOR).format(n=fold_case(who)) for who in (first, second))
+            for going in (second, "+00 0000"):                      # a name, or a number that says nothing
+                held = call(wrote, tool="tell_person", person=going)
+                assert restore([held], sources=[(sent, "p-1", "")], where=lambda t, a: a["person"]) == [], (sent, going)
+                assert held.arguments["message"] == wrote
+
+    @pytest.mark.parametrize("text", ["%s Obrigado!", "%s Abraços", "Aviso: %s", "%s Thanks!", "%s Tragam argila.", "%s\nGracias."])
+    def test_a_courtesy_is_no_name(self, text):
+        for wrote in ((text % DRIFT[9:]), (text % DRIFT[9:]).replace("logo", "bem")):
+            assert restore([call(wrote, group="Tarde")], sources=[(text % FOR, "g-1", "Manhã")]) == ["post_note"]
 
 
 def test_all_the_calls_or_none():
