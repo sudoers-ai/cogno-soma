@@ -109,6 +109,9 @@ line carries").
 - `cogno_soma.blocks.split`
 - `cogno_soma.config`
 - `cogno_soma.contact_state`
+- `cogno_soma.dialogue`
+- `cogno_soma.dialogue._reading`
+- `cogno_soma.dialogue.visit`
 - `cogno_soma.errors`
 - `cogno_soma.hooks`
 - `cogno_soma.judge_shadow`
