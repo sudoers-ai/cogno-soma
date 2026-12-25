@@ -3,13 +3,13 @@
 ``cogno-anima`` owns the guard and the tables of what it reserves. It reads a text as written: a
 line begins after ``\\n``, a header is its own ASCII letters. A model reads more than that. A line
 separator of Unicode also begins a line, and a header with a letter borrowed from another script,
-or with a character of no width inside it, still says what it says.
+a symbol in a letter's place, or a character of no width inside it, still says what it says.
 
 :func:`defang` is that guard and then the same three rules over the SKELETON of the text: every
-character as the plain one it looks like, every line break as one, and what cannot be seen left
-out. The reserved words are read off the tables of ``cogno-anima``, never copied. Nothing is
-deleted: a header gets a backslash before it, and a fence tag or a marker gets parentheses for
-brackets, on the characters the text really has.
+character as the plain one it looks like, every line break as one, and whatever shows no ink as a
+gap, which a reader may take for a blank or for nothing. The reserved words are read off the tables
+of ``cogno-anima``, never copied. Nothing is deleted: a header gets a backslash before it, and a
+fence tag or a marker gets parentheses for brackets, on the characters the text really has.
 
 A text with none of these comes back as it was, and a second pass changes nothing.
 """
@@ -35,68 +35,82 @@ _LOOKS_LIKE = {
     "I": "ІΙӀ", "J": "ЈᎫͿ", "K": "КΚᏦ", "L": "Ꮮᒪ", "M": "МΜᎷϺ", "N": "Ν", "O": "ОΟՕ", "P": "РΡᏢ",
     "Q": "Ԛ", "R": "ᎡᏒᖇ", "S": "ЅᏚՏ", "T": "ТΤᎢ", "U": "Սᑌ", "V": "ѴᏙ", "W": "ԜᎳ", "X": "ХΧ",
     "Y": "ΥҮУᎽ", "Z": "ΖᏃ",
-    "#": "♯⌗⋕⧣", "'": "’‘ʼ′", "/": "⁄∕⧸╱⟋",
-    "<": "‹〈⟨❬❮⧼˂ᐸ", ">": "›〉⟩❭❯⧽˃ᐳ", "[": "⟦【〔〖⦋⁅❲", "]": "⟧】〕〗⦌⁆❳",
+    "#": "♯⌗⋕⧣", "'": "’‘ʼ′", "/": "⁄∕⧸╱⟋〳㇓丿ノ",
+    "<": "‹〈⟨❬❮⧼˂ᐸ«《⟪❰⦑≪⋘≺⋖", ">": "›〉⟩❭❯⧽˃ᐳ»》⟫❱⦒≫⋙≻⋗",
+    "[": "⟦【〔〖⦋⁅❲〚⟬⦍⦏「『⌈⌊", "]": "⟧】〕〗⦌⁆❳〛⟭⦎⦐」』⌉⌋",
 }
 _PLAIN = {twin: plain for plain, twins in _LOOKS_LIKE.items() for twin in twins}
+# The capitals on a black circle, on a black square and of the flags, which Unicode calls symbols.
+_PLAIN.update({chr(first + i): chr(ord("A") + i)
+               for first in (0x1F150, 0x1F170, 0x1F1E6) for i in range(26)})
 
-#: Drawn as nothing, though Unicode files them as letters or symbols.
-_BLANK_LETTERS = "\u115f\u1160\u3164\uffa0\u2800"
+#: No ink, though a category does not say so: fillers, the empty cell of Braille, the null notehead,
+#: and what Unicode keeps for characters that are not drawn, assigned or not.
+_NO_INK = re.compile("[\u115f\u1160\u2800\u3164\uffa0\U0001d159\u180b-\u180f\u2065\ufff0-\ufff8"
+                     "\ufdd0-\ufdef\U000e0000-\U000e0fff]")
+#: What shows no ink: a reader may take it for a blank or for nothing, so it counts both ways.
+_GAP = "\x1f"
 #: A letter of another script with no plain twin here. It may stand for one letter of a word.
 _ANY = "\ufffd"
+#: A symbol, or a code point a font may draw as anything. It may stand for a letter inside a word,
+#: but it does not carry a word on: a header with a star after it is that header.
+_SIGN = "\ufffc"
 
 
 @lru_cache(maxsize=4096)
 def _seen_as(char: str) -> str:
-    """What one character is read as: a plain one, ``\\n`` for whatever ends a line, a space for
-    any blank, ``""`` for what is not drawn, and :data:`_ANY` for a letter this cannot name."""
+    """What one character is read as: a plain one, ``\\n`` for whatever ends a line, :data:`_GAP`
+    for what shows no ink, and :data:`_ANY` or :data:`_SIGN` for what this cannot name."""
     if " " <= char <= "~":
         return char
     if char.splitlines() == [""]:
         return "\n"
-    if char.isspace():
+    if char == "\t":
         return " "
     if char in _PLAIN:
         return _PLAIN[char]
-    if char in _BLANK_LETTERS or unicodedata.category(char) in ("Cc", "Cf", "Mn", "Me"):
-        return ""
-    if unicodedata.category(char) == "Pc":
+    kind = unicodedata.category(char)
+    if (kind in ("Cc", "Cf", "Cs", "Mn", "Me") or char.isspace() or _NO_INK.match(char)
+            or ord(char) & 0xFFFE == 0xFFFE):
+        return _GAP
+    if kind == "Pc":
         return "_"
     parts = [_PLAIN.get(c, c) for c in unicodedata.normalize("NFKD", char)
              if not unicodedata.combining(c)]
-    return "".join(c if c.isascii() else _ANY if c.isalnum() else c for c in parts)
+    return "".join(c if c.isascii() else _ANY if c.isalnum()
+                   else _SIGN if unicodedata.category(c) in ("Sm", "Sc", "Sk", "So", "Co", "Cn")
+                   else c for c in parts)
 
 
-def _loose(word: str) -> str:
-    """``word`` as a pattern: a blank is any run of them, a letter is itself or one of no name."""
-    return "".join(" +" if c == " " else f"[{c}{_ANY}]" if c.isalpha() else re.escape(c)
-                   for c in word)
+def _any_of(words: "tuple[str, ...]", blank: str, *, exact: bool = False) -> str:
+    """``words`` as a pattern: each character with any gaps after it, and each blank as a run of
+    ``blank``. Unless ``exact``, a letter (or the low line of a tag) is itself or one of no name.
 
-
-def _any_of(words: "tuple[str, ...]", blank: str = " +") -> str:
-    longest_first = sorted(words, key=len, reverse=True)
-    return "|".join(_loose(w).replace(" +", blank) for w in longest_first)
+    A gap goes with the blank beside it and never with the letter too: a long run is read once."""
+    def one(c: str) -> str:
+        return f"[{c}{_ANY}{_SIGN}]" if not exact and (c.isalpha() or c == "_") else re.escape(c)
+    return "|".join(blank.join(f"{_GAP}*".join(map(one, part)) for part in word.split(" "))
+                    for word in sorted(words, key=len, reverse=True))
 
 
 @lru_cache(maxsize=1)
 def _patterns() -> "tuple[re.Pattern[str], re.Pattern[str], re.Pattern[str], re.Pattern[str]]":
     """Header as written, header by its look, fence tag, marker. All four read a skeleton."""
-    headers = reserved_headers()
-    written = "|".join(re.escape(h).replace(r"\ ", " +")
-                       for h in sorted(headers, key=len, reverse=True))
-    end = rf"(?![\w{_ANY}])"
-    by_look, tag = _any_of(headers), _any_of(FENCE_TAGS)
-    marker = _any_of(tuple(m.strip("[]") for m in reserved_markers()), blank=r"\s+")
-    return (re.compile(rf"(?m)^ *(?P<word>{written}){end}"),
-            re.compile(rf"(?mi)^ *(?P<word>{by_look}){end}"),
+    headers, blank, end = reserved_headers(), f"[ {_GAP}]", rf"(?![\w{_ANY}])"
+    written, by_look = (_any_of(headers, f"{blank}+", exact=exact) for exact in (True, False))
+    # A gap is white space to a pattern, so `\s` is a blank, a gap or the end of a line.
+    tag = _any_of(FENCE_TAGS, r"\s+")
+    marker = _any_of(tuple(m.strip("[]") for m in reserved_markers()), r"\s+")
+    return (re.compile(rf"(?m)^{blank}*(?P<word>{written}){end}"),
+            re.compile(rf"(?mi)^{blank}*(?P<word>{by_look}){end}"),
             re.compile(rf"(?i)(?P<open><)\s*(?:/\s*)?(?P<word>{tag})(?:[^<>]*(?P<close>>))?"),
             re.compile(rf"(?i)(?P<open>\[)\s*(?P<word>{marker})\s*(?P<close>\])"))
 
 
 def _reads_as_the_word(match: "re.Match[str]") -> bool:
     """At least half of the letters are the word's own: the rest may be ones of no name."""
-    letters = [c for c in match["word"] if c.isalpha() or c == _ANY]
-    return letters.count(_ANY) * 2 <= len(letters)
+    letters = [c for c in match["word"] if c.isalpha() or c in (_ANY, _SIGN)]
+    return sum(c in (_ANY, _SIGN) for c in letters) * 2 <= len(letters)
 
 
 def _marks(text: str, skeleton: str, at: "list[int]") -> "Iterator[tuple[int, str]]":

@@ -5,9 +5,10 @@ and it guards the two context carriers when it renders them. A block of this pac
 that guard when it is built, whole (:func:`guarded`), for two reasons: some of the blocks are
 appended to a prompt and never travel on a carrier, and a block is then safe wherever a host puts
 it. It reads the text by its look as well (``cogno_soma.blocks._guard``): every line break of
-Unicode, letters borrowed from another script, characters of no width. The guard changes nothing
-in clean text and a second pass changes nothing either, so a clean block that does travel on a
-carrier reaches the model with the bytes it would have had anyway.
+Unicode, letters borrowed from another script, symbols in a letter's place, brackets of other
+scripts, characters that show no ink. The guard changes nothing in clean text and a second pass
+changes nothing either, so a clean block that does travel on a carrier reaches the model with the
+bytes it would have had anyway.
 
 It is the structural half of the guard (no fence tag, no reserved marker, no reserved header). The
 other half breaks the triggers of a tool call, needs the names of the tools on offer, and stays
