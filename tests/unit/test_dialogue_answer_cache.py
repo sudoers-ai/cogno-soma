@@ -11,7 +11,8 @@ import pytest
 
 from cogno_anima.types import ToolExecution
 from cogno_soma.dialogue.answer_cache import (FAILURE_STEPS, AnswerCache, AnswerHit, AnswerScope,
-                                              AnswerStore, InMemoryAnswerStore, safe_to_store)
+                                              AnswerStore, InMemoryAnswerStore,
+                                              depends_on_the_conversation, safe_to_store)
 from tests.unit._dialogue import INF, NAN, finished_turn
 
 PARTS = ("tenant_id", "persona_id", "role", "contact_id", "room")
@@ -30,10 +31,20 @@ async def embed(text):
     return VECTORS.get(text.strip().lower().rstrip("?"), [0.5, 0.5])
 
 
-def cache(store=None, **changes):
+class Free(AnswerCache):
+    """A cache in a conversation where nothing waits for a "yes", which is what most tests are about."""
+
+    async def lookup(self, *given, awaiting_confirmation=False, **facts):
+        return await super().lookup(*given, awaiting_confirmation=awaiting_confirmation, **facts)
+
+    async def store(self, *given, awaiting_confirmation=False, **facts):
+        return await super().store(*given, awaiting_confirmation=awaiting_confirmation, **facts)
+
+
+def cache(store=None, *, kind=Free, **changes):
     kwargs = {"embed": embed, "threshold": 0.95, "cacheable": lambda ctx: True, "forbidden_keys": ("sent",),
               **changes}
-    return AnswerCache(store or InMemoryAnswerStore(max_per_scope=8, max_scopes=None), **kwargs)
+    return kind(store or InMemoryAnswerStore(max_per_scope=8, max_scopes=None), **kwargs)
 
 
 # ── whose answer it is ─────────────────────────────────────────────────────────────────────
@@ -116,11 +127,73 @@ async def test_a_store_that_returns_another_answer_is_not_believed(change, reaso
             return self.hit
 
     store = Store()
-    assert await cache(store).lookup(ANA, "q") is store.hit
+    assert await cache(store).lookup(ANA, "Opening hours") is store.hit
     store.hit = AnswerHit(**{**good, **change})
     with caplog.at_level(logging.DEBUG, logger="cogno_soma"):
-        assert await cache(store).lookup(ANA, "q") is None
+        assert await cache(store).lookup(ANA, "Opening hours") is None
     assert [r.getMessage() for r in caplog.records] == [f"answer_cache_hit_refused reason={reason}"]
+
+
+# ── which messages, and when ───────────────────────────────────────────────────────────────
+
+DEPENDENT = ["sim", "Sim!", "siiim", "não", "NAO, obrigado", "isso mesmo", "pode mandar", "ok", "kkkk", "s",
+             "yes please", "No.", "sí", "dale", "\N{THUMBS UP SIGN}", "?", "", "  ", None,
+             "esse", "aquele ali", "you", "ele", "la segunda", "quando?", "why?",
+             "2", "três", "15h", "R$ 1.500,00", "12/05", "o segundo", "the second one", "amanhã às 10",
+             "quanto custa esse?", "how much is that one?", "¿cuánto cuesta esta?",
+             "Vocês entregam lá?", "tem outro horário?", "e no sábado?", "And on Saturday?"]
+ON_ITS_OWN = ["qual é o horário de sábado?", "a loja está aberta no domingo?", "quanto custa a matrícula?",
+              "what time do you open?", "is the shop open on Sunday?", "opening hours",
+              "¿cuánto cuesta la matrícula?", "¿está abierto el sábado?", "tem estacionamento?",
+              "vocês vendem vasos de 30 cm?", "simulado de matemática", "notícias da semana"]
+
+
+@pytest.mark.parametrize("message", DEPENDENT, ids=ascii)
+async def test_a_message_that_needs_the_one_before_it_is_never_stored_and_never_answered(message, caplog):
+    assert depends_on_the_conversation(message) is True
+    held = InMemoryAnswerStore(max_per_scope=8, max_scopes=None)
+    await held.put(ANA.key, [0.5, 0.5], text=message or "", response="Booked.")      # by an older release
+    mine = cache(held)
+    with caplog.at_level(logging.DEBUG, logger="cogno_soma"):
+        assert await mine.lookup(ANA, message) is None
+        assert await mine.store(ANA, message, finished_turn("Sent.")) is False
+    assert (await held.lookup(ANA.key, [0.5, 0.5], text="", threshold=0.5)).response == "Booked."
+    assert caplog.records == []
+
+
+@pytest.mark.parametrize("message", ON_ITS_OWN, ids=ascii)
+async def test_a_question_that_stands_alone_is_answered_unless_the_caller_knows_better(message):
+    assert depends_on_the_conversation(message) is False
+    mine = cache()
+    for flag in (True, None, 1, "false"):
+        assert await mine.store(ANA, message, finished_turn(), context_dependent=flag) is False
+    assert await mine.store(ANA, message, finished_turn()) is True
+    for flag in (True, None, 0, "false"):
+        assert await mine.lookup(ANA, message, context_dependent=flag) is None
+    assert (await mine.lookup(ANA, message)).response == finished_turn().superego_result.response
+
+
+def test_accents_decomposed_and_long_messages_read_the_same():
+    assert depends_on_the_conversation("Vocês entregam la\u0301?") is True
+    assert depends_on_the_conversation("na\u0303o") is True
+    assert depends_on_the_conversation("sim " * 50_000) is True
+    assert depends_on_the_conversation("s" * 200_000) is True
+    assert depends_on_the_conversation("sim " * 50_000 + "matrícula") is False
+
+
+@pytest.mark.parametrize("facts, told", [
+    ({}, ["answer_cache_hold_unknown"]), ({"awaiting_confirmation": None}, ["answer_cache_hold_unknown"]),
+    ({"awaiting_confirmation": 0}, ["answer_cache_hold_unknown"]), ({"awaiting_confirmation": True}, [])],
+    ids=["left out", "none", "no boolean", "one waits"])
+async def test_nothing_is_stored_or_answered_while_a_proposal_waits(facts, told, caplog):
+    held = InMemoryAnswerStore(max_per_scope=8, max_scopes=None)
+    await cache(held).store(ANA, "opening hours", finished_turn("Nine."))
+    mine = cache(held, kind=AnswerCache)
+    with caplog.at_level(logging.DEBUG, logger="cogno_soma"):
+        assert await mine.lookup(ANA, "opening hours", **facts) is None
+        assert await mine.store(ANA, "opening hours", finished_turn("Ten."), **facts) is False
+    assert [(r.levelname, r.getMessage()) for r in caplog.records] == [("WARNING", line) for line in told] * 2
+    assert (await mine.lookup(ANA, "opening hours", awaiting_confirmation=False)).response == "Nine."
 
 
 # ── which turns leave an answer ────────────────────────────────────────────────────────────
@@ -170,13 +243,13 @@ def test_a_turn_that_did_nothing_may(ctx):
 
 @pytest.mark.parametrize("answer", [False, None, 1, "yes"], ids=repr)
 async def test_only_the_literal_true_of_the_policy_stores(answer):
-    assert await cache(cacheable=lambda ctx: answer).store(ANA, "q", finished_turn()) is False
+    assert await cache(cacheable=lambda ctx: answer).store(ANA, "Opening hours", finished_turn()) is False
 
 
 async def test_the_policy_cannot_allow_a_turn_that_wrote():
     asked = []
     mine = cache(cacheable=lambda ctx: asked.append(ctx) or True)
-    assert await mine.store(ANA, "q", finished_turn(executions=[WRITE])) is False
+    assert await mine.store(ANA, "Opening hours", finished_turn(executions=[WRITE])) is False
     assert asked == []
 
 
@@ -322,10 +395,10 @@ async def test_an_embedder_that_is_not_available_is_a_quiet_miss(caplog):
         return None
 
     store = InMemoryAnswerStore(max_per_scope=8, max_scopes=None)
-    await cache(store).store(ANA, "q", finished_turn())
+    await cache(store).store(ANA, "Opening hours", finished_turn())
     with caplog.at_level(logging.DEBUG, logger="cogno_soma"):
-        assert await cache(store, embed=none).lookup(ANA, "q") is None
+        assert await cache(store, embed=none).lookup(ANA, "Opening hours") is None
         assert await cache(store).lookup(ANA, "do you deliver") is None              # an ordinary miss
-        assert await cache(store, embed=none).store(ANA, "q", finished_turn("other")) is False
-    assert (await cache(store).lookup(ANA, "q")).response == finished_turn().superego_result.response
+        assert await cache(store, embed=none).store(ANA, "Opening hours", finished_turn("other")) is False
+    assert (await cache(store).lookup(ANA, "Opening hours")).response == finished_turn().superego_result.response
     assert caplog.records == []

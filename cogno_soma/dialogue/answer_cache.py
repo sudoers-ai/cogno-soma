@@ -11,6 +11,13 @@ is no answer for a group. A scope with a part missing has no key: nothing is loo
 nothing is stored. A hit is checked again when it comes back: it has to carry the key that was asked
 for.
 
+**Which messages it is for.** Only one that means the same in any conversation. "Yes", "the second
+one" and "how much is that?" are answers to, or questions about, what came just before, and the reply
+to one of them is no reply to the next (:func:`depends_on_the_conversation`). They are never stored
+and never answered from here, and neither is a message the caller flags. While a proposal waits for
+the contact's "yes" the cache is out of the conversation altogether, and a caller that does not say
+whether one waits is taken to have one.
+
 **What is stored.** Only a turn that did nothing. :func:`safe_to_store` refuses a turn that wrote
 (on ANY attempt of the correction loop, not only on the one that survived), that holds something for
 confirmation, that was blocked, or that carries one of the host's ``forbidden_keys``. ``cacheable``
@@ -28,6 +35,7 @@ import json
 import logging
 import math
 import re
+import unicodedata
 from dataclasses import dataclass, fields
 from typing import (Any, Awaitable, Callable, Collection, Mapping, Optional, Protocol, Sequence,
                     runtime_checkable)
@@ -35,9 +43,10 @@ from typing import (Any, Awaitable, Callable, Collection, Mapping, Optional, Pro
 from cogno_anima.types import PipelineContext, committed_this_turn
 
 from cogno_soma.dialogue._reading import positive_int, required_names, text as _text
+from cogno_soma.dialogue.checklist import BARE_ACKS
 
 __all__ = ["FAILURE_STEPS", "AnswerCache", "AnswerHit", "AnswerScope", "AnswerStore",
-           "InMemoryAnswerStore", "safe_to_store"]
+           "InMemoryAnswerStore", "depends_on_the_conversation", "safe_to_store"]
 
 logger = logging.getLogger(__name__)
 
@@ -190,6 +199,96 @@ class InMemoryAnswerStore:
             del self._by_scope[next(iter(self._by_scope))]
 
 
+# The words a message can be made of and still say nothing on its own (pt, en, es, without accents).
+# Every word of one letter is one of them. A word too many here costs one turn that could have been
+# spared.
+_YES_AND_NO = """
+    aceito agora ahora ah aqui cancela cancelar certa claro combinado concordo confirma
+    confirmado confirmada confirmar confirmo continua continuar correta correto deixa depois entao
+    envia enviar errada errado exatamente exato favor faz fazer fechado feito ja jamais joia legal
+    manda mandar marca marcar nada nenhum nenhuma negativo nunca obg otimo pare pf pfv pode positivo
+    prosseguir quero segue seguir ser show sera talvez tambem tudo vai vamos bem ne hum
+    agree agreed ahead all cancel confirm confirmed continue cool correct course do done fine go good
+    got great later maybe never no none nope not nothing now please proceed right send stop sure thank
+    thanks thx wrong yeah yep yes yup
+    acuerdo adelante bien bueno confirmada correcto dale gracias hazlo listo luego ninguna ninguno
+    perfecto quiero quiza si supuesto vale"""
+_POINTERS = """
+    eu tu voce voces vc vcs ele ela eles elas nos me te lhe mim ti comigo contigo meu minha meus minhas
+    seu sua seus suas nosso nossa dele dela deles delas esse essa esses essas este esta estes estas isso
+    isto aquele aquela aqueles aquelas aquilo desse dessa deste desta disso nesse nessa neste nesta
+    nisso daquele daquela mesmo mesma mesmos mesmas outro outra outros outras ambos ambas ai ali la qual
+    quais quem que quando onde como quanto quanta quantos quantas porque pq
+    i you he she it we they him her us them my mine your yours his hers our ours their theirs this that
+    these those who whom whose which what when where why how much many both either neither same other
+    others another there here
+    yo usted ustedes el ella ellos ellas mi mio mia suyo suya ese esa eso esos esas esto estos aquel
+    aquella mismo misma otro otra otros otras cual cuales quien cuando donde cuanto cuanta cuantos"""
+_GLUE = """
+    as os um uma uns umas de do da dos das em no na nas ao aos com sem para pra pro por pelo pela ou
+    mas sao foi era
+    the an of to in on at for with by and or but is are was be am pm
+    los las un una unos unas del al en con sin pero es son"""
+_NUMBERS = """
+    zero dois duas tres quatro cinco seis sete oito nove dez onze doze treze quatorze catorze quinze
+    dezesseis dezessete dezoito dezenove vinte trinta quarenta cinquenta sessenta setenta oitenta noventa
+    cem cento mil meio meia primeiro primeira segundo segunda terceiro terceira quarto quarta quinto
+    quinta sexto sexta ultimo ultima proximo proxima numero opcao item hora horas minutos min dia dias
+    mes reais real feira sabado domingo hoje amanha ontem manha tarde noite janeiro fevereiro marco
+    abril maio junho julho agosto setembro outubro novembro dezembro
+    one ones two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen
+    seventeen eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety hundred thousand
+    half first second third fourth fifth sixth last next number option hours minutes day days month
+    dollars monday tuesday wednesday thursday friday saturday sunday today tomorrow yesterday morning
+    afternoon night january february march april may june july august september october november december
+    uno dos cuatro siete ocho nueve diez veinte cien primero tercero ultima numero opcion lunes martes
+    miercoles jueves viernes hoy manana ayer enero febrero marzo mayo junio julio septiembre octubre
+    noviembre diciembre"""
+# Words that point at what was said before, as they are typed: "está" is the verb, "esta" may not be.
+_POINTS_BACK = frozenset("""
+    isso isto aquilo esse essa esses essas este esta estes estas aquele aquela aqueles aquelas
+    desse dessa desses dessas deste desta destes destas disso disto daquele daquela daquilo
+    nesse nessa nesses nessas neste nesta nestes nestas nisso nisto naquele naquela naquilo
+    ele ela eles elas dele dela deles delas nele nela neles nelas
+    mesmo mesma mesmos mesmas outro outra outros outras aí lá
+    this that these those it its he him his she her hers they them their theirs same other another
+    ese esa eso esos esas esto estos aquel aquella aquello aquellos aquellas
+    él ella ellos ellas mismo misma mismos mismas otro otra otros otras allí ahí""".split())
+_GOES_ON = frozenset("e ou mas então entao and or but so then y pero entonces".split())
+_REPEATED = re.compile(r"(.)\1+")
+
+
+def _bare(word: str) -> str:
+    """Without accents, and with no letter twice in a row: a chat writes "siiim" and "okkk"."""
+    plain = "".join(char for char in unicodedata.normalize("NFKD", word)
+                    if not unicodedata.combining(char))
+    return _REPEATED.sub(r"\1", plain)
+
+
+_BARE = frozenset(_bare(word) for word in (
+    *BARE_ACKS, *_YES_AND_NO.split(), *_POINTERS.split(), *_GLUE.split(), *_NUMBERS.split()))
+
+
+def depends_on_the_conversation(message: Any) -> bool:
+    """Does this message mean something only after the one before it (pt, en, es)?
+
+    ``True`` for one with no word in it (a mark, an emoji), for one made of nothing but yes and no,
+    pronouns, numbers, days and the words that join them, for one that begins by going on ("and on
+    Saturday?"), and for one that points back at something ("how much is that one?").
+
+    It reads words and not the conversation. A name, or "blue", sent in answer to a question is one it
+    does not know, and so is a "yes" in another language: whoever knows that a question was open says
+    ``context_dependent=True``."""
+    words = _WORD.findall(unicodedata.normalize("NFC", _text(message)).lower())
+    return (all(_says_nothing(word) for word in words)
+            or words[0] in _GOES_ON or not _POINTS_BACK.isdisjoint(words))
+
+
+def _says_nothing(word: str) -> bool:
+    bare = _bare(word)
+    return len(bare) < 2 or bare in _BARE or any(char.isnumeric() for char in word)
+
+
 def safe_to_store(ctx: PipelineContext, *, forbidden_keys: "Collection[str]") -> bool:
     """May the reply of this finished turn be said again without running it? What every host needs;
     its own policy comes on top.
@@ -212,6 +311,13 @@ def safe_to_store(ctx: PipelineContext, *, forbidden_keys: "Collection[str]") ->
 
 class AnswerCache:
     """The cache a host asks before a turn (:meth:`lookup`) and after it (:meth:`store`).
+
+    Both take two facts about the conversation. ``awaiting_confirmation`` is whether a proposal waits
+    for the contact's "yes", when the message came in or now. It has to be the literal ``False`` for
+    the cache to be used at all, and one that is no boolean, or was left out, is reported by a WARNING.
+    ``context_dependent`` is the caller's word that this message is an answer to, or about, what came
+    before it; anything but the literal ``False`` keeps it out, and so does
+    :func:`depends_on_the_conversation`.
 
     ``embed`` turns a question into a vector. ``None`` from it means "not available", which is a
     miss that somebody else has already reported.
@@ -237,11 +343,12 @@ class AnswerCache:
         self._forbidden = required_names(forbidden_keys, "forbidden_keys")
         self._on_failure = on_failure
 
-    async def lookup(self, scope: AnswerScope, text: str) -> Optional[AnswerHit]:
+    async def lookup(self, scope: AnswerScope, text: str, *, awaiting_confirmation: Any = None,
+                     context_dependent: Any = False) -> Optional[AnswerHit]:
         """The stored answer to this question for this scope, or ``None``. Never raises because the
         embedder or the store did."""
         key = self._key_of(scope)
-        if key is None or not _text(text).strip():
+        if key is None or not self._stands_alone(text, awaiting_confirmation, context_dependent):
             return None
         embedding = await self._vector(text, "lookup_embed")
         if embedding is None:
@@ -254,13 +361,14 @@ class AnswerCache:
             return None
 
     async def store(self, scope: AnswerScope, text: str, ctx: PipelineContext, *,
+                    awaiting_confirmation: Any = None, context_dependent: Any = False,
                     delivery: "Optional[Mapping[str, Any]]" = None) -> bool:
         """Record the reply of a finished turn, if it may be said again. Says whether it did.
 
         ``delivery`` is how the persona delivers it: ``voice_gender``, ``text_only``,
         ``language``."""
         key = self._key_of(scope)
-        if key is None or not _text(text).strip():
+        if key is None or not self._stands_alone(text, awaiting_confirmation, context_dependent):
             return False
         reply = self._storable_reply(ctx)
         embedding = await self._vector(text, "store_embed") if reply else None
@@ -293,6 +401,14 @@ class AnswerCache:
         if scope.missing:
             logger.warning("answer_cache_scope_refused part=%s", scope.missing)
         return scope.key
+
+    @staticmethod
+    def _stands_alone(text: Any, awaiting_confirmation: Any, context_dependent: Any) -> bool:
+        """Is this a message on its own, in a conversation where nothing waits for a "yes"?"""
+        if not isinstance(awaiting_confirmation, bool):
+            logger.warning("answer_cache_hold_unknown")
+        return (awaiting_confirmation is False and context_dependent is False
+                and not depends_on_the_conversation(text))
 
     def _is_ours(self, hit: AnswerHit, key: str) -> bool:
         """The store is somebody else's code. What it returns has to be an answer, stored under this
