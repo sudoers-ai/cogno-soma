@@ -4,6 +4,35 @@
 
 ### Added
 
+- **`cogno_soma.dialogue`: the state of a conversation, and what a turn may conclude from it.**
+  Eight modules, each imported by its path. Nothing in the pipeline calls them, and every number,
+  sentence, role and tool name comes from the host.
+  - `checklist`: what an agent still has to find out from a contact. An item is armed by the
+    question in the agent's reply and closed by the contact's next message; a bare "ok", and a
+    request for somebody else, close nothing. With passes, a budget and an expiry.
+  - `visit`: does this turn begin a new visit?
+  - `satisfaction`: when to ask "did this help?", how to read the answer, and which of three sources
+    measures a day.
+  - `answer_cache`: a question the same contact asks again, answered with the reply it had. The
+    match is of the exact text: only the case of the first letter, the spaces and a "?" or "." at
+    the end are free, and there is no embedder. Tenant, persona, role, contact, room and the version
+    of the knowledge are all required, and so are a maximum age, the length of a visit and a clock.
+    The version has to hold the local date and whether the place is open.
+    - Used only for a message of text alone that opens a conversation: the host says so with five
+      facts, and one left out is a miss. A hit leaves `SERVED_AT_KEY` in the session's state, so
+      that the next message is not taken for a first one.
+    - Never stored: a turn that wrote, was not approved, was cut short or called a tool the host did
+      not list; a reply that is true for a while (any hour is); personal data, in the reply or in
+      the question.
+    - `AnswerCache.invalidate` drops every answer of a company.
+  - `consult`: does this turn ask a second agent before it answers? The refused level of sensitive
+    data is a threshold.
+  - `pending`: what the scope guard is told about the previous turn, as closed phrases of the host
+    or as text that is cut and guarded.
+  - `continuation`: which blocks of the scope guard may be lifted. Only by a rule the host arms,
+    only for a turn it stamped, and never without the reason on the turn. A failure keeps the block.
+    A complaint inside a quotation is not the contact's.
+  - `domains`: does a tool of this turn already answer for the domain of the request?
 - **`Hooks.of(hooks)` and `Hooks.chain(field, fn, *, first=False)`** — several behaviours on one
   hook point, without wrapping by hand the callable that is already there.
   - `chain` returns a COPY: a config that kept the old object keeps the old chain.

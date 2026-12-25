@@ -289,6 +289,41 @@ what is a fact about the turn comes from the context** — `original` is `ctx.us
 `language` is `ctx.force_language`, `langue` is inherited from the NOUMENO — so a stand-in can
 never claim the turn carried text nobody put in it.
 
+## The state of a conversation between turns
+
+`cogno_soma.dialogue` holds what one turn leaves for the next: a checklist in progress, a visit, a
+question that closes a conversation, an answer that may be given again. They are more rules around a
+turn, each one a module you import by its path, and nothing in the pipeline calls them. The limits
+are required arguments, and what cannot be read gets the careful answer.
+
+```python
+import unicodedata
+
+from cogno_soma.dialogue.checklist import Checklist
+
+
+def fold(text, *, punctuation=False, apostrophes=False):
+    text = "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c)).lower()
+    return "".join(c if c.isalnum() or c.isspace() else " " for c in text) if punctuation else text
+
+
+rules = Checklist(fold=fold, max_items=8, max_markers=8, max_ask_chars=160, max_key_chars=80, max_answer_chars=160,
+                  expires_after=4 * 3600, ride_turns=12, budgets=2)
+items = rules.parse_items([{"id": "size", "ask": "How big is the balcony?", "markers": ["how big"], "keep_answer": True},
+                           {"id": "sun", "ask": "How many hours of sun?", "markers": ["hours of sun"]}])
+
+# The reply you sent last turn, and the message that has just arrived.
+state = rules.advance(items, None, agent_reply="Nice! How big is it?", contact_message="about twelve square metres",
+                      turn=2, now=1_900_000_000.0, explicit_request=None)
+
+print([item.id for item in rules.pending_items(items, state)])      # ['sun']
+print(rules.completed_result(items, state)[0]["value"])             # about twelve square metres
+```
+
+`answer_cache` answers a question that the same contact asks again in the same words, without a
+turn, and `continuation` lets a host lift the blocks of the scope guard it knows to be wrong. Both
+can do harm when they are wired loosely: read `docs/HOST_INTEGRATION.md` §9 first.
+
 ## Token accounting
 
 Every LLM call a turn makes — NOUMENO, NER, the scope guard (and its option selector, when it
