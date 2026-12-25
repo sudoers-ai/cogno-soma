@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import itertools
+import re
 from types import SimpleNamespace
 
 import pytest
@@ -11,7 +12,8 @@ import pytest
 from cogno_anima import metakeys as mk
 from cogno_soma.holds import decision as d
 from cogno_soma.holds.clock import NO_CLOCK, inside
-from tests.unit._holds_kit import FACTS, POST, POST_NOW, RULES, Clock, call, clock_spans, state
+from tests.unit._holds_kit import (FACTS, POST, POST_NOW, RULES, Clock, Facts, call, clock_spans,
+                                   state)
 
 LIVE = dict(fresh=True, proactive=False, asks_persona=False, other_target=False, reproposed=True)
 
@@ -28,7 +30,7 @@ def step(text, *held, rules=RULES, st=None, **facts):
 # ── the matrix ────────────────────────────────────────────────────────────────────────────────
 
 YES = {"pt": ["sim", "Sim!", "ok, obrigado", "pode mandar", "sim, por favor", "isso mesmo", "tá", "👍",
-              "sim, às 14h", "ok 12/11", "sim, 12/11 às 14:00", "manda a mensagem",
+              "sim, às 14h", "ok 14:00", "manda a mensagem",
               "envie o aviso para a Sala Azul", "ok, pode enviar para a sala azul"],
        "en": ["yes", "Yes!", "yes, go ahead", "okay"],
        "es": ["sí", "Si.", "Sí, adelante"]}
@@ -40,7 +42,7 @@ OTHER_TIME = {"pt": ["às 10", "sim, às 16h", "ok, às 14h30", "sim, às 14 e m
 OTHER_VALUE = {"pt": ["ok 27/11", "sim, dia 16", "27/11"], "en": ["yes, 200"], "es": ["ok, 7"]}
 NEITHER = {"pt": ["sim?", "pode ser amanhã", "manda uma mensagem à Sala Azul", "sim, para a Sala Verde",
                   "qual é o preço?", "ok mas mudei de ideia", "sim sim sim sim sim", "pode gerar", "",
-                  "manda agora", "sim, agora mesmo pode enviar", "quero 20 caixas", "12/11?"],
+                  "manda agora", "sim, agora mesmo pode enviar", "quero 20 caixas", "12/11?", "ok 12/11"],
            "en": ["yes, but tomorrow", "how much is it?", "no, don't send it", "send it"],
            "es": ["sí, mañana", "¿sí?", "cuánto cuesta"]}
 CELLS = [pytest.param(text, expected, id=f"{lang}-{expected}-{i}")
@@ -211,6 +213,7 @@ def test_an_action_verb_goes_ahead_with_its_own_kind_only(tool, verb):
 
 
 @pytest.mark.parametrize("text", ["cancela", "não pode cancelar", "pode cancelar ❌", "sim, cancelar",
+                                  "sim, pode cancelar, cancela", "sim, cancela, pode cancelar",
                                   "pode cancelar às 10", "pode cancelar e nega", "pode cancelar tudo"])
 def test_a_refusal_word_over_a_held_cancellation(text):
     assert step(text, call("unbook", day="2031-03-04")) == d.DROP_NEGATIVE
@@ -233,6 +236,111 @@ def test_the_object_and_the_imperative_need_one_call():
                                   "sim, mandar a mensagem", "ok, seguir"])
 def test_only_a_verb_of_the_closed_set_goes_ahead(text):
     assert step(text, POST_NOW) == d.HOLD_CARRY
+
+
+# ── a yes to something else ───────────────────────────────────────────────────────────────────
+
+BIA = dict(person="Bia Lorn", body="a Ana Reis pediu o livro", context="aula da Ana Reis")
+YES_TO = ["sim, manda para {}", "sim, pode mandar para a {}", "ok, {}", "manda a mensagem para {}", "envie para a {}",
+          "sim, a {}", "claro, pode enviar ao {}"]
+
+
+def test_a_yes_that_names_somebody_else_does_not_release():
+    """Whoever else is written in the call: in its text, in its context, in another argument."""
+    calls = [call("tell", **BIA), call("tell", **BIA, at="2031-03-04 14:00"), call("tell", **BIA, signed="Ana Reis"),
+             call("tell", person="Bia Lorn", body="oi", note="para Ana")]
+    seen = 0
+    for held, form in itertools.product(calls, YES_TO):
+        for name in ("Bia Lorn", "Bia", "bia lorn"):
+            assert step(form.format(name), held) == d.HOLD_RELEASE, (form, name)
+        for name in ("Ana", "Ana Reis", "Ana Lorn", "Runo"):
+            assert step(form.format(name), held) == d.HOLD_CARRY, (form, name)
+            assert not d.says_yes_to(form.format(name), [held], rules=RULES)
+            seen += 1
+    assert seen == 112
+
+
+def test_what_names_a_call_is_one_argument():
+    bill = call("bill", amount=90, client="Bia Lorn", about="aula da Ana")
+    declared = dataclasses.replace(RULES, object_args={"bill": "client", "tell": "title"})
+    for text, plain, named in (("sim, para a Bia", d.HOLD_CARRY, d.HOLD_RELEASE),
+                               ("sim, pode gerar para Ana", d.HOLD_CARRY, d.HOLD_CARRY),
+                               ("sim, a Ana", d.HOLD_CARRY, d.HOLD_CARRY),
+                               ("sim, pode gerar", d.HOLD_RELEASE, d.HOLD_RELEASE)):
+        assert (step(text, bill), step(text, bill, rules=declared)) == (plain, named), text
+    # The context, an id, a value and an empty text name nothing, so the only name left is the one.
+    beside = call("bill", client="Sala 12", context="aula da Ana")
+    assert step("sim, para a Sala 12", beside) == d.HOLD_RELEASE and step("sim, a Ana", beside) == d.HOLD_CARRY
+    silent = dataclasses.replace(RULES, facts=type("Silent", (Facts,), {"recipient_name": lambda *_: ""})())
+    post = call("post", room="Sala Azul", body="a feira", at="amanhã cedo")
+    assert step("sim, para a Sala Azul", post, rules=silent) == d.HOLD_RELEASE
+    assert step("sim, a feira", post, rules=silent) == step("sim, cedo", post, rules=silent) == d.HOLD_CARRY
+    one = call("bill", id="b-77", client="Bia Lorn", day="2031-03-04", note="", amount=90)
+    assert step("sim, para a Bia", one) == d.HOLD_RELEASE and step("sim, a b", one) == d.HOLD_CARRY
+    tell = call("tell", person="Bia Lorn", title="Livro", body="oi")
+    assert step("sim, o livro", tell, rules=declared) == d.HOLD_RELEASE
+    assert step("sim, para a Bia", tell, rules=declared) == d.HOLD_CARRY
+    for person in (None, "", ["Bia"], 7):
+        assert step("sim, para a Bia", call("tell", person=person, body="oi", title="Bia")) == d.HOLD_CARRY
+
+
+@pytest.mark.parametrize("text", ["sim, para a mensagem", "ok, para essa mensagem", "sim, pode mandar para",
+                                  "sim, para, pode mandar", "manda para o aviso", "sim, pára a mensagem",
+                                  "ok, pode enviar ao aviso"])
+def test_para_points_at_the_held_name_or_it_stops(text):
+    assert step(text, POST_NOW) == d.HOLD_CARRY
+
+
+@pytest.mark.parametrize("room, whole, part", [
+    ("Turma de Sexta", "sim, manda para a Turma de Sexta", "sim, sexta"), ("Sala 12", "manda para a sala 12", "ok 12"),
+    ("Grupo Sem Pressa", "sim, o Grupo Sem Pressa", "sim, sem"), ("Festa no Lago", "ok, a Festa no Lago", "yes, no"),
+    ("Clube dos Dez", "manda ao Clube dos Dez", "sim, dez"), ("Outra Turma", "sim, para a Outra Turma", "sim, para a outra")],
+    ids=lambda v: v)
+def test_a_word_of_the_name_that_says_something_else_needs_the_whole_name(room, whole, part):
+    held = call("post", room=room, body="oi", at="2031-03-04 14:00")
+    assert step(whole, held) == d.HOLD_RELEASE and step(part, held) == d.HOLD_CARRY
+    assert d.restates_the_hold(whole, [held], rules=RULES) and step(whole + " 3", held) != d.HOLD_RELEASE
+    assert step(whole, held, held) == d.HOLD_CARRY
+
+
+@pytest.mark.parametrize("room", ["Sexta", "Dez", "Não", "Sala Não Perturbe"])
+def test_a_name_that_cannot_be_told_from_another_word(room):
+    held = call("post", room=room, body="oi")
+    assert step(f"sim, {room}", held) != d.HOLD_RELEASE
+    assert step(f"sim, manda para a {room}", held) != d.HOLD_RELEASE and step("sim", held) == d.HOLD_RELEASE
+
+
+def test_a_value_beside_the_call_is_not_its_own():
+    """A time, a date or an amount releases when it is what an argument IS; when it is only written in a
+    text beside it, it may be another one."""
+    lesson = call("earn", amount=150, source="rifa 200 às 10", day="2031-07-09 09:30")
+    for text, got in (("ok 150", d.HOLD_RELEASE), ("sim, às 9h30", d.HOLD_RELEASE), ("ok 200", d.HOLD_CARRY),
+                      ("sim, às 10", d.HOLD_CARRY), ("sim, a rifa 200", d.HOLD_CARRY), ("ok 90", d.DROP_COUNTER_NUMBER),
+                      ("sim, às 11", d.DROP_COUNTER_HOUR), ("ok 150 200", d.HOLD_CARRY)):
+        assert step(text, lesson) == got, text
+    note = dict(person="Bia Lorn", body="a aula é 12/11 às 10", context="sala 7 às 8")
+    now, later = call("tell", **note), call("tell", **note, at="2031-03-04 14:00")
+    for text, free, due in (("ok 12/11", d.HOLD_RELEASE, d.HOLD_CARRY), ("sim, às 10", d.HOLD_RELEASE, d.HOLD_CARRY),
+                            ("sim, 12/11 às 10", d.HOLD_RELEASE, d.HOLD_CARRY), ("ok 7", d.HOLD_CARRY, d.HOLD_CARRY),
+                            ("sim, às 8", d.HOLD_CARRY, d.HOLD_CARRY), ("sim, às 14h", d.DROP_COUNTER_HOUR, d.HOLD_RELEASE)):
+        assert (step(text, now), step(text, later)) == (free, due), text
+    for value in (3, 2.5, "2031-07-09", "2031-07-09T09:30Z", "14:00"):
+        assert step("ok 5", call("tell", person="Bia", body="5", other=value)) == d.HOLD_CARRY, value
+    assert step("ok 5", call("tell", person="Bia", body="5", urgent=True, tags=[7])) == d.HOLD_RELEASE
+    assert step("ok 9", call("tell", person="Bia", body="sala 5", at="amanhã 9")) == d.HOLD_RELEASE
+    assert step("ok 5", call("tell", person="Bia", body="sala 5", at="amanhã 9")) == d.HOLD_CARRY
+    assert step("sim, às 8", call("tell", person="Bia", body="oi", context="às 8")) == d.HOLD_CARRY
+    assert not d.says_yes_to("sim 5", [], rules=RULES)
+    assert d.says_yes_to("sim, a mensagem 14:00", [POST], rules=RULES)
+    assert not d.restates_the_hold("sim, a mensagem 14:00", [POST], rules=RULES)
+
+
+def test_a_value_has_to_be_of_every_held_call():
+    first, second = (call("tell", person="Bia", body="oi", at=f"2031-03-04 {h}:00") for h in (14, 15))
+    earn, other = call("earn", amount=150), call("earn", amount=90)
+    assert step("sim, às 14h", first, second) == step("ok 150", earn, other) == d.HOLD_CARRY
+    assert step("sim, às 14h", first, first) == step("sim, às 14h", first, earn) == d.HOLD_RELEASE
+    assert step("ok 150", earn, earn) == step("sim", first, second) == d.HOLD_RELEASE
 
 
 def test_a_restated_yes_opens_with_the_yes():
@@ -258,6 +366,11 @@ def test_a_negation_that_is_also_a_held_value_is_a_negation():
     held = call("post", room="Sala Nunca Azul")
     assert step("sim, manda para a Sala Azul", held) == d.HOLD_RELEASE
     assert step("sim, manda para a Sala Azul nunca", held) == d.HOLD_CARRY
+    beach = call("post", room="Festa na Praia")
+    assert step("sim, a festa na Praia", beach) == d.HOLD_RELEASE
+    raw = dataclasses.replace(RULES, tokens=lambda t: re.findall(r"[^\W_]+", t.lower()))
+    for rules in (RULES, raw):
+        assert not d.says_yes_to("sim, a festa na\u0303o", [beach], rules=rules)
 
 
 def test_how_long_a_restated_yes_may_be():

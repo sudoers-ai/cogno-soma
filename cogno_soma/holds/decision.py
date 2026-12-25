@@ -22,6 +22,11 @@ request as often as it answers an old one). Every word of the message has to be 
 One word outside those and the call is carried. So is a message with a question mark, with a number
 the held call does not have, or with a letter the lexicons cannot read.
 
+**What is held, and what is only beside it.** A yes may repeat the name, the time and the values of the
+held call. The name is read from ONE argument, the one a tool declares: a person named in the context of
+a message, or in another argument, is somebody else. A time or a value is the call's own when an argument
+IS one; written in the text it delivers, it counts only for a call that has none.
+
 **What releases, by construction.** The one path to :data:`HOLD_RELEASE` asks for every host fact as
 a literal boolean (``fresh`` and ``reproposed`` ``True``, the others ``False``), for held rows that
 can be read, and for the yes above. An unknown fact, a rule that raises and an unreadable row all
@@ -37,7 +42,7 @@ No clock, no store, no environment: how old a hold may get is the caller's, and 
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import cached_property
 from typing import Any, Callable, Collection, Mapping, Optional, Sequence
 
@@ -45,8 +50,8 @@ from cogno_anima import metakeys as mk
 
 from cogno_soma.holds._reading import (AFFIRMATIVE_WORDS, OBJECT_LINKS, TYPED_WORD_RE,
                                        YES_COMPANIONS, call_parts, has_number, has_question_mark,
-                                       has_unread_letter, held_rows, is_count, raw_parts,
-                                       refusal_words, split, words_of)
+                                       has_unread_letter, held_rows, is_count, points_elsewhere,
+                                       raw_parts, refusal_words, split, words_of)
 from cogno_soma.holds.facts import CallFacts, ClockReading, ClockSpans, Fold, Tokenizer
 from cogno_soma.holds.immediacy import overrides_the_schedule
 
@@ -87,6 +92,25 @@ WHOLE_YES_PHRASES = frozenset({"sí", "si", "yes", "yes go ahead", "sí adelante
 _GO_AHEAD_BEFORE = frozenset({"pode", "podes", "podem"})
 _GO_AHEAD_VERBS = frozenset({"mandar", "enviar", "seguir", "prosseguir", "continuar", "confirmar",
                              "fazer"})
+
+#: Words that say something else even when a held name has them: a doubt or a change, a day or a part
+#: of it, a number. "Sim, sexta" over a held "Turma de Sexta" is another day. They count as the name
+#: only when the message says ALL of it.
+_NEVER_A_NAME = frozenset({
+    "no", "nem", "sem", "se", "mas", "porém", "talvez", "acho", "quase", "exceto", "menos", "espera",
+    "espere", "peraí", "aguarda", "aguarde", "segura", "calma", "deixa", "deixe", "pare", "para",
+    "esquece", "esqueça", "desisto", "cancele", "desmarque", "antes", "depois", "ainda", "outro",
+    "outra", "outros", "outras", "errado", "errada", "troca", "troque", "trocar", "muda", "mude",
+    "mudar",
+    "hoje", "amanhã", "ontem", "segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo",
+    "semana", "mês", "dia", "feriado", "cedo", "tarde", "noite", "manhã", "madrugada", "janeiro",
+    "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro",
+    "novembro", "dezembro",
+    "um", "uma", "dois", "duas", "três", "quatro", "cinco", "seis", "sete", "oito", "nove", "dez",
+    "onze", "doze", "treze", "catorze", "quatorze", "quinze", "dezesseis", "dezessete", "dezoito",
+    "dezenove", "vinte", "trinta", "quarenta", "cinquenta", "sessenta", "setenta", "oitenta",
+    "noventa", "cem", "cento", "duzentos", "trezentos", "quatrocentos", "quinhentos", "seiscentos",
+    "setecentos", "oitocentos", "novecentos", "mil", "meia", "metade", "dobro"})
 
 #: How many words a bare yes may have.
 BARE_MAX_WORDS = 4
@@ -148,7 +172,12 @@ class HoldRules:
     tool in neither is released by a yes that names no action, and by no action verb.
 
     ``send_imperatives`` ("envie", "manda") and ``message_nouns`` ("mensagem", "aviso") are the forms
-    your agent's own proposals use for sending; they are read only when ONE message is held."""
+    your agent's own proposals use for sending; they are read only when ONE message is held.
+
+    ``object_args`` maps a tool to the argument that names what its call is for, and wins over
+    ``facts.recipient_name``. A tool in neither is named by its only text argument. With two of them
+    ("user" and "description") none names it, because "sim, para a Ana" may be the wrong one, and the
+    bare yes is what releases it."""
 
     facts: CallFacts
     clock_spans: ClockSpans
@@ -158,6 +187,7 @@ class HoldRules:
     tool_kinds: "Mapping[str, str]"
     send_imperatives: "Collection[str]"
     message_nouns: "Collection[str]"
+    object_args: "Mapping[str, str]" = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if not is_count(self.max_turns):
@@ -185,6 +215,10 @@ class HoldRules:
     @cached_property
     def _nouns(self) -> "frozenset[str]":
         return self.folded(self.message_nouns)
+
+    @cached_property
+    def _never_a_name(self) -> "frozenset[str]":
+        return self.folded(_NEVER_A_NAME | NEGATIVE_WORDS | NEGATION_ADVERBS) | self._yes | self._filler
 
     @cached_property
     def _go_before(self) -> "frozenset[str]":
@@ -394,16 +428,6 @@ def _held_numbers(held: "Sequence[Any]") -> "set[str]":
             for n in _NUMBER_RE.findall(str(value))}
 
 
-def _without_the_held_numbers(text: str, held: "Sequence[Any]") -> str:
-    """``text`` without its numbers when EVERY one of them is, whole and exactly, a number of the
-    held call. If one is not, none is taken out: a value restated in another spelling is a second
-    question, never a release."""
-    said = set(_NUMBER_RE.findall(text))
-    if _SIGNED_RE.search(text) or not said <= _held_numbers(held):
-        return text
-    return _NUMBER_RE.sub(" ", text)
-
-
 def _digit_groups(numbers: "Collection[str]") -> "set[int]":
     """The values written in number tokens: "27/11" is {27, 11} and "09/07" is {9, 7}."""
     out: "set[int]" = set()
@@ -438,62 +462,132 @@ def names_another_number(text: str, held: "Sequence[Any]") -> bool:
 
 # ── the yes to what is held ───────────────────────────────────────────────────────────────────
 
-def _vocabulary(tool: str, args: "Mapping[str, Any]", rules: HoldRules) -> "frozenset[str]":
-    """The words that ARE the held object: the nouns of a message when the tool sends one, and the
-    words of its arguments. NEVER those of the text it delivers: a message that rearranges the held
-    text's own words can mean something else."""
-    text_arg = rules.facts.delivered_text(tool)
-    out: "set[str]" = set(rules._nouns) if text_arg else set()
-    for name, value in args.items():
-        if name == text_arg or value is None or isinstance(value, (Mapping, list, tuple, set, bool)):
+_LETTER_RE = re.compile(r"[^\W\d_]")
+#: The letters of an instant written as one word: "2031-03-04T14:00Z".
+_INSTANT_LETTERS_RE = re.compile(r"(?<=\d)T(?=\d)|(?<=\d)Z$")
+
+
+def _is_a_value(value: Any) -> bool:
+    """Is an argument a number or, with no letter in it, a date or a time? Not a text that has one."""
+    if isinstance(value, str):
+        return not _LETTER_RE.search(_INSTANT_LETTERS_RE.sub("", value))
+    return isinstance(value, (int, float))
+
+
+def _own(call: Any, rules: HoldRules, has: "Callable[[str], bool]") -> "list[str]":
+    """The texts whose times or numbers (``has``) are the held call's own: its schedule and the
+    arguments that ARE a value. When none has one, every argument but the context. An amount is 150
+    whatever the description says."""
+    tool, args = call_parts(call)
+    text_arg, when = rules.facts.delivered_text(tool), rules.facts.schedule_when(tool)
+    mine = {k: v for k, v in args.items() if k != rules.facts.about}
+    values = [str(v) for k, v in mine.items()
+              if k != text_arg and (k == when or _is_a_value(v))]
+    return [v for v in values if has(v)] or [str(v) for v in mine.values()]
+
+
+def _time_in_doubt(text: str, held: "Sequence[Any]", rules: HoldRules) -> bool:
+    """Is a time of ``text`` not the held call's own? "Sim, às 10" over a message scheduled for 14:00
+    whose text says "às 10" may be either. With more than one call, it has to be that of each that has
+    a time."""
+    def has_time(value: str) -> bool:
+        return any(True for _ in rules.clock_spans(value[:MAX_READ_CHARS]))
+    rows = [{"arguments": dict(enumerate(_own(call, rules, has_time)))} for call in held]
+    timed = [row for row in rows if any(map(has_time, row["arguments"].values()))]
+    return any(names_another_time(text, [row], clock_spans=rules.clock_spans) for row in timed or [{}])
+
+
+def _without_the_held_numbers(text: str, held: "Sequence[Any]", rules: HoldRules) -> str:
+    """``text`` without its numbers when EVERY one of them is, whole and exactly, a number of EACH held
+    call (:func:`_own`). If one is not, none is taken out: a value restated in another spelling is a
+    second question, never a release."""
+    said = set(_NUMBER_RE.findall(text))
+    if not held or _SIGNED_RE.search(text) or not all(
+            said <= {n for own in _own(call, rules, has_number) for n in _NUMBER_RE.findall(own)}
+            for call in held):
+        return text
+    return _NUMBER_RE.sub(" ", text)
+
+
+def _name_of(call: Any, rules: HoldRules) -> "list[str]":
+    """The words of the ONE argument that names what the held call is for, or none
+    (:attr:`HoldRules.object_args`). Never those of the text it delivers, nor of its context: they can
+    name somebody else. A single word with a digit in it is an id."""
+    tool, args = call_parts(call)
+    declared = rules.object_args.get(tool) or rules.facts.recipient_name(tool)
+    skip = {rules.facts.delivered_text(tool), rules.facts.schedule_when(tool), rules.facts.about}
+    names = [args.get(declared)] if declared else [
+        v for k, v in args.items() if k not in skip and isinstance(v, str) and _LETTER_RE.search(v)
+        and not (has_number(v) and len(v.split()) == 1)]
+    return split(names[0], rules.tokens) if len(names) == 1 and isinstance(names[0], str) else []
+
+
+def _said_short(text: str, name: "list[str]", names: "Collection[str]", rules: HoldRules) -> str:
+    """``text`` with ``name``, when it is there WHOLE, cut to one word of ``names``: the rest of it
+    ("Sala 12", "Turma de Sexta") is then no number and no day of the message."""
+    typed = [(w, m) for m in TYPED_WORD_RE.finditer(text) for w in split(m.group(), rules.tokens)]
+    said = [w for w, _m in typed]
+    at = next((i for i in range(len(said)) if said[i:i + len(name)] == name), -1)
+    if not names or at < 0 or rules.folded(NEGATIVE_WORDS | NEGATION_ADVERBS) & set(name):
+        return text
+    kept = next(m for w, m in typed[at:] if w in names)
+    return text[:typed[at][1].start()] + kept.group() + text[typed[at + len(name) - 1][1].end():]
+
+
+def _restates(raw: str, held: "Sequence[Any]", rules: HoldRules, *, values: bool) -> bool:
+    """:func:`restates_the_hold`. With ``values``, the numbers of the held call may be said too."""
+    if (has_question_mark(raw) or refusal_words(raw) & NEGATION_ADVERBS
+            or not all(split(w, rules.tokens) for w in TYPED_WORD_RE.findall(raw))
+            or len(split(_NUMBER_RE.sub(" ", raw), rules.tokens)) > RESTATED_MAX_WORDS):
+        return False
+    calls = [call_parts(c) for c in held or ()]
+    if not calls or not all(tool for tool, _args in calls):
+        return False
+    kinds = {rules.kind_of(tool) for tool, _args in calls}
+    sends = len(calls) == 1 and kinds == {SEND}
+    name = _name_of(held[0], rules) if len(calls) == 1 else []
+    names = {w for w in name if w.isalpha()} - rules._never_a_name
+    said = _said_short(raw, name, names, rules)
+    if values:
+        said = _without_the_held_numbers(said, held, rules)
+    words = split(said, rules.tokens)
+    imperatives, nouns = (rules._imperatives, rules._nouns) if sends else (frozenset(), frozenset())
+    if (not words or words[0] not in rules._yes | imperatives
+            or points_elsewhere(words, names)):
+        return False
+    named = False
+    for before, word in zip(["", *words], words):
+        after_go = before in rules._go_before
+        if after_go and word in rules._action_verbs:
+            if kinds != {rules._action_verbs[word]}:
+                return False                    # "pode gerar" over a held message
+            named = True
+        elif (after_go and word in rules._go_verbs) or word in imperatives:
+            named = True
+        elif word in rules._yes or word in rules._filler:
             continue
-        out.update(split(str(value), rules.tokens))
-    return frozenset(out)
+        elif word in names or word in nouns:
+            named = True
+        else:
+            return False                        # a word the held call does not have
+    return named
 
 
 def restates_the_hold(text: str, held: "Sequence[Any]", *, rules: HoldRules) -> bool:
     """A yes that NAMES what is held: "sim, pode mandar a mensagem ao <the held recipient>".
 
     An affirmative first (or the imperative of sending, over one held message), and every other word
-    a word of a yes, a verb that goes ahead with what is held, a link, or a word of the held object.
-    At least one is a verb or an object: without it this is the bare yes. An action verb after "pode"
-    has to be of the kind of EVERY held call. The object, and the imperative, exist only with ONE
-    call held.
+    a word of a yes, a verb that goes ahead with what is held, a link, a noun of a message when one is
+    held, or a word of the name of what is held (:attr:`HoldRules.object_args`). At least one is a verb
+    or an object: without it this is the bare yes. An action verb after "pode" has to be of the kind of
+    EVERY held call. The object, and the imperative, exist only with ONE call held.
 
-    The numbers of the held call are taken out by the caller (:func:`says_yes_to`); one still in the
-    message refuses. Never raises: what cannot be read is not restated."""
+    "Para", "pra" and "ao" point at that name and at nothing else: "sim, para a mensagem" stops it.
+
+    A number the held name does not have refuses here; :func:`says_yes_to` reads the values of the call.
+    Never raises: what cannot be read is not restated."""
     try:
-        raw = str(text or "")
-        if (has_question_mark(raw) or has_number(raw) or refusal_words(raw) & NEGATION_ADVERBS
-                or not all(split(w, rules.tokens) for w in TYPED_WORD_RE.findall(raw))):
-            return False
-        words = split(raw, rules.tokens)
-        calls = [call_parts(c) for c in held or ()]
-        if (not calls or not all(tool for tool, _args in calls) or not words
-                or len(words) > RESTATED_MAX_WORDS):
-            return False
-        kinds = {rules.kind_of(tool) for tool, _args in calls}
-        one = calls[0] if len(calls) == 1 else None
-        imperatives = rules._imperatives if one is not None and kinds == {SEND} else frozenset()
-        vocabulary = _vocabulary(*one, rules) if one is not None else frozenset()
-        if words[0] not in rules._yes and words[0] not in imperatives:
-            return False
-        named = False
-        for before, word in zip(["", *words], words):
-            after_go = before in rules._go_before
-            if after_go and word in rules._action_verbs:
-                if kinds != {rules._action_verbs[word]}:
-                    return False                    # "pode gerar" over a held message
-                named = True
-            elif (after_go and word in rules._go_verbs) or word in imperatives:
-                named = True
-            elif word in rules._yes or word in rules._filler:
-                continue
-            elif word in vocabulary:
-                named = True
-            else:
-                return False                        # a word the held call does not have
-        return named
+        return _restates(str(text or ""), held, rules, values=False)
     except Exception:      # noqa: BLE001 — see the docstring
         return False
 
@@ -506,9 +600,10 @@ def says_yes_to(text: str, held: "Sequence[Any]", *, rules: HoldRules) -> bool:
     names what is held. Take the times out before asking (:func:`without_the_clock`), after
     :func:`names_another_time` said there is no other. Never raises."""
     try:
-        said = _without_the_held_numbers(str(text or ""), held)
+        raw = str(text or "")
+        said = _without_the_held_numbers(raw, held, rules)
         return (is_bare_affirmative(said) or is_whole_message(said, WHOLE_YES_PHRASES)
-                or restates_the_hold(said, held, rules=rules))
+                or _restates(raw, held, rules, values=True))
     except Exception:      # noqa: BLE001 — what cannot be read is not a yes
         return False
 
@@ -517,14 +612,11 @@ def _goes_ahead_with_the_refusal_verb(text: str, held: "Sequence[Any]", rules: H
     """Is this message, which HAS a refusal word, the go-ahead to what is held? "sim, pode cancelar"
     with a cancellation held is.
 
-    Only when every refusal word is an action verb right after "pode", no refusal emoji is there, no
-    other time is named, and the whole is the yes to what is held. Anything else is the refusal."""
+    Only when no refusal emoji is there, no other time is named, and the whole is the yes to what is
+    held. A refusal word is one of a yes only as the action verb right after "pode"
+    (:func:`restates_the_hold`). Anything else is the refusal."""
     try:
         if any(e in text for e in NEGATIVE_EMOJI):
-            return False
-        words = words_of(text)
-        if not all(before in _GO_AHEAD_BEFORE and word in ACTION_VERBS
-                   for before, word in zip(["", *words], words) if word in NEGATIVE_WORDS):
             return False
         return (not names_another_time(text, held, clock_spans=rules.clock_spans)
                 and says_yes_to(without_the_clock(text, clock_spans=rules.clock_spans), held,
@@ -583,8 +675,9 @@ def _answer(text: str, held: "list[Any]", rules: HoldRules, *, releasable: bool,
     """The rest of :func:`_step`, over a live hold and a message that is no refusal."""
     if names_another_time(text, held, clock_spans=rules.clock_spans):
         return HOLD_DROP, DROP_COUNTER_HOUR
-    # The message is about somebody else. It neither releases nor refuses.
-    if other_target:
+    # The message is about somebody else, or its time is only beside the call. It neither releases nor
+    # refuses.
+    if other_target or _time_in_doubt(text, held, rules):
         return HOLD_CARRY, ""
     # A time still in the message is one the held call has, so it is read out: "sim, às 14h".
     said = without_the_clock(text[:MAX_READ_CHARS], clock_spans=rules.clock_spans)

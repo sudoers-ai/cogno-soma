@@ -23,7 +23,8 @@ class CallFacts(Protocol):
     name is never guessed from the tool's own name: a tool that sends a text to a person and does
     not say so is read as one that sends nothing."""
 
-    #: The name of the argument that carries the CONTEXT of a message, beside its text.
+    #: The name of the argument that carries the CONTEXT of a message, beside its text. A yes never
+    #: repeats it: whoever it names is not whom the call is for.
     about: str
 
     def delivered_text(self, tool: str) -> str:
@@ -33,7 +34,8 @@ class CallFacts(Protocol):
         """Is the reader of that text somebody other than the contact?"""
 
     def recipient_name(self, tool: str) -> str:
-        """The argument with the NAME of the person ``tool`` delivers to."""
+        """The argument with the NAME of the person ``tool`` delivers to. No other argument of the call
+        can then be named by a yes."""
 
     def composed_when(self, tool: str) -> str:
         """The argument that, when true, makes ``tool`` compose its text at the send."""
