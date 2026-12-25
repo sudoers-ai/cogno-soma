@@ -91,14 +91,51 @@ def test_a_reply_with_nothing_left_is_the_note():
 @pytest.mark.parametrize("known", [
     {mk.PERSONA_DECLARED_VALUES: ["$ 95"]}, {mk.PERSONA_RULES: "A class is $ 95."},
     {PRODUCT_KNOWLEDGE_KEY: ("$ 95",)}, {CLOCK_KEY: ("$ 95",)}, {OPENING_DIRECTIVE_KEY: ("$ 95",)},
-    {mk.EGO_CONTEXT: "[NOW] $ 95"}, {"contact": "I paid 95 yesterday."},
-    {"contact": "Can I pay today? My limit is $ 95."}, {"session": ["I have $ 95.", "Hello"]},
-], ids=[str(n) for n in range(9)])
-def test_a_value_that_was_declared_or_given_stays(known):
-    said = {name: known.pop(name) for name in ("contact", "session") if name in known}
+    {mk.EGO_CONTEXT: "[NOW] $ 95"},
+], ids=[str(n) for n in range(6)])
+def test_a_value_the_application_declared_stays(known):
     for critique in ("$ 95 is in no result", ""):
-        assert run(turn(read("x"), reply="Hi, Bia! It is $ 95.", critique=critique, **known), **said) == (
+        assert run(turn(read("x"), reply="Hi, Bia! It is $ 95.", critique=critique, **known)) == (
             False, "Hi, Bia! It is $ 95.", NOTHING)
+
+
+class TestWhatTheContactWroteIsNoSourceOfARefusedValue:
+    """The contact says one thing, the read another, and the judge refuses the reply."""
+
+    PRICES = [("Bia disse que é R$ 10.", "A aula custa $ 10."), ("I was told it is $ 10.", "The class costs $ 10."),
+              ("Me dijeron que cuesta $ 10.", "La clase cuesta $ 10.")]
+    OTHERS = [("Vou na sexta.", "A turma é na sexta.", "sexta"), ("I come at 14h.", "It is at 14h.", "14h"),
+              ("Es el 5/10.", "El taller es el 5/10.", "5/10"), ("Vi em http://example.com/a hoje.", "Use http://example.com/a hoje.", "http://example.com/a"),
+              ("Tenho aula com a Rafaela.", "A aula é com a Rafaela.", "Rafaela"),
+              ("Me disseram dez reais.", "Custa dez reais.", "10")]
+
+    @pytest.mark.parametrize("said,claim", PRICES, ids=["pt", "en", "es"])
+    @pytest.mark.parametrize("where", ["contact", "session"])
+    def test_the_price_the_contact_states_is_not_the_price(self, said, claim, where):
+        given = {"contact": said} if where == "contact" else {"session": ["Oi", said]}
+        for critique in ("$ 10 is not what the tool returned", "o valor é $ 60, e não $ 10"):
+            ctx = turn(read("the class is $ 60"), reply=f"Oi! {claim} Traga argila.", critique=critique)
+            assert run(ctx, **given)[1] == f"Oi! Traga argila.\n\n{READS}"
+
+    @pytest.mark.parametrize("said,claim,cited", OTHERS, ids=[row[2] for row in OTHERS])
+    def test_nor_is_any_other_fact(self, said, claim, cited):
+        ctx = turn(read("x"), reply=f"Oi! {claim} Traga argila.", critique=f"{cited} is in no result")
+        assert run(ctx, contact=said, session=[said])[1] == f"Oi! Traga argila.\n\n{READS}"
+
+    def test_nor_is_what_they_count_a_part_of_a_price(self):
+        ctx = turn(read("$ 80 a day"), reply="Hi! For 3 days it is $ 240.", critique="240 is not shown")
+        assert run(ctx, contact="I want 3 days.")[1] == f"Hi!\n\n{READS}"
+
+    def test_a_read_holds_the_same_value(self):
+        ctx = turn(read("the class is $ 10"), reply="Hi! It is $ 10.", critique="$ 10?")
+        assert run(ctx, contact="Is it $ 10?") == (False, "Hi! It is $ 10.", NOTHING)
+
+    @pytest.mark.parametrize("given", [
+        {"contact": "I paid 95 yesterday."}, {"contact": "Can I pay today? My limit is $ 95."},
+        {"session": ["I have $ 95.", "Hello"]}], ids=["paid", "limit", "before"])
+    def test_with_no_reason_to_go_by_what_they_gave_stays(self, given):
+        ctx = turn(read("x"), reply="Hi, Bia! It is $ 95.", critique="")
+        assert run(ctx, **given) == (False, "Hi, Bia! It is $ 95.", NOTHING)
 
 
 @pytest.mark.parametrize("known", [
@@ -107,15 +144,16 @@ def test_a_value_that_was_declared_or_given_stays(known):
 ], ids=[str(n) for n in range(6)])
 def test_a_value_that_was_only_seen_or_asked_about_does_not(known):
     said = {name: known.pop(name) for name in ("contact", "session") if name in known}
-    ctx = turn(read("x"), reply="Hi, Bia! It is $ 95.", critique="$ 95?", **known)
-    assert run(ctx, **said)[1] == f"Hi, Bia!\n\n{READS}"
+    for critique in ("$ 95?", ""):
+        ctx = turn(read("x"), reply="Hi, Bia! It is $ 95.", critique=critique, **known)
+        assert run(ctx, **said)[1] == f"Hi, Bia!\n\n{READS}"
 
 
 def test_a_declared_price_the_reply_lists_is_a_part_and_an_address_is_an_address():
     rules = {mk.PERSONA_RULES: "A day is $ 80. Write to info@example.com."}
     reply = "Hi, Bia! It is $ 80 a day. You asked for 3 days. That is $ 240. Write to info@example.com."
-    for critique in ("240 is not shown, info@example.com", None):
-        ctx = turn(read("x"), reply=reply, critique=critique or "", **rules)
+    for found, critique in (("3 days are free", "240 is not shown, info@example.com"), ("x", "")):
+        ctx = turn(read(found), reply=reply, critique=critique, **rules)
         assert run(ctx, contact="I want 3 days.") == (False, reply, NOTHING)
 
 
@@ -188,8 +226,7 @@ def test_a_name_the_application_vouches_for_stays():
     assert wh.withhold_rejected_claims(ctx, spec(), already_replaced=False, contact="",
                                        known_names=["Bia Lemos"]) is True
     assert ctx.superego_result.response == f"Hi, Bia!\n\n{READS}"
-    assert run(turn(read("x"), reply=reply, critique=critique), contact="It is Bia.")[1] == (
-        f"Hi, Bia!\n\n{READS}")
+    assert run(turn(read("x"), reply=reply, critique=critique), contact="It is Bia.")[1] == READS
 
 
 def test_the_words_with_a_capital_and_where_one_means_something():

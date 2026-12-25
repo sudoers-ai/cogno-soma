@@ -25,9 +25,12 @@ something could not be confirmed.
 * **What leaned on a withheld sentence goes with it.** "It is on Friday", "And the one at 16h", the
   answer to a question: each would speak of something else once the one before is gone. So does a
   sentence whose correction or condition is withheld ("..., but only for $ 95").
-* **What the application declared and what the contact gave stay too**: the price in the persona's
-  configuration, the clock, the amount the contact said they paid. A value the contact only ASKED
-  about ("is it $ 95?") was not given. ``known_names`` are the names the application vouches for.
+* **What the application declared stays too**: the price in the persona's configuration, the clock.
+  ``known_names`` are the names the application vouches for.
+* **What the contact wrote is no source of a value the judge refused.** They may say "$ 10" where the
+  read says "$ 60", and the judge had both in view. With no critique to go by nobody has refused the
+  value, and one the contact GAVE then stays: the amount they said they paid. A value they only ASKED
+  about ("is it $ 95?") was not given.
 * A rejection that cites no value (a matter of style, a rule) withholds nothing.
 * **When nobody can say what was contested, every value no read holds is.** That is a judge that did
   not answer or could not be understood, a rejection with no reason, and a turn with no verdict at
@@ -335,8 +338,8 @@ class _Read:
 
 
 class _Known(_Read):
-    """What the turn has to say a value is true: the reads, what the application declared, and what
-    the contact gave."""
+    """What the turn has to say a value is true: the reads, what the application declared, and, with
+    no critique, what the contact gave."""
 
     def __init__(self, texts: "Iterable[tuple[str, bool]]", reader: ValueReader) -> None:
         super().__init__(texts, reader)
@@ -439,7 +442,7 @@ def withhold_rejected_claims(ctx: Any, spec: WithholdingSpec, *, already_replace
 
     ``contact`` is what the contact wrote this turn, ``""`` when the agent opened it, and ``session``
     what they wrote before (:func:`~cogno_soma.reply.provenance.session_contact_lines`). Never what
-    the assistant answered. ``known_names`` are names no result has to confirm: the contact's, the
+    the assistant answered. They are read only when there is no critique. ``known_names`` are names no result has to confirm: the contact's, the
     persona's, the company's. Without them a greeting by name goes when the critique uses the name.
     Never raises."""
     meta = getattr(ctx, "metadata", None)
@@ -462,9 +465,9 @@ def withhold_rejected_claims(ctx: Any, spec: WithholdingSpec, *, already_replace
         if len(reply) + len(critique or "") + len(evidence) > spec.max_chars:
             raise _TooLong
         reader, scan = spec.reader, spec.reader.scan()
+        gave = [_given(line) for line in (contact, *session)] if critique is None else [""]
         declared = [(scan.take(text, reader.limits.source)[0], machine) for _, text, machine
-                    in declared_texts(ctx, contact=_given(contact), reader=reader,
-                                      session=[_given(line) for line in session])]
+                    in declared_texts(ctx, contact=gave[0], reader=reader, session=gave[1:])]
         kept, withheld = _screen(reply, critique, evidence, declared, known_names, reader)
     except Exception as exc:  # noqa: BLE001 - the turn goes on, and the contested reply does not
         logger.warning("withheld_check_failed error=%s", type(exc).__name__)
