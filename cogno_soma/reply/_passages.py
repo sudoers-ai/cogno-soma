@@ -6,7 +6,7 @@ boundary is only drawn where it is SURE, and everything between two boundaries i
 stays or goes whole:
 
 * the dot of a title, an abbreviation, an initial or a list number closes nothing, and neither does
-  one with no capital after it, or inside quotes or brackets that are still open;
+  one with no capital after it (or a number, after a whole word), or inside quotes or brackets that are still open;
 * a line that ends with no final punctuation goes on in the next one;
 * what follows a colon belongs to it: to the end of the line, or to the end of the paragraph when
   the colon ends the line;
@@ -37,37 +37,12 @@ _LETTERS_WITH_DOTS = re.compile(r"(?:[^\W\d_]{1,2}\.)+[^\W\d_]{1,2}")       # a.
 _LAST_TOKEN = re.compile(r"[^\W_](?:[\w.]*[^\W_])?$")
 _MARKER = re.compile(r"(?:[-–—•*·▪●◦‣✓✔✅➜→]|\d{1,2}[.)]|\(?[a-z]\)|\d\ufe0f?\u20e3)$", re.IGNORECASE)
 _OPENS, _CLOSES = "([“«", ")]”»"
-_AFTER_A_STOP = "\"'”’»)]*_~"
+AFTER_A_STOP = "\"'”’»)]*_~"
 _BEFORE_A_WORD = "\"'“‘«([*_~¿¡#`"
 _SMILEY = re.compile(r"[:;=]-?[()\[\]]+$")
 _RUN = re.compile(r"\S+|\s+")
 _LONGEST_WORD = 40
-_SHORT_ITEM = 5                # words
-
-# The first word of a passage that LEANS on the one before: a connective, a pronoun, or a verb with
-# its subject left out. Alone it would say something else, or say it of somebody else.
-_LEANS = frozenset(
-    "e and y or ou mas but porem however contudo entretanto todavia pero nem nor neither tampoco "
-    "tambem also too additionally alem besides entao so therefore portanto assim otherwise senao "
-    "it its this that these those they them their he him his she her ele ela eles elas dele dela "
-    "deles delas isso isto esse essa esses essas este esta estes estas aquele aquela aqueles aquelas "
-    "aquilo ello ella ellos ellas eso esto ese esos both ambos ambas "
-    "sao foi foram sera serao era eram estao estara fica ficam ficou comeca comecam termina terminam "
-    "custa custam vai vao tem dura duram acontece acontecem inclui vale es son fue seran cuesta "
-    "cuestan empieza empiezan only somente apenas except exceto excepto menos salvo unless".split())
-# One of these among the first three words points back at something ("the other one").
-_POINTS_BACK = frozenset(
-    "other others another outro outra outros outras otro otra otros otras same mesmo mesma mesmos "
-    "mesmas mismo misma rest resto demais latter former".split())
-# The first word of a passage that takes back or narrows the one BEFORE it.
-_NARROWS = frozenset(
-    "mas but porem however contudo entretanto todavia pero only so somente apenas except exceto "
-    "excepto menos salvo unless desde contanto provided actually correcao correction ops oops errata "
-    "wait though although embora yet nem nor".split())
-_NARROWS_IN_TWO = frozenset({"na verdade", "a menos", "a nao", "ou melhor", "or rather",
-                             "en realidad", "a excecao", "com excecao"})
-_LEANS_IN_TWO = frozenset({"por isso", "caso contrario", "por eso", "de lo", "por tanto"})
-_AN_ANSWER = re.compile(r"^\W*(?:no|nope|yes|n[aã]o|sim|s[ií])\W*(?:[,.!;:]|$)", re.IGNORECASE)
+SHORT_ITEM = 5                # words
 
 
 def plain(text: str) -> str:
@@ -104,15 +79,23 @@ def _dot_closes(body: str, first: bool) -> bool:
                 and folded[-1] not in "aeiouy")
 
 
+def _a_whole_word(body: str) -> bool:
+    """A word long enough to be no abbreviation, so that a number after its dot starts a sentence."""
+    found = _LAST_TOKEN.search(body[-_LONGEST_WORD:])
+    token = plain(found.group(0)) if found else ""
+    return token.isalpha() and (len(token) > 4 or len(token) > 2 and token[-1] in "aeiou")
+
+
 def _closes(word: str, following: str, *, first: bool, new_line: bool) -> bool:
     """Does the sentence end with ``word``, whose follower is ``following``?"""
-    body = word.rstrip(_AFTER_A_STOP)
+    body = word.rstrip(AFTER_A_STOP)
     stopped = body.rstrip(".!?…")
     stops = body[len(stopped):]
     if not stops:
         return False
     start = following.lstrip(_BEFORE_A_WORD)[:1]
-    capital = start.isupper() or unicodedata.category(start or " ") == "So"
+    capital = start.isupper() or unicodedata.category(start or " ") == "So" or (
+        start.isdigit() and _a_whole_word(stopped))
     if not capital and not new_line:
         return False
     return _dot_closes(stopped, first) if stops == "." else True
@@ -164,8 +147,8 @@ def _an_item(words: "list[str]", gaps: "list[str]", at: int) -> bool:
     end = at
     while end < len(gaps) and gaps[end].count("\n") < 2:
         end += 1
-    last = words[min(end, len(words) - 1)].rstrip(_AFTER_A_STOP)
-    return end - at < _SHORT_ITEM or not last.endswith((".", "!", "?", "…"))
+    last = words[min(end, len(words) - 1)].rstrip(AFTER_A_STOP)
+    return end - at < SHORT_ITEM or not last.endswith((".", "!", "?", "…"))
 
 
 def passages(text: str) -> "list[tuple[str, str]]":
@@ -207,7 +190,7 @@ def passages(text: str) -> "list[tuple[str, str]]":
                 held, bullets, ends = "list", True, False
             elif breaks > 1:
                 # A list with no bullets goes on over the blank lines between its items.
-                ends = not (colon or word.rstrip(_AFTER_A_STOP)[-1:] in ",;" or (
+                ends = not (colon or word.rstrip(AFTER_A_STOP)[-1:] in ",;" or (
                     held == "list" and not bullets and _an_item(words, gaps, i + 1)))
             else:
                 ends = not held and not marks.open and not (counted and not breaks) and _closes(
@@ -219,40 +202,4 @@ def passages(text: str) -> "list[tuple[str, str]]":
             piece.append(gap)
     if piece:
         out.append(("".join(piece), ""))
-    return out
-
-
-def _head(passage: str) -> "list[str]":
-    return re.findall(r"[^\W\d_]+", plain(passage[:200]))[:3]
-
-
-def leans(passage: str) -> bool:
-    """Does it need the passage before it to say what it says?"""
-    head = _head(passage)
-    return bool(head) and (head[0] in _LEANS or " ".join(head[:2]) in _LEANS_IN_TWO
-                           or bool(_POINTS_BACK & set(head))
-                           or _AN_ANSWER.match(passage) is not None)
-
-
-def narrows(passage: str) -> bool:
-    """Does it take back, or put a condition on, the passage before it?"""
-    head = _head(passage)
-    return bool(head) and (head[0] in _NARROWS or " ".join(head[:2]) in _NARROWS_IN_TWO
-                           or _AN_ANSWER.match(passage) is not None)
-
-
-def asks(passage: str) -> bool:
-    """Is it a question?"""
-    return passage.rstrip(_AFTER_A_STOP).endswith("?")
-
-
-def with_what_goes(parts: "list[str]", gone: "list[bool]") -> "list[bool]":
-    """``gone`` and every passage that would say something else without the ones that go: one that
-    leans on them, the answer to a question that goes, the question of an answer that goes, and
-    the statement that a passage that goes was taking back."""
-    out = list(gone)
-    for i in range(1, len(parts)):
-        out[i] = out[i] or out[i - 1] and (leans(parts[i]) or asks(parts[i - 1]))
-    for i in range(len(parts) - 1, 0, -1):
-        out[i - 1] = out[i - 1] or out[i] and (narrows(parts[i]) or asks(parts[i - 1]))
     return out

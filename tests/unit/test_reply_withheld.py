@@ -409,9 +409,9 @@ def test_a_list_nothing_contests_stays():
     ("O forno abre.", "A aula custa $ 95.", "É na sexta. E é no forno. Tem vaga."),
 ])
 def test_what_leaned_on_a_withheld_sentence_goes_with_it(before, contested, after):
-    ctx = turn(read("x"), reply=f"{before} {contested} {after} See you there.",
+    ctx = turn(read("x"), reply=f"{before} {contested} {after} See you soon.",
                critique="$ 95 and 14h are in no result")
-    assert run(ctx)[1:] == (f"{before} See you there.\n\n{READS}",
+    assert run(ctx)[1:] == (f"{before} See you soon.\n\n{READS}",
                             {"outcome": "rejected_claim_withheld", "withheld": 1})
 
 

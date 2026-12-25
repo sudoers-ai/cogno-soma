@@ -24,9 +24,10 @@ something could not be confirmed.
 * **An enumeration goes whole.** "Cancelled:" and the hours under it are one statement: with one of
   the hours gone the others would say less than the truth, and with the first line gone they would
   say the opposite.
-* **What leaned on a withheld sentence goes with it.** "It is on Friday", "And the one at 16h", the
-  answer to a question: each would speak of something else once the one before is gone. So does a
-  sentence whose correction or condition is withheld ("..., but only for $ 95").
+* **A sentence shares the fate of the one it refers to** (``_references``). "It is on Friday", "Nesse
+  dia não abrimos", "We meet there", the answer to a question: each would speak of something else once
+  the other is gone. So does a sentence whose correction, condition or denial is withheld ("..., but
+  only for $ 95", "That day there is no class at 14h").
 * **What the application declared stays too**: the price in the persona's configuration, the clock.
   ``known_names`` are the names the application vouches for.
 * **What the contact wrote is no source of a value the judge refused.** They may say "$ 10" where the
@@ -63,8 +64,8 @@ from cogno_anima.verdict import VERDICT_BOOLEAN
 from cogno_soma.pipeline import LEDGER_REPAIRS, LEDGER_VERDICT_READ
 from cogno_soma.reply._in_digits import (WORDS_OF_VALUES, announced_prices, day_names, days_of,
                                          in_digits, visible)
-from cogno_soma.reply._passages import (ABBREVIATIONS, asks, passages, plain, with_what_goes,
-                                        without_numbering)
+from cogno_soma.reply._passages import ABBREVIATIONS, passages, plain, without_numbering
+from cogno_soma.reply._references import asks, with_what_goes
 from cogno_soma.reply.protocols import (Executions, RecordNet, count_net, judge_exhausted,
                                         positive_int)
 from cogno_soma.reply.provenance import ValueKey, ValueReader, declared_texts

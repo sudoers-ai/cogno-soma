@@ -8,8 +8,8 @@ import time
 import pytest
 
 from cogno_soma.reply import withheld as wh
-from cogno_soma.reply._passages import (is_marker, leans, narrows, passages, with_what_goes,
-                                        without_numbering)
+from cogno_soma.reply._passages import is_marker, passages, without_numbering
+from cogno_soma.reply._references import leans, narrows, with_what_goes
 from tests.unit._reply_fakes import read, turn
 from tests.unit.test_reply_withheld import READS, run
 
@@ -130,7 +130,8 @@ def test_what_is_left_is_whole_sentences_and_no_negation_is_lost():
 
 
 @pytest.mark.parametrize("text,count", [
-    ("Custa dez. Traga argila.", 2), ("It costs ten. Bring clay.", 2), ("We are sold out. Bring clay.", 2),
+    ("O forno é novo. 5/10 é feriado.", 2), ("Come today. 14h is free.", 2), ("Fica no unid. 5 agora.", 1), ("Veja o loc. 5 agora.", 1),
+    ("São 95. 20 vieram.", 1), ("Custa dez. Traga argila.", 2), ("It costs ten. Bring clay.", 2), ("We are sold out. Bring clay.", 2),
     ("Sim. Traga argila.", 2), ("Fale com a Ana. Traga argila.", 2), ("Fale com o Igor. Traga argila.", 1),
     ("Fale com o Xisto. Traga argila.", 2), ("Fica na bldg. Azul agora. Traga argila.", 2),
     ("Itens:\n\num\n\nTraga a argila seca agora.", 1),

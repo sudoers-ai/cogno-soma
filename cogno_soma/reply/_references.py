@@ -1,0 +1,209 @@
+"""Which sentences NEED another one, for every rule of this package that takes some of them out.
+
+"5/10 is a holiday. We do not open that day." With the first one gone, the second says something else, or
+says it of another day. So what goes takes along:
+
+* what LEANS on it: a sentence that starts with a pronoun, a connective or a verb with no subject;
+* what REFERS BACK to it, from anywhere in the sentence: "nesse dia", "nela", "lá", "that day", "there",
+  "ese día". What it refers to is the last sentence that names a thing of that kind, and not always
+  the one right before;
+* the answer to a question, and the question of an answer;
+* what a sentence that goes was TAKING BACK. "It opens on Friday. That day there is no class at 14h."
+  says less without its second sentence than it did, and may say the opposite;
+* the items under a heading that denies them ("Cancelled on 5/10"), and that heading with its items.
+
+One sentence too many costs a sentence. The other mistake turns the reply around.
+
+The words are LANGUAGE data, in Portuguese, English and Spanish, lower case and without accents. In an
+expression the accents stay where they tell two words apart ("lá" and "la").
+"""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+
+from cogno_soma.reply._in_digits import day_names
+from cogno_soma.reply._passages import AFTER_A_STOP, SHORT_ITEM, plain
+
+__all__ = ["asks", "denies", "leans", "narrows", "refers_back", "with_what_goes"]
+
+# The first word of a passage that LEANS on the one before: a connective, a pronoun, or a verb with
+# its subject left out. Alone it would say something else, or say it of somebody else.
+_LEANS = frozenset(
+    "e and y or ou mas but porem however contudo entretanto todavia pero nem nor neither tampoco "
+    "tambem also too additionally alem besides entao so therefore portanto assim otherwise senao "
+    "it its this that these those they them their he him his she her ele ela eles elas dele dela "
+    "deles delas isso isto esse essa esses essas este esta estes estas aquele aquela aqueles aquelas "
+    "aquilo ello ella ellos ellas eso esto ese esos both ambos ambas "
+    "sao foi foram sera serao era eram estao estara fica ficam ficou comeca comecam termina terminam "
+    "custa custam vai vao tem dura duram acontece acontecem inclui vale es son fue seran cuesta "
+    "cuestan empieza empiezan only somente apenas except exceto excepto menos salvo unless".split())
+# One of these among the first three words points back at something ("the other one").
+_POINTS_BACK = frozenset(
+    "other others another outro outra outros outras otro otra otros otras same mesmo mesma mesmos "
+    "mesmas mismo misma rest resto demais latter former".split())
+# The first word of a passage that takes back or narrows the one BEFORE it.
+_NARROWS = frozenset(
+    "mas but porem however contudo entretanto todavia pero only so somente apenas except exceto "
+    "excepto menos salvo unless desde contanto provided actually correcao correction ops oops errata "
+    "wait though although embora yet nem nor".split())
+_NARROWS_IN_TWO = frozenset({"na verdade", "a menos", "a nao", "ou melhor", "or rather",
+                             "en realidad", "a excecao", "com excecao"})
+_LEANS_IN_TWO = frozenset({"por isso", "caso contrario", "por eso", "de lo", "por tanto"})
+_AN_ANSWER = re.compile(r"^\W*(?:no|nope|yes|n[aã]o|sim|s[ií])\W*(?:[,.!;:]|$)", re.IGNORECASE)
+
+# What points back from anywhere in a sentence. The demonstratives of what is near ("this week") point
+# at now, and are left out.
+_THING_WE_NAMED = (r"(?:day|date|time|hour|slot|class|course|workshop|session|room|place|price|fee|value|amount|link|"
+                   r"address|week|weekend|month|morning|afternoon|evening|night|one|event|group|teacher|person|case|period)")
+_REFERS = re.compile(
+    r"\b(?:[nd]?ess[ea]s?|[nd]?aquel[ea]s?|[nd]?aquilo|[nd]isso|isso|[nd]isto|[nd]el[ea]s?)\b"
+    r"|\b(?:es[eao]s?|aquell?[oa]s?|aquel)\b|\b(?:lá|ali|dali|aí|daí|allí|allá|ahí|alli)\b"
+    r"|\b(?:para|com|con|por|sem|sin|en|de|a|sobre)\s+(?:el[ea]s?|él|ell[oa]s?)\b"
+    r"|\b[nd]?[oa]s?\s+mesm[oa]s?\b|\bthe\s+same\b|\b(?:el|la|los|las|al|del)\s+mism[oa]s?\b"
+    r"|\b(?:dia|d[ií]a|data|semana|m[eê]s|aula|hora|clase)\s+(?:seguinte|anterior|siguiente|previ[oa])\b|\bvéspera\b"
+    r"|\bthe\s+(?:next|following|previous|same)\s+(?:day|week|month|class|one)\b|\bthe\s+day\s+(?:after|before)\b"
+    rf"|\bthat\s+(?:same\s+)?{_THING_WE_NAMED}\b|\b(?:those|these)\s+(?:same\s+)?{_THING_WE_NAMED}(?:e?s)\b"
+    r"|\b(?:until|till|by|since|before|from)\s+then\b|\bthen\b"
+    r"|\bthere(?=\W*$|\s*[.,;!?])"
+    r"|(?<!\bis )(?<!\bare )(?<!\bwas )(?<!\bwere )(?<!\bwill )(?<!\bhas )(?<!\bcan )\bthere\b"
+    r"(?!['’]|\s+(?:is|are|was|were|will|has|have|had|isnt|may|might|can|could|should|would|wont)\b)", re.IGNORECASE)
+# A pronoun that opens a clause near the start: "If it rains", "Quando ela abrir".
+_PRONOUNS = frozenset("it its they them he she him her ele ela eles elas ella ellos ellas".split())
+_NEAR = 5                      # words
+
+# What kind of thing it refers to, and how a sentence that names one looks. The first is a day, the last a
+# place ("lá" keeps its accent).
+_KINDS = (
+    (re.compile(r"\b(?:dias?|datas?|days?|dates?|fechas?|vespera|weekends?|then|ate la|semanas?|weeks?|months?|mes)\b"),
+     re.compile(r"\b\d{1,2}/\d{1,2}\b|\b\d{4}-\d{2}-\d{2}\b|\b(?:dias?|days?)\s+\d|\d(?:st|nd|rd|th)\b")),
+    (re.compile(r"\b(?:horarios?|horas?|times?|hours?|slots?)\b"),
+     re.compile(r"\d\s?(?::\d|h\b|hs\b|h\d|horas?\b|hours?\b|[ap]\.?m\b)|\bnoon\b|\bmeio[ -]dia\b|\bmediodia\b|\bas\s+\w+\b")),
+    (re.compile(r"\b(?:valor(?:es)?|precos?|precios?|prices?|fees?|amounts?|taxas?)\b"),
+     re.compile(r"[$€]|\breais\b|\bd[o]lar|\beuros?\b|\bpesos\b|\d")),
+    (re.compile(r"\b(?:links?|enderecos?|direccion(?:es)?|address(?:es)?|sites?)\b"), re.compile(r"\w\.\w|@")),
+    (re.compile(r"\b(?:lá|ali|there|allí|allá|ahí|local|lugar|place|sala|rooms?|[nd]?(?:ess|aquel)a sala)\b"),
+     re.compile(r"\b(?:salas?|rooms?|ruas?|street|avenida|avenue|calle|predio|edificio|building|estudio|studio|atelie|"
+                r"local|lugar|place|sede|unidade|andar|piso|floor|oficina|taller|workshop|campus|escola|escuela|school)\b")),
+)
+_FAR = 12                      # passages: how far back a thing is looked for, and a heading reaches
+
+_DENIES = frozenset(
+    "nao nunca jamais nem nenhum nenhuma sem not never nor neither without cannot none nobody nothing nunca "
+    "tampoco ni ningun ninguna ninguno nadie nada ninguem sin so somente apenas solo solamente only except exceto "
+    "excepto salvo".split())
+_NOT_CONTRACTED = re.compile(r"n['’]t\b", re.IGNORECASE)
+# "No" is "not" in English and Spanish, and "in the" in Portuguese: these tell which one it is.
+_NOT_PORTUGUESE = frozenset(
+    "the that there is are was were will we you it on this those they any ese esa eso esos esas aquel el los "
+    "las alli ahi alla hay habra es en y ella ellos ellas se su sus".split())
+_PORTUGUESE = frozenset("nesse nessa nesses nessas nele nela neles nelas esse essa isso dele dela do da dos das em "
+                        "um uma ele eles elas voce ao aos os e".split())
+_NO = re.compile(r"\bno\b(?!\s+(?:dias?|sabado|domingo|mes|ano|horario|valor|preco|link|site|forno|estudio|atelie|local|total|"
+                 r"fim|final|inicio|mesmo|proximo|grupo|whatsapp|e-?mail)\b)")
+_CALLED_OFF = re.compile(r"\b(?:cancel|suspen[ds]|adiad|adiou|encerrad|esgotad|lotad|fechad|cerrad|closed|postpon|called off|"
+                         r"agotad|anulad|sold out|fully booked)")
+
+
+def _head(passage: str) -> "list[str]":
+    """The first three words. A sentence that starts with a number ("5/10 é feriado") names its subject."""
+    words = re.findall(r"[^\W_]+", plain(passage[:200]))
+    return [] if words[:1] and words[0][0].isdigit() else [w for w in words if w.isalpha()][:3]
+
+
+def leans(passage: str) -> bool:
+    """Does it need the passage before it to say what it says?"""
+    head = _head(passage)
+    return bool(head) and (head[0] in _LEANS or " ".join(head[:2]) in _LEANS_IN_TWO
+                           or bool(_POINTS_BACK & set(head))
+                           or _AN_ANSWER.match(passage) is not None)
+
+
+def refers_back(passage: str) -> bool:
+    """Does it speak of something an earlier passage named?"""
+    text = unicodedata.normalize("NFC", passage)
+    near = re.findall(r"[^\W\d_]+", plain(text[:200]))[:_NEAR]
+    return _REFERS.search(text) is not None or bool(_PRONOUNS & set(near))
+
+
+def denies(passage: str) -> bool:
+    """Does it say no, or put a limit on something?"""
+    folded = plain(passage)
+    words = set(re.findall(r"[^\W\d_]+", folded))
+    return (bool(words & _DENIES) or _NOT_CONTRACTED.search(passage) is not None
+            or _CALLED_OFF.search(folded) is not None
+            or _NO.search(folded) is not None and (bool(words & _NOT_PORTUGUESE) or not words & _PORTUGUESE))
+
+
+def narrows(passage: str) -> bool:
+    """Does it take back, or put a condition on, the passage before it?"""
+    head = _head(passage)
+    return bool(head) and (head[0] in _NARROWS or " ".join(head[:2]) in _NARROWS_IN_TWO
+                           or _AN_ANSWER.match(passage) is not None)
+
+
+def asks(passage: str) -> bool:
+    """Is it a question?"""
+    return passage.rstrip(AFTER_A_STOP).endswith("?")
+
+
+def _stops(passage: str) -> bool:
+    return passage.rstrip(AFTER_A_STOP).endswith((".", "!", "?", "…"))
+
+
+def _exclaims(passage: str) -> bool:
+    """A few words that name nothing: "Hello, Bia!", "How nice!"."""
+    return (passage.rstrip(AFTER_A_STOP).endswith("!") and len(passage.split()) < SHORT_ITEM
+            and not any(char.isdigit() for char in passage))
+
+
+def _speaks_of(parts: "list[str]", at: int) -> int:
+    """The passage that the one at ``at`` needs: the last one before it that names what it refers to,
+    and the one right before when none does. An exclamation of a few words ("How nice!") names nothing."""
+    text = unicodedata.normalize("NFC", parts[at]).lower() if refers_back(parts[at]) else ""
+    for number, (noun, named) in enumerate(_KINDS):
+        if noun.search(plain(text)) or noun.search(text):
+            for back in range(at - 1, max(-1, at - 1 - _FAR), -1):
+                if named.search(plain(parts[back])) or number == 0 and day_names(parts[back]):
+                    return back
+            break
+    back = at - 1
+    while back > 0 and _exclaims(parts[back]):
+        back -= 1
+    return back
+
+
+def _under(parts: "list[str]", heading: int) -> "range":
+    """The items under a heading that denies them: a line with no full stop, and what follows it for as
+    long as it reads as an item."""
+    end = heading + 1
+    if not _stops(parts[heading]) and denies(parts[heading]):
+        while end < min(len(parts), heading + 1 + _FAR) and (not _stops(parts[end]) or len(parts[end].split()) < SHORT_ITEM):
+            end += 1
+    return range(heading + 1, end)
+
+
+def with_what_goes(parts: "list[str]", gone: "list[bool]") -> "list[bool]":
+    """``gone``, and every passage that would say something else without the ones that go."""
+    out = list(gone)
+    needs = {i: _speaks_of(parts, i) for i in range(1, len(parts)) if leans(parts[i]) or refers_back(parts[i])}
+    under = [(i, items) for i in range(len(parts)) if (items := _under(parts, i))]
+    question = [asks(part) for part in parts]
+    takes_back = [narrows(part) for part in parts]
+    undoes = [i in needs and denies(part) and not _exclaims(parts[needs[i]]) for i, part in enumerate(parts)]
+    before: "list[bool]" = []
+    while before != out:                                            # until nothing else has to go
+        before = list(out)
+        for i in range(1, len(parts)):
+            out[i] = out[i] or i in needs and out[needs[i]] or out[i - 1] and question[i - 1]
+        for i in range(len(parts) - 1, 0, -1):
+            if out[i]:
+                out[i - 1] = out[i - 1] or takes_back[i] or question[i - 1]
+                if undoes[i]:
+                    out[needs[i]] = True
+        for i, items in reversed(under):
+            out[i] = out[i] or all(out[item] for item in items)
+            for item in items:
+                out[item] = out[item] or out[i]
+    return out

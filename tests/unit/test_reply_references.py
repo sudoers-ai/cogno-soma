@@ -1,0 +1,120 @@
+"""Which sentences need another one: a sentence that refers back shares the fate of what it refers to."""
+
+from __future__ import annotations
+
+import time
+
+import pytest
+
+from cogno_soma.reply._references import denies, leans, narrows, refers_back, with_what_goes
+from tests.unit._reply_fakes import read, turn
+from tests.unit.test_reply_withheld import NOTHING, READS, run
+
+# (language, what is named, with a value, what refers back to it)
+PAIRS = [
+    ("pt", "5/10 é feriado.", ["Nesse dia não abrimos.", "Não abrimos nesse dia.", "Naquela data o forno descansa.", "Até lá a sala fica aberta.",
+                               "No dia seguinte abrimos cedo.", "Depois disso o forno esfria.", "O forno também descansa então, nesse mesmo dia."]),
+    ("en", "5/10 is a holiday.", ["That day we do not open.", "We do not open that day.", "The kiln rests on that date.", "Until then the room is open.",
+                                  "The day after we open early.", "Then we open again.", "We clean the kiln on the same day."]),
+    ("es", "El 5/10 es feriado.", ["Ese día no abrimos.", "No abrimos ese día.", "En esa fecha descansa el horno.", "Al día siguiente abrimos temprano.",
+                                   "El horno descansa ese mismo día."]),
+    ("pt", "A turma fica na sala 5/10.", ["Nela não há pia.", "Lá não há pia.", "O grupo se encontra lá.", "Não há pia ali.", "O grupo vai para ela cedo.",
+                                          "Quando ela abrir, avisamos.", "O quadro dela é novo."]),
+    ("en", "The class is in room 5/10.", ["There you can park.", "The group meets there.", "Bring clay there, please.", "If it is full we call you.",
+                                          "The board of that room is new."]),
+    ("es", "La clase es en la sala 5/10.", ["Allí no hay pileta.", "El grupo se reúne allí.", "En ella no hay pileta.", "Ahí se puede entrar."]),
+]
+ROWS = [(lang, named, back) for lang, named, backs in PAIRS for back in backs]
+IDS = [f"{lang}-{back}" for lang, _, back in ROWS]
+
+
+class TestASentenceThatRefersBackSharesTheFateOfWhatItRefersTo:
+    @pytest.mark.parametrize("lang,named,back", ROWS, ids=IDS)
+    def test_it_goes_with_it(self, lang, named, back):
+        for between in ("", "Que bom! "):
+            ctx = turn(read("x"), reply=f"Oi! O forno é novo. {named} {between}{back} Traga argila.", critique="5/10 is wrong")
+            assert run(ctx)[1:] == (f"Oi! O forno é novo. {between}Traga argila.\n\n{READS}",
+                                    {"outcome": "rejected_claim_withheld", "withheld": 1})
+
+    @pytest.mark.parametrize("lang,named,back", ROWS, ids=IDS)
+    def test_it_stays_with_it(self, lang, named, back):
+        reply = f"Oi! {named} {back} Traga argila."
+        assert run(turn(read("5/10"), reply=reply, critique="5/10 is wrong")) == (False, reply, NOTHING)
+        ctx = turn(read("5/10"), reply=f"Oi! It is $ 95 today. {named} {back}", critique="$ 95 is wrong")
+        assert run(ctx)[1] == f"Oi! {named} {back}\n\n{READS}"
+
+    @pytest.mark.parametrize("named,back", [
+        ("Abrimos na sexta 5/10.", "Nesse dia não há aula às 14h."), ("We open on 5/10.", "There is no class at 14h that day."),
+        ("Abrimos el 5/10.", "Ese día no hay clase a las 14h."), ("A turma abre em 5/10.", "Nesse dia, só às 14h."),
+        ("A turma abre em 5/10.", "Foi cancelada às 14h."), ("The class opens on 5/10.", "It isn't on at 14h.")])
+    def test_what_it_takes_back_goes_with_it(self, named, back):
+        for between in ("", "Que bom! "):
+            ctx = turn(read("5/10"), reply=f"Oi! O forno é novo. {named} {between}{back} Traga argila.", critique="14h is wrong")
+            assert run(ctx)[1] == f"Oi! O forno é novo. {between}Traga argila.\n\n{READS}"
+
+    @pytest.mark.parametrize("named,back", [
+        ("Abrimos em 5/10.", "Nesse dia a aula é às 14h."), ("We open on 5/10.", "That day the class is at 14h."),
+        ("Abrimos el 5/10.", "Ese día la clase es a las 14h."), ("O forno abre em 5/10.", "Nesse dia abrimos no forno às 14h."),
+        ("Oi, Bia!", "Ela não abre às 14h.")])
+    def test_what_it_only_adds_to_stays(self, named, back):
+        ctx = turn(read("5/10"), reply=f"{named} {back} Traga argila.", critique="14h is wrong")
+        assert run(ctx)[1] == f"{named} Traga argila.\n\n{READS}"
+
+    def test_it_is_the_last_sentence_that_names_a_thing_of_that_kind(self):
+        def left(reply, critique="$ 95 and 5/10 and 14h are wrong"):
+            return run(turn(read("6/10"), reply=reply, critique=critique))[1].partition(f"\n\n{READS}")[0]
+        assert left("O kit custa $ 95. Abrimos em 6/10. Nesse dia tem café.") == "Abrimos em 6/10. Nesse dia tem café."
+        assert left("Abrimos em 5/10. Traga argila seca. Nesse dia tem café.") == "Traga argila seca."
+        assert left("Abrimos em 6/10. O kit custa $ 95. Nesse dia tem café.") == "Abrimos em 6/10. Nesse dia tem café."
+        assert left("Abrimos em 6/10. O kit custa $ 95. Esse valor inclui café.") == "Abrimos em 6/10."
+        assert left("Começa às 14h. O forno é novo. Nesse horário tem café.") == "O forno é novo."
+        assert left("Fica na sala 5/10. O forno é novo. O café é servido lá.") == "O forno é novo."
+        assert left("Use www.example.com/a. O forno é novo. Esse link abre hoje.", "example.com?") == "O forno é novo."
+        assert left("O kit custa $ 95. Nesse dia tem café.") == READS          # nobody named a day
+
+    def test_there_is_no_place_in_there_is(self):
+        ctx = turn(read("x"), critique="$ 95?", reply="The kit costs $ 95. There is a kiln. There are two rooms. Is there a class? Bring clay.")
+        assert run(ctx)[1] == f"There is a kiln. There are two rooms. Is there a class? Bring clay.\n\n{READS}"
+
+
+class TestAHeadingThatDeniesItsItems:
+    @pytest.mark.parametrize("heading", ["Não haverá aula em 5/10", "Canceladas em 5/10", "Closed on 5/10", "No class on 5/10", "Sin clase el 5/10"])
+    def test_its_items_go_with_it(self, heading):
+        ctx = turn(read("x"), reply=f"Oi!\n\n{heading}\n\nOficina Azul\n\nOficina Verde.\n\nTragam argila bem seca de casa.", critique="5/10 is wrong")
+        assert run(ctx)[1] == f"Oi!\n\nTragam argila bem seca de casa.\n\n{READS}"
+
+    def test_it_goes_with_all_of_them(self):
+        text = "Não haverá estas aulas\n\nOficina de $ 95\n\nTragam argila bem seca de casa."
+        assert run(turn(read("x"), reply=text, critique="$ 95?"))[1] == f"Tragam argila bem seca de casa.\n\n{READS}"
+        text = "Não haverá estas aulas\n\nOficina Azul\n\nOficina de $ 95\n\nTragam argila bem seca de casa."
+        assert run(turn(read("x"), reply=text, critique="$ 95?"))[1] == (
+            f"Não haverá estas aulas\n\nOficina Azul\n\nTragam argila bem seca de casa.\n\n{READS}")
+
+    def test_another_heading_takes_nothing(self):
+        text = "Valores em 5/10\n\nOficina Azul\n\nTragam argila bem seca de casa."
+        assert run(turn(read("x"), reply=text, critique="5/10?"))[1] == f"Oficina Azul\n\nTragam argila bem seca de casa.\n\n{READS}"
+
+
+@pytest.mark.parametrize("passage,back,no", [
+    ("Nesse dia abrimos no forno.", True, False), ("Ela abre no sábado.", True, False), ("No sábado abrimos.", False, False),
+    ("No abrimos.", False, True), ("El taller no abre.", False, True), ("There is no class.", False, True), ("It isn't on.", True, True),
+    ("Esta semana abrimos.", False, False), ("Vamos à sala.", False, False), ("La clase es a las 14h.", False, False),
+    ("Traga a argila e a guarde bem na sala dela.", True, False), ("I know that classes are on.", False, False),
+    ("Bring the clay and the tools you like with it.", False, False), ("Só na sexta.", False, True), ("Lotada.", False, True), ("", False, False),
+], ids=str)
+def test_what_points_back_and_what_says_no(passage, back, no):
+    assert (refers_back(passage), denies(passage)) == (back, no)
+
+
+def test_what_follows_from_what_goes_is_followed_to_the_end():
+    parts = ["O kit é novo.", "Mas ele não custa 95.", "Ele vem da sala.", "Traga argila."]
+    assert with_what_goes(parts, [False, True, False, False]) == [True, True, True, False]
+    assert with_what_goes(parts, [False, False, True, False]) == [False, False, True, False]
+    assert leans(parts[2]) and narrows(parts[1]) and not narrows(parts[2])
+
+
+@pytest.mark.parametrize("part", ["Nesse dia não.", "Não haverá", "Que bom!", "Mas ela não abre lá.", "Clay?", "there " * 50 + "."])
+def test_a_long_reply_is_read_in_time(part):
+    start = time.process_time()
+    with_what_goes([part] * 3000, [False] * 2999 + [True])
+    assert time.process_time() - start < 3
