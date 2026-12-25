@@ -24,7 +24,7 @@ from typing import Iterable, Optional
 
 from cogno_soma.reply._passages import plain
 
-__all__ = ["WORDS_OF_VALUES", "announced_prices", "day_names", "days_of", "in_digits",
+__all__ = ["WORDS_OF_VALUES", "announced_prices", "day_names", "days_of", "in_digits", "visible",
            "without_other_kinds"]
 
 
@@ -246,9 +246,14 @@ def _scaled(m: "re.Match[str]") -> str:
     return str(int(m[1] + decimals) * times // 10 ** len(decimals))
 
 
+def visible(text: str) -> str:
+    """``text`` with each letter written one way, and without the characters nobody sees."""
+    return _INVISIBLE.sub("", unicodedata.normalize("NFC", text))
+
+
 def in_digits(text: str) -> str:
     """``text`` with its numbers, dates and hours in digits: ``95``, ``5/10/2031``, ``14:30``."""
-    text = _INVISIBLE.sub("", unicodedata.normalize("NFC", text))
+    text = visible(text)
     text = _SCALED.sub(_scaled, _PERCENT.sub(_percent, text))
     text = _DOZEN.sub(lambda m: "6" if m["half"] else "12", text)
     text = _HALF_HOUR.sub("30 min", text)

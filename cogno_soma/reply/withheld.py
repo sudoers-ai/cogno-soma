@@ -33,6 +33,8 @@ something could not be confirmed.
   read says "$ 60", and the judge had both in view. With no critique to go by nobody has refused the
   value, and one the contact GAVE then stays: the amount they said they paid. A value they only ASKED
   about ("is it $ 95?") was not given.
+* **A link is a link wherever it is**: between quotes, in brackets, in JSON, in emphasis, with or
+  without its scheme. One no read holds is contested when the critique cites any address of its site.
 * A rejection that cites no value (a matter of style, a rule) withholds nothing.
 * **When nobody can say what was contested, every value no read holds is.** That is a judge that did
   not answer or could not be understood, a rejection with no reason, and a turn with no verdict at
@@ -60,7 +62,7 @@ from cogno_anima.verdict import VERDICT_BOOLEAN
 
 from cogno_soma.pipeline import LEDGER_REPAIRS, LEDGER_VERDICT_READ
 from cogno_soma.reply._in_digits import (WORDS_OF_VALUES, announced_prices, day_names, days_of,
-                                         in_digits)
+                                         in_digits, visible)
 from cogno_soma.reply._passages import (ABBREVIATIONS, asks, passages, plain, with_what_goes,
                                         without_numbering)
 from cogno_soma.reply.protocols import (Executions, RecordNet, count_net, judge_exhausted,
@@ -85,7 +87,16 @@ OUTCOME_UNCHECKED = "unchecked_reply_withheld"
 OUTCOME_UNJUDGED = "unjudged_value_withheld"
 VALID_RETENTION_OUTCOMES = (OUTCOME_WITHHELD, OUTCOME_NOTHING, OUTCOME_UNCHECKED, OUTCOME_UNJUDGED)
 
-_URL = re.compile(r"\bhttps?://[^\s)>\]]+", re.IGNORECASE)
+# A link, with or without its scheme, wherever it is written: between quotes, in JSON, in emphasis.
+# A short ending that is also a word ("me", "it") needs a path, or "www.", to make a link.
+_IN_A_LINK = r"[^\s)>\]<{}|\\^\"'`“”‘’«»]"
+_URL = re.compile(
+    rf"(?<![^\W_])(?:https?://|www\.(?=\w)){_IN_A_LINK}+"
+    r"|(?<![^\W_])(?<![@.-])(?:[a-z\d](?:[a-z\d-]{0,62})\.)+(?:"
+    r"(?:com|org|net|edu|gov|io|app|dev|info|biz|shop|store|xyz|example|test|br|pt|mx|ar|uk)(?![\w@-]|\.\w)"
+    rf"(?:[/?#]{_IN_A_LINK}*)?|(?:me|co|ai|es|us|de|it|to|ly|gl|gg|tv|eu|fr|site|link|page|online|live|club|art|studio)"
+    rf"/{_IN_A_LINK}+)", re.IGNORECASE)
+_SCHEME = re.compile(r"(?:https?://)?(?:www\.)?")
 _LOCAL_PART = re.compile(r"[\w.+-]")
 _DOMAIN = re.compile(r"[\w-]+\.[\w.-]+\b")
 
@@ -250,10 +261,21 @@ def _boundary(text: str, i: int) -> bool:
     return _word(text, i - 1) != _word(text, i)
 
 
+def _one_address(written: str) -> str:
+    """One address however it is written: no scheme, no "www.", no mark at its end."""
+    folded = written.lower().replace("&amp;", "&").rstrip(".,;:!?…*_~/")
+    return _SCHEME.sub("", folded, count=1)
+
+
+def _host(address: str) -> str:
+    return re.split(r"[/?#]", address.rpartition("@")[2], maxsplit=1)[0]
+
+
 def _addresses(text: str) -> "set[str]":
-    """Every e-mail address and link of ``text``, whole and lower-cased, from left to right and
-    without overlap. One pass: a pattern that looks for the local part first reads a long run of
-    letters again from each of them."""
+    """Every e-mail address and link of ``text``, as :func:`_one_address` writes it, from left to
+    right and without overlap. One pass: a pattern that looks for the local part first reads a long
+    run of letters again from each of them."""
+    text = visible(text).replace("\\/", "/")                              # JSON may escape a slash
     out: "set[str]" = set()
     pos = 0
     link = _URL.search(text)
@@ -269,7 +291,7 @@ def _addresses(text: str) -> "set[str]":
             begin, pos = link.span()
         else:
             begin, pos = mail
-        out.add(text[begin:pos].rstrip(".,;:!?").lower())
+        out.add(_one_address(text[begin:pos]))
         if link is not None and link.start() < pos:
             link = _URL.search(text, pos)
         if mail is not None and mail[0] < pos:
@@ -365,6 +387,7 @@ class _Cited(_Read):
     def __init__(self, critique: "Optional[str]", reader: ValueReader) -> None:
         super().__init__([(critique or "", True)], reader)
         self.everything = critique is None
+        self.hosts = {_host(address) for address in self.addresses}
         self.named = _capitals(critique or "")
 
     def says(self, literal: str, key: ValueKey) -> bool:
@@ -424,7 +447,7 @@ def _screen(reply: str, critique: "Optional[str]", evidence: str,
                 return True
         return (any(cited.everything or day in cited.days
                     for day in day_names(written, certain=cited.everything) - known.days)
-                or any(cited.everything or address in cited.addresses
+                or any(cited.everything or _host(address) in cited.hosts
                        for address in _addresses(passage) - known.addresses)
                 or names(passage))
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import logging
 import time
 from decimal import Decimal
@@ -495,8 +496,8 @@ def test_an_address_the_critique_cites_and_no_read_holds_goes():
 
 @pytest.mark.parametrize("text,found", [
     ("a.b+c@example.com, (http://example.com/q?r=1).",
-     {"a.b+c@example.com", "http://example.com/q?r=1"}),
-    ("http://ana@example.com/z", {"http://ana@example.com/z"}),
+     {"a.b+c@example.com", "example.com/q?r=1"}),
+    ("http://ana@example.com/z", {"ana@example.com/z"}),
     ("..ana@example.com..", {"ana@example.com"}), (".ana@example.com", {"ana@example.com"}),
     ("-_ana@example.com", {"_ana@example.com"}),
     ("@example.com", set()), ("..@example.com", set()), ("ana@x", set()),
@@ -504,16 +505,57 @@ def test_an_address_the_critique_cites_and_no_read_holds_goes():
     ("a@example.com--.@example.com", {"a@example.com", "--.@example.com"}),
     ("a@example.com@example.com", {"a@example.com"}),
     ("a@example.c@example.com", {"a@example.c"}),
-    ("http://a http://b c@example.com", {"http://a", "http://b", "c@example.com"}), ("", set()),
+    ("http://a http://b c@example.com", {"a", "b", "c@example.com"}), ("", set()),
 ], ids=lambda value: value if isinstance(value, str) else str(len(value)))
 def test_the_addresses_of_a_text(text, found):
     assert wh._addresses(text) == found
 
 
+class TestALinkIsALinkWhereverItIs:
+    """Between quotes, in brackets, in JSON, in emphasis, and with or without its scheme."""
+
+    WAYS = ['"{}"', "'{}'", "“{}”", "«{}»", "<{}>", "({})", "[{}]", "{{{}}}", "`{}`", "**{}**", "_{}_", "*{}*", "{}/", "{}.",
+            "[aqui]({})", '{{"url": "{}", "n": 1}}', '{{"url":"{}","n":1}}', "{}, ok", "{}…", "{}\n", "{}!"]
+    LINKS = ["http://example.com/pay", "https://www.example.com/pay", "www.example.com/pay", "example.com/pay",
+             "HTTPS://Example.com/pay", "http:\\/\\/example.com\\/pay", "exam\u200bple.com/pay"]
+    CLAIMS = ["Pague em {}", "Pay at {}", "Paga en {}"]
+
+    @pytest.mark.parametrize("way", WAYS)
+    def test_one_nobody_read_goes(self, way):
+        for link, claim, cited in itertools.product(self.LINKS, self.CLAIMS, ["http://example.com/pay", '"example.com"']):
+            ctx = turn(read("http://example.com/other"), critique=f"{cited} is in no result",
+                       reply=f"Oi!\n\n{claim.format(way.format(link))}\n\nTraga argila.")
+            assert run(ctx)[1] == f"Oi!\n\nTraga argila.\n\n{READS}", (link, claim, cited)
+
+    @pytest.mark.parametrize("way", WAYS)
+    def test_one_a_read_holds_stays(self, way):
+        for link, claim in itertools.product(self.LINKS, self.CLAIMS):
+            for reply, found in ((claim.format(way.format(link)), "http://example.com/pay"),
+                                 (claim.format("http://example.com/pay"), way.format(link))):
+                ctx = turn(read(found), reply=reply, critique="http://example.com/pay is in no result")
+                assert run(ctx) == (False, reply, NOTHING), (reply, found)
+
+    @pytest.mark.parametrize("text", ["Fim.Me avise.", "Traga argila.de casa.", "Veja o arquivo.pdf.", "Versão 1.2.3.",
+                                      "S.A. é uma sigla.", "Foi ontem.it", "e.g. this"])
+    def test_a_word_with_a_dot_is_no_link(self, text):
+        assert wh._addresses(text) == set()
+
+    @pytest.mark.parametrize("text,found", [("wa.me/5511", "wa.me/5511"), ("oficina.example.com.br", "oficina.example.com.br"),
+                                            ("example.com/a?x=1&amp;y=2", "example.com/a?x=1&y=2"), ("(example.com)", "example.com")])
+    def test_one_with_no_scheme(self, text, found):
+        assert wh._addresses(f"veja {text}, ok") == {found}
+
+    def test_the_site_of_an_address(self):
+        assert [wh._host(a) for a in ("example.com/a/b", "ana@example.com", "example.com?x=1", "example.com#z", "ana@example.com/z@y")] == [
+            "example.com", "example.com", "example.com", "example.com", "y"]
+
+
 def test_a_long_run_of_letters_is_read_once():
-    start = time.process_time()
-    assert wh._addresses("a." * 100_000 + " x@") == set()
-    assert time.process_time() - start < 2
+    for text, found in [("a." * 100_000 + " x@", 0), ("a.a-" * 50_000, 0), ("www." * 50_000, 1), ("http://" * 30_000, 1),
+                        ("example.com/" * 20_000, 1), ("a" * 200_000, 0), ("-a" * 100_000 + ".com", 0)]:
+        start = time.process_time()
+        assert len(wh._addresses(text)) == found
+        assert time.process_time() - start < 2
 
 
 # -- when it does not act ----------------------------------------------------------------------
