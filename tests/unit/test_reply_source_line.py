@@ -110,7 +110,7 @@ def facts(**changes):
     ("title_reads_as_claim", {"ctx": consulted(shown(("d1", "What will go")))}),
     ("title_reads_as_claim", {"use": rule(affirms_send=lambda line, lang: None)}),
     ("title_reads_as_claim", {"use": rule(promises_send=lambda line, lang: 0)}),
-], ids=str)
+], ids=lambda value: value if isinstance(value, str) else "+".join(value))
 def test_every_reason_to_leave_the_line_out(reason, change, caplog):
     caplog.set_level(logging.DEBUG)
     assert decide(**change) == (f"skipped:{reason}", "")

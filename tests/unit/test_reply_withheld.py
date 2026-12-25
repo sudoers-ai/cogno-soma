@@ -431,7 +431,7 @@ def test_an_address_the_critique_cites_and_no_read_holds_goes():
     ("a@example.com@example.com", {"a@example.com"}),
     ("a@example.c@example.com", {"a@example.c"}),
     ("http://a http://b c@example.com", {"http://a", "http://b", "c@example.com"}), ("", set()),
-], ids=str)
+], ids=lambda value: value if isinstance(value, str) else str(len(value)))
 def test_the_addresses_of_a_text(text, found):
     assert wh._addresses(text) == found
 
