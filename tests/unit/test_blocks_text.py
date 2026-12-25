@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import ast
+import inspect
 import re
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -9,7 +11,7 @@ from pathlib import Path
 import pytest
 from cogno_anima.security import prompt_guard
 
-from cogno_soma.blocks import _text
+from cogno_soma.blocks import _text, arc, next_step
 from cogno_soma.blocks.split import Block
 from tests.unit import _blocks_kit as kit
 
@@ -91,3 +93,17 @@ def test_a_field_with_no_placeholder_is_plain_text_and_a_blank_one_is_refused():
     with pytest.raises(ValueError) as caught:
         _Wording(line="a private sentence {x")
     assert "private" not in str(caught.value) and caught.value.__cause__ is None
+
+
+def test_no_language_is_a_default_of_the_package():
+    """The words of a language are the caller's choice: a lexicon is a required argument, so a
+    conversation in another language is never read with the wrong one in silence."""
+    required = inspect.Parameter.empty
+    for function, name in ((arc.asserted, "words"), (arc.ArcChecker, "words"), (arc.fold_turn, "words"),
+                           (next_step.detect_hooks, "dates")):
+        assert inspect.signature(function).parameters[name].default is required
+    for path in sorted(Path(_text.__file__).parent.glob("*.py")):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.arguments):
+                used = [ast.unparse(d) for d in (*node.defaults, *node.kw_defaults) if d is not None]
+                assert not [d for d in used if "PORTUGUESE" in d], f"{path.name}:{node}"

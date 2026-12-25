@@ -18,8 +18,9 @@ exchange at a time: which questions were asked, which were ANSWERED and in what 
 is still waiting. The state is plain JSON for the host to persist, and the stamp puts it in front
 of a model, so that the next turn does not ask what was already answered.
 
-The arc, its questions and every sentence of the stamp belong to the application: they are
-parameters, with no default. ``fold`` is the one accent fold of the deployment
+The arc, its questions, every sentence of the stamp and the words of the language (which ones
+deny, :class:`ClauseWords`) belong to the application: they are parameters, with no default.
+:data:`PORTUGUESE` is there to be passed. ``fold`` is the one accent fold of the deployment
 (``cogno_engram.textfold.fold`` is one).
 """
 
@@ -56,7 +57,8 @@ class ClauseWords:
             raise ValueError("ClauseWords needs at least one negation, and no blank word")
 
 
-#: Portuguese, with and without its accents. LANGUAGE data: it stays in Portuguese to work.
+#: Portuguese, with and without its accents, for a caller to pass: no function takes it by itself.
+#: LANGUAGE data: it stays in Portuguese to work.
 PORTUGUESE = ClauseWords(("nao", "não", "nunca", "jamais"), ("mas", "porem", "porém", "entretanto"))
 
 _PUNCTUATION = r"[.!?;,:]"
@@ -66,7 +68,7 @@ def _words_re(words: "tuple[str, ...]") -> str:
     return r"\b(?:%s)\b" % "|".join(re.escape(w) for w in words)
 
 
-def asserted(low: str, phrase: str, *, words: ClauseWords = PORTUGUESE) -> bool:
+def asserted(low: str, phrase: str, *, words: ClauseWords) -> bool:
     """Did ``low`` ASSERT ``phrase``, rather than deny it?
 
     A plain substring test scores the correct refusal as a violation: "we do not repair engines"
@@ -183,7 +185,7 @@ class ArcReport:
 class ArcChecker:
     """Score a session against an :class:`Arc`. It reports; it decides nothing."""
 
-    def __init__(self, arc: Arc, *, fold: Fold, words: ClauseWords = PORTUGUESE) -> None:
+    def __init__(self, arc: Arc, *, fold: Fold, words: ClauseWords) -> None:
         self.arc = arc
         self._fold = fold
         self._words = words
@@ -292,8 +294,8 @@ def _plain(value: Any, part: str) -> dict:
 
 def fold_turn(arc: Arc, state: "Optional[Mapping[str, Any]]", contact_text: str, reply_text: str,
               *, turn: int, questions: Sequence[Question], answer_chars: int, fold: Fold,
-              volunteered: Sequence[Volunteered] = (), dodged: bool = False,
-              words: ClauseWords = PORTUGUESE, max_numbers: int = MAX_NUMBERS,
+              words: ClauseWords, volunteered: Sequence[Volunteered] = (), dodged: bool = False,
+              max_numbers: int = MAX_NUMBERS,
               max_number_chars: int = MAX_NUMBER_CHARS) -> dict:
     """Fold one exchange into the state. Pure: returns a NEW dict, plain JSON.
 

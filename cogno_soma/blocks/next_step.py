@@ -29,7 +29,8 @@ from cogno_soma.blocks.split import NameForm, inline
 HOOK_COMPANY = "company"
 HOOK_SCHEDULE = "schedule"
 
-#: What counts as a DATE in a value, in Portuguese and already folded. LANGUAGE data. Conservative
+#: What counts as a DATE in a value, in Portuguese and already folded, for a caller to pass: the
+#: detector has no language of its own. LANGUAGE data. Conservative
 #: on purpose: each form can only be a date or a time, and none is a word that appears alone in
 #: prose. "por semana" (a frequency) is not one; "proxima semana" (a moment) is.
 PORTUGUESE_DATES = re.compile("|".join((
@@ -75,7 +76,7 @@ def company_candidates(items: "Iterable[Mapping[str, object]]", *,
 
 def detect_hooks(items: "Iterable[Mapping[str, object]]", *, registered: Collection[str],
                  company_asks: Collection[str], fold: "Callable[[str], str]",
-                 dates: "re.Pattern[str]" = PORTUGUESE_DATES,
+                 dates: "re.Pattern[str]",
                  search_name: "Optional[SearchName]" = None) -> "tuple[Hook, ...]":
     """What this summary offers, in the order it should be proposed: a company first, since there
     is nobody to schedule for without one.
@@ -84,7 +85,8 @@ def detect_hooks(items: "Iterable[Mapping[str, object]]", *, registered: Collect
     equal name, or the one the host's ``search_name`` is sure of (``cogno_soma.blocks._names``).
     It is required: a caller that could not read its list says so with an empty one, and the
     wording of the block has to send the model to check. ``company_asks`` are the words, folded,
-    that make a QUESTION one about the company; that row is then never read for a date."""
+    that make a QUESTION one about the company; that row is then never read for a date. ``dates``
+    is what a date looks like in the language of the summary, folded."""
     known = list(dict.fromkeys(n for n in (str(r or "").strip() for r in registered or ()) if n))
     companies: "list[Hook]" = []
     schedule: "list[Hook]" = []

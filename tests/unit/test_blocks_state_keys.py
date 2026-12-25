@@ -78,7 +78,7 @@ def test_an_arc_goes_from_one_turn_to_the_next():
     assert "- waiting for: how big the field is" in stamp
     assert arc.render_arc_stamp({"asked": {"crop": 1}}, questions=kit.QUESTIONS, wording=kit.ARC) != ""
     after = arc.fold_turn(PLAN, stored, "20 acres", "Good.", turn=2, questions=kit.QUESTIONS,
-                          answer_chars=80, fold=kit.fold)
+                          answer_chars=80, fold=kit.fold, words=arc.PORTUGUESE)
     assert after["asked"] == {"crop": 1} and after["acts"]["greet"] == 1 and after["turn"] == 2
     assert after["answered"] == {"crop": "maize", "area": "20 acres"}
     assert after["numbers"] == ["20", "40"] and "pending" not in after
@@ -120,7 +120,8 @@ def _stamp(state):
 
 
 def _fold(state):
-    return arc.fold_turn(PLAN, state, "", "", turn=1, questions=(), answer_chars=9, fold=kit.fold) == {
+    return arc.fold_turn(PLAN, state, "", "", turn=1, questions=(), answer_chars=9, fold=kit.fold,
+                         words=arc.PORTUGUESE) == {
         "asked": {}, "answered": {}, "acts": {}, "numbers": [], "turn": 1}
 
 

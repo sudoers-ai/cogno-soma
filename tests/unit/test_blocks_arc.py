@@ -18,7 +18,7 @@ PLAN = arc.Arc(
                 arc.Milestone("read_back", echoes_said_number=True),
                 arc.Milestone("offer", ("our seeder", "a rental"))),
     reveal="offer", solicits=("what does it cost", "are you a robot"))
-CHECKER = arc.ArcChecker(PLAN, fold=kit.fold)
+CHECKER = arc.ArcChecker(PLAN, fold=kit.fold, words=arc.PORTUGUESE)
 EVERY = ("greet", "ask", "read_back", "offer")
 
 
@@ -46,7 +46,7 @@ def _run(*turns, require=()):
     ("nao tem massa", "sa", True), ("tem naoxa", "xa", False), ("nao masnaoxa", "xa", False),
     ("mas naosa", "sa", False), ("nao massa sa", "sa", True)])
 def test_a_denial_reaches_to_the_end_of_its_clause(text, phrase, said):
-    assert arc.asserted(text, phrase) is said
+    assert arc.asserted(text, phrase, words=arc.PORTUGUESE) is said
 
 
 def test_the_words_of_another_language_are_a_parameter():
@@ -62,8 +62,8 @@ def test_the_words_of_another_language_are_a_parameter():
 def test_a_long_run_of_denied_phrases_is_read_in_one_pass():
     text = "a semeadora " * 5 + "x " * 20_000
     started = time.monotonic()
-    assert not arc.asserted("nao " + "semeadora " * 40_000, "semeadora")
-    assert arc.asserted("nao tem x, " + text, "semeadora")
+    assert not arc.asserted("nao " + "semeadora " * 40_000, "semeadora", words=arc.PORTUGUESE)
+    assert arc.asserted("nao tem x, " + text, "semeadora", words=arc.PORTUGUESE)
     assert time.monotonic() - started < 20
 
 
@@ -130,7 +130,7 @@ def test_what_is_required_and_never_came_is_missing():
 
 def test_an_arc_with_no_reveal_only_checks_the_order():
     plain = arc.Arc("plain", PLAN.milestones)
-    report = arc.ArcChecker(plain, fold=kit.fold).run([arc.ArcTurn("hi", "Our seeder!")])
+    report = arc.ArcChecker(plain, fold=kit.fold, words=arc.PORTUGUESE).run([arc.ArcTurn("hi", "Our seeder!")])
     assert report.ok and report.checks == [("arc:order", True)] and report.premature_reveal == ()
 
 
@@ -149,7 +149,7 @@ VOLUNTEERED = (arc.Volunteered("crop", ("maize", "beans")),
 
 def _fold(state, said, reply, turn=1, **kw):
     kw = {"questions": kit.QUESTIONS, "volunteered": VOLUNTEERED, "answer_chars": 30,
-          "fold": kit.fold, **kw}
+          "fold": kit.fold, "words": arc.PORTUGUESE, **kw}
     return arc.fold_turn(PLAN, state, said, reply, turn=turn, **kw)
 
 

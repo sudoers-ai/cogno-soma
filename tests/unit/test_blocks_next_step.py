@@ -11,9 +11,12 @@ from tests.unit import _blocks_kit as kit
 ASKS = ("company", "empresa")
 
 
-def _detect(*rows, registered=(), **kw):
+DATES = ns.PORTUGUESE_DATES
+
+
+def _detect(*rows, registered=(), dates=DATES, **kw):
     return ns.detect_hooks([{"ask": a, "value": v} for a, v in rows], registered=registered,
-                           company_asks=ASKS, fold=kit.fold, **kw)
+                           company_asks=ASKS, fold=kit.fold, dates=dates, **kw)
 
 
 def test_a_company_comes_first_and_a_date_after():
@@ -55,9 +58,9 @@ def test_what_is_a_date(value, found):
 
 def test_rows_that_are_no_rows_are_skipped():
     items = [3, None, {"ask": "Company?"}, {"value": None}, {"value": "dia 5"}]
-    assert ns.detect_hooks(items, registered=None, company_asks=ASKS, fold=kit.fold) == (
+    assert ns.detect_hooks(items, registered=None, company_asks=ASKS, fold=kit.fold, dates=DATES) == (
         ns.Hook("schedule", "dia 5", ""),)
-    assert ns.detect_hooks(None, registered=(), company_asks=ASKS, fold=kit.fold) == ()
+    assert ns.detect_hooks(None, registered=(), company_asks=ASKS, fold=kit.fold, dates=DATES) == ()
 
 
 def test_the_candidates_are_known_before_the_register_is_read():
