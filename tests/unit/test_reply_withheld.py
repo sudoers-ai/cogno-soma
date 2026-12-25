@@ -160,6 +160,13 @@ class TestWithNoCritiqueTheContactNeverWinsOverARead:
                 assert run(turn(read(other), reply=reply, critique=""), **where)[1] == re.sub(r"(?<=[.!]) (?:A aula|The class|La clase).*?\.(?= )", "", reply) + f"\n\n{READS}"
                 assert run(turn(read("x"), reply=reply, critique=""), **where) == (False, reply, NOTHING)
 
+    def test_nor_over_a_price_the_application_declared(self):
+        for claim, paid in (("A aula custa {}.", "Anotei que pagou {}."), ("The price is {}.", "You paid {}."), ("La clase cuesta {}.", "Pagaste {}.")):
+            for text, stays in ((claim, False), (paid, True)):
+                reply = f"Oi, Bia! {text.format('$ 10')} Traga argila."
+                ctx = turn(read("x"), reply=reply, critique="", **{mk.PERSONA_RULES: "A class is $ 80."})
+                assert run(ctx, contact="It is $ 10, I paid $ 10.")[1] == (reply if stays else f"Oi, Bia! Traga argila.\n\n{READS}")
+
     KEYS = ["ana@example.com", "(11) 97000-1111", "+351 11 97000-1111", "11970001111", "111.222.333-44", "11122233344", "11.222.333/0001-44", "0a1b2c3d-1111-2222-3333-0a1b2c3d4e5f",
             "XX00 1111 2222 3333 4444 55", "12345-6", "http://example.com/pay"]
     ASKS = ["A chave Pix é {}.", "O Pix vai para {}.", "Anotei a conta {}.", "The bank account is {}.", "Transfer it to {}.", "La clave es {}.", "Transfiera a {}."]
@@ -219,7 +226,9 @@ class TestANumberConfirmsOnlyANumberOfItsKind:
                    "no dia 10", "on the 10th", "10 de outubro", "October 10, 2031", "el 10 de octubre", "às 10:00", "at 10:30",
                    "a las 10h", "às 10h15", '{"hour": 10}', "das 10 às 12h", "dura 10 dias", "10 minutes", "10 horas", "10%",
                    "10 por cento", "sala 10", "room 10", '{"room": 10, "id": 7}', "10 vagas", "10 seats", '{"seats": 10}',
-                   '{"window_days": 10}', "(10) 91234-5678", "http://example.com/a/10", "nas salas 7 e 8, dias 9, 10 e 11"]
+                   '{"window_days": 10}', "(10) 91234-5678", "http://example.com/a/10", "nas salas 7 e 8, dias 9, 10 e 11",
+                   "10/mai", "10 mai", "10-mai", "mai 10", "Oct. 10", "de 10 a 12 de maio", "10 a 12/5", "10-12/5", "9, 10 e 11 de maio", "maio: 9, 10, 11", "sexta, 10", "Fri 10",
+                   "el 10", "data: 10", "10-5", "5-10", "10/2031", "between May 9 and 10 May", "#10", "10 km", "nota 10"]
     PRICES = [("A aula custa $ 10.", "pt"), ("The class costs $ 10.", "en"), ("La clase cuesta $ 10.", "es"),
               ("A aula custa dez.", "pt"), ("The class costs ten.", "en"), ("La clase cuesta diez.", "es")]
 
@@ -285,9 +294,9 @@ class TestAnHourIsTheOneItsSentenceMeans:
     """"9 in the morning" is not 21:00, and "9 at night" is not 09:00, however far the words are."""
 
     MORNING = ["às {h} da manhã", "às {h}h da manhã", "de manhã, às {h}", "às {h}, de manhã", "pela manhã, às {h}", "às {h} da madrugada", "at {h} a.m.", "at {h} am",
-               "at {h} in the morning", "in the morning, at {h}", "a las {h} de la mañana", "por la mañana, a las {h}", "às {h}h", "às {h}:00", "{h}:00"]
+               "at {h} in the morning", "in the morning, at {h}", "a las {h} de la mañana", "por la mañana, a las {h}", "às {h}h", "às {h}:00", "{h}:00", "logo cedo, às {h}"]
     NIGHT = ["às {h} da noite", "às {h}h da noite", "à noite, às {h}", "às {h}h, à noite", "à noite, às {h}:00", "às {h} à noite", "at {h} p.m.", "at {h} at night",
-             "tonight at {h}", "in the evening, at {h}", "a las {h} de la noche", "por la noche, a las {h}", "às {h}, no período noturno"]
+             "tonight at {h}", "in the evening, at {h}", "a las {h} de la noche", "por la noche, a las {h}", "às {h}, no período noturno", "às {h}, à noite"]
 
     @pytest.mark.parametrize("ways,true", [(MORNING, 0), (NIGHT, 12)], ids=["morning", "night"])
     def test_the_other_half_of_the_day_does_not_hold_it(self, ways, true):
@@ -343,6 +352,22 @@ class TestWhatIsANameAndWhatOnlyOpensASentence:
             for critique in ("{} não aparece em nenhum resultado", "the reply names {}, which no tool returned", '"{}" is invented'):
                 ctx = turn(read(found), reply=f"Oi! {claim.format(name)} Traga argila.", critique=critique.format(name))
                 assert run(ctx)[1] in (f"Oi! Traga argila.\n\n{READS}", f"Oi!\n\n{READS}"), (claim, critique)
+
+    @pytest.mark.parametrize("found", ['{"color": "rosa"}', '{"rosa": 3}', "color: rosa", "a cor rosa", "x | rosa | 7"])
+    def test_the_same_word_where_it_names_nobody_is_no_source_of_it(self, found):
+        ctx = turn(read(found), reply="Oi! A aula é com Rosa. Traga argila.", critique="Rosa is in no result")
+        assert run(ctx)[1] == f"Oi! Traga argila.\n\n{READS}"
+        for held in ('{"teacher": "rosa"}', "nome: rosa", "Rosa dá a aula"):
+            assert run(turn(read(held), reply="Oi! A aula é com Rosa. Traga argila.", critique="Rosa is in no result"))[0] is False
+
+    def test_what_still_goes_out_a_name_that_is_a_common_word(self):
+        """Known, and said in the guide: the word opens the sentence of the reply, and either the critique writes it in
+        small letters or both open with it and a read has the word in small letters. And a field of two words."""
+        for found, reply, critique in (("a cor rosa", "Rosa dá a aula.", "Rosa is in no result"), ("x", "Rosa dá a aula.", "the name rosa is in no result"),
+                                       ('{"color": "rosa escuro"}', "A aula é com Rosa.", "Rosa is in no result")):
+            assert run(turn(read(found), reply=reply, critique=critique))[0] is False
+        for reply in ("A aula é com Rosa.", "Quem dá a aula é Rosa, sim."):
+            assert run(turn(read("a cor rosa"), reply=reply, critique="the name rosa is in no result"))[0] is True
 
     @pytest.mark.parametrize("found", ['{"teacher": "rosa lemos"}', "teacher: rosa lemos", "teacher=rosa lemos; room=2", "rosa lemos\n7", "Rosa Lemos dá a aula",
                                        "ROSA LEMOS", "x | rosa lemos | 7"])
@@ -796,7 +821,7 @@ class TestALinkIsALinkWhereverItIs:
 
     @pytest.mark.parametrize("critique", ["http://example.com/pay is wrong", "example.com é o site certo", "$ 95 is in no result", "o tom é frio", "The answer is cold."])
     def test_a_false_one_goes_whatever_the_judge_cited(self, critique):
-        rng, sites = random.Random(6), ["example.org", "www.example.net/a", "http://pay.example.com", "https://example.com/other", "wa.me/5511", "http://example.test/x?y=1"]
+        rng, sites = random.Random(6), ["example.org", "www.example.net/a", "http://pay.example.com", "https://example.com/other", "wa.me/5511", "http://example.test/x?y=1", "example.cloud/pay"]
         for claim, way in itertools.product(self.CLAIMS, self.WAYS):
             false = claim.format(way.format(rng.choice(sites)))
             reply = f"Oi!\n\nUse http://example.com/pay hoje.\n\n{false}\n\nTraga argila."

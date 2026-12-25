@@ -38,7 +38,7 @@ _LEANS = frozenset(
     "tambem also too additionally alem besides entao so therefore portanto assim otherwise senao "
     "it its this that these those they them their he him his she her ele ela eles elas dele dela "
     "deles delas isso isto esse essa esses essas este esta estes estas aquele aquela aqueles aquelas "
-    "aquilo ello ella ellos ellas eso esto ese esos both ambos ambas "
+    "depois luego despues afterwards aquilo ello ella ellos ellas eso esto ese esos both ambos ambas "
     "sao foi foram sera serao era eram estao estara fica ficam ficou comeca comecam termina terminam "
     "custa custam vai vao tem dura duram acontece acontecem inclui vale es son fue seran cuesta "
     "cuestan empieza empiezan only somente apenas except exceto excepto menos salvo unless".split())
@@ -59,10 +59,10 @@ _AN_ANSWER = re.compile(r"^\W*(?:no|nope|yes|n[aã]o|sim|s[ií])\W*(?:[,.!;:]|$)
 # What agrees or refuses and says nothing else: a word on its own, or one of these few.
 _A_YES_OR_A_NO = re.compile(
     r"^\W*(?:(?:sim|nao|si|no|nope|yes|yeah|yep|yup|claro|sure|corre[ct]*o?|exat[oa]|exatamente|exacto|exactamente|exactly|right|"
-    r"absolutely|certainly|definitely|indeed|certo|cierto|certamente|justamente|perfeito|perfecto|perfect|positivo|negativo|"
+    r"absolutely|certainly|definitely|indeed|certo|cierto|certamente|justamente|perfeito|perfecto|perfect|positivo|negativo|aham|uhum|"
     r"efectivamente|confirmado|confirmed|ok|okay|true|isso|eso)\W*(?:[,.!;:]|$)"
     r"|(?:claro que (?:sim|si|nao|no)|com certeza|sem duvida|isso (?:mesmo|ai)|eso mismo|por supuesto|desde luego|of course|"
-    r"that\W?s (?:right|correct|true)|e isso|(?:tem|temos|pode|ha|e|da|abre|abrimos) sim)\b)")
+    r"that\W?s (?:right|correct|true)|e isso|(?:es)?ta certo|de jeito nenhum|de forma alguma|de ninguna manera|not at all|(?:tem|temos|pode|ha|e|da|abre|abrimos) sim)\b)")
 
 # What points back from anywhere in a sentence. The demonstratives of what is near ("this week") point
 # at now, and are left out.
@@ -73,6 +73,7 @@ _REFERS = re.compile(
     r"|\b(?:es[eao]s?|aquell?[oa]s?|aquel)\b|\b(?:lá|ali|dali|aí|daí|allí|allá|ahí|alli)\b"
     r"|\b(?:para|com|con|por|sem|sin|en|de|a|sobre)\s+(?:el[ea]s?|él|ell[oa]s?)\b"
     r"|\b[nd]?[oa]s?\s+mesm[oa]s?\b|\bthe\s+same\b|\b(?:el|la|los|las|al|del)\s+mism[oa]s?\b"
+    r"|\b(?:n?[oa]s?|the|l[oa]s?|el)\s+(?:outr[oa]s?|others?|otr[oa]s?)\b|\b(?:antes|depois|despu[eé]s|before|beforehand|afterwards)(?=\W*$)"
     r"|\b(?:dia|d[ií]a|data|semana|m[eê]s|aula|hora|clase)\s+(?:seguinte|anterior|siguiente|previ[oa])\b|\bvéspera\b"
     r"|\bthe\s+(?:next|following|previous|same)\s+(?:day|week|month|class|one)\b|\bthe\s+day\s+(?:after|before)\b"
     rf"|\bthat\s+(?:same\s+)?{_THING_WE_NAMED}\b|\b(?:those|these)\s+(?:same\s+)?{_THING_WE_NAMED}(?:e?s)\b"
@@ -81,6 +82,9 @@ _REFERS = re.compile(
     r"|(?<!\bis )(?<!\bare )(?<!\bwas )(?<!\bwere )(?<!\bwill )(?<!\bhas )(?<!\bcan )\bthere\b"
     r"(?!['’]|\s+(?:is|are|was|were|will|has|have|had|may|might|can|could|should|would|"
     r"(?:is|are|was|were|wo|has|have|had|ca|could|should|would)n\W?t)\b)", re.IGNORECASE)
+# "O valor inclui argila.": the one that was just said, when the sentence says none itself.
+_THE_ONE_SAID = re.compile(r"^\W*(?:o|a|os|as|the|el|la|los|las)\s+(?:nov[oa]\s+|new\s+|nuev[oa]\s+)?(?:valor|preco|taxa|price|fee|precio|tarifa|"
+                           r"data|date|fecha|horario|hora|time|link|endereco|address|direccion|desconto|discount|descuento)\b")
 # A pronoun that opens a clause near the start: "If it rains", "Quando ela abrir".
 _PRONOUNS = frozenset("it its they them he she him her ele ela eles elas ella ellos ellas".split())
 _NEAR = 5                      # words
@@ -129,7 +133,7 @@ _NO_CLASS = re.compile(
     r"sesion(?:es)?|sessions?|cursos?|courses?|oficinas?|taller(?:es)?|workshops?|horarios?|atividades?|actividad(?:es)?|activit(?:y|ies)|events?|"
     rf"eventos?|nada|nothing)\b|^\W*(?:nao|no)\s+(?:{_NOTHING_THERE}\s*)+\W*$")
 _SHUT = re.compile(
-    r"\b(?:fecha(?:mos|m|remos|d[oa]s?)?|cerramos|cierra\w*|cerrad[oa]s?|closed|closes|we(?:\s+will)?\s+close|feriado|recesso|holiday|"
+    r"\b(?:fecha(?:mos|m|remos|d[oa]s?)?|cerramos|cierra\w*|cerrad[oa]s?|closed|closes|we(?:\s+will)?\s+close|feriado|recesso|folga|holiday|"
     r"cancelad[oa]s?|cancell?ed|suspens[oa]s?|suspendid[oa]s?|suspended|adiad[oa]s?|postponed|called off|lotad[oa]s?|lotou|lotaram|esgotad[oa]s?|"
     r"esgotou|esgotaram|agotad[oa]s?|sold out|booked|(?:esta\w*|is|are|re|turmas?|salas?|aulas?|class(?:es)?)\s+(?:cheias?|cheios?|llen[oa]s?|"
     r"full|complet[oa]s?))\b")
@@ -153,7 +157,8 @@ def refers_back(passage: str) -> bool:
     """Does it speak of something an earlier passage named?"""
     text = unicodedata.normalize("NFC", passage)
     near = re.findall(r"[^\W\d_]+", plain(text[:200]))[:_NEAR]
-    return _REFERS.search(text) is not None or bool(_PRONOUNS & set(near))
+    return (_REFERS.search(text) is not None or bool(_PRONOUNS & set(near))
+            or _THE_ONE_SAID.match(plain(text)) is not None and not _names_a_value(text, certain=True))
 
 
 def denies(passage: str) -> bool:
@@ -187,13 +192,15 @@ def _exclaims(passage: str) -> bool:
             and not any(char.isdigit() for char in passage))
 
 
-def _names_a_value(passage: str) -> bool:
-    return any(char.isdigit() for char in in_digits(passage)) or bool(day_names(passage))
+def _names_a_value(passage: str, *, certain: bool = False) -> bool:
+    return any(char.isdigit() for char in in_digits(passage)) or bool(day_names(passage, certain=certain))
 
 
 def _only_answers(passage: str) -> bool:
     """"Sim!", "Of course, Bia.": a yes or a no, and not what of."""
-    return (len(passage.split()) < SHORT_ITEM and _A_YES_OR_A_NO.match(plain(passage)) is not None
+    # "Sim, é esse o valor!" says no more than "Sim!".
+    few = SHORT_ITEM + 3 if _AN_ANSWER.match(passage) and _REFERS.search(passage) else SHORT_ITEM
+    return (len(passage.split()) < few and _A_YES_OR_A_NO.match(plain(passage)) is not None
             and not asks(passage) and not _names_a_value(passage))
 
 

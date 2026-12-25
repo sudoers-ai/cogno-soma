@@ -17,6 +17,9 @@ PAIRS = [
                                "No dia seguinte abrimos cedo.", "Depois disso o forno esfria.", "O forno também descansa então, nesse mesmo dia."]),
     ("en", "5/10 is a holiday.", ["That day we do not open.", "We do not open that day.", "The kiln rests on that date.", "Until then the room is open.",
                                   "The day after we open early.", "Then we open again.", "We clean the kiln on the same day."]),
+    ("pt", "O kit custa 5/10.", ["O valor inclui argila.", "O preço cai na segunda compra.", "Depois volta ao normal.", "Chegue um pouco antes.", "Ainda tem na outra."]),
+    ("en", "The kit is 5/10.", ["The price includes clay.", "The fee covers the kiln.", "Afterwards it goes up."]),
+    ("es", "El kit cuesta 5/10.", ["El precio incluye arcilla.", "Después vuelve a subir."]),
     ("es", "El 5/10 es feriado.", ["Ese día no abrimos.", "No abrimos ese día.", "En esa fecha descansa el horno.", "Al día siguiente abrimos temprano.",
                                    "El horno descansa ese mismo día."]),
     ("pt", "A turma fica na sala 5/10.", ["Nela não há pia.", "Lá não há pia.", "O grupo se encontra lá.", "Não há pia ali.", "O grupo vai para ela cedo.",
@@ -79,7 +82,7 @@ class TestASentenceThatRefersBackSharesTheFateOfWhatItRefersTo:
 
 
 class TestAYesWithNothingElseToSayGoesWithWhatItAgreedTo:
-    YES = ["Sim!", "Sim.", "Claro!", "Com certeza!", "Isso mesmo!", "Exatamente, Bia!", "Não!", "Yes!", "Of course!", "Sure.", "That's right!", "Temos sim!", "Nope.",
+    YES = ["Sim!", "Sim.", "Claro!", "Com certeza!", "Isso mesmo!", "Exatamente, Bia!", "Não!", "Yes!", "Of course!", "Sure.", "That's right!", "Temos sim!", "Nope.", "Aham!", "Tá certo!", "Sim, é esse o valor!", "De jeito nenhum!", "Not at all!",
            "¡Sí!", "Claro que sí.", "¡Por supuesto!", "Correcto."]
     SAID = ["Custa $ 95.", "A aula é às 14h.", "It costs $ 95.", "The class is at 14h.", "Cuesta $ 95.", "La clase es a las 14h."]
 

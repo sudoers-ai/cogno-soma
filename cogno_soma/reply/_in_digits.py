@@ -133,7 +133,7 @@ _HOUR_OF_THE_DAY = re.compile(
     rf"(?:\s?h(?:oras?|ours?|rs?)?\b)?(?:\s+em\s+ponto|\s+o'?clock)?\s*{_PERIOD}", re.IGNORECASE)
 _AT_AN_HOUR = re.compile(
     r"\b(às|à|at|a\s+las|until)\s+(\d{1,2})(?:\s*h(?:oras?|ours?|rs?)?\b)?(?:\s+(?:e|y)\s+(\d{1,2}))?(?:\s+o'?clock)?"
-    r"(?=[.,;!?)]?(?:\s*$|\s*\n|\s+(?:(?:da|de|do|e|em|na|no|com|para|pra|on|in|for|and|with|hoje|"
+    r"(?=,\s|[.,;!?)]?(?:\s*$|\s*\n|\s+(?:(?:da|de|do|e|em|na|no|com|para|pra|on|in|for|and|with|hoje|"
     r"amanh[aã]|today|tomorrow)\b|(?-i:[A-ZÀ-Þ]))))", re.IGNORECASE)
 _NOON = re.compile(r"\b(?:meio[\s-]dia|noon|midday|mediod[ií]a)\b(?P<half>\s+e\s+(?:meia?|30)\b)?",
                    re.IGNORECASE)
@@ -327,7 +327,7 @@ def in_digits(text: str) -> str:
 
 # The part of the day a text names away from its hour ("de manhã, às 9"). "Mañana" on its own is tomorrow,
 # "mais tarde" is later, and "boa noite" is a greeting.
-_A_MORNING = (r"(?:a\.\s?m\b\.?|(?<!good )mornings?\b|manh[aã]s?\b|madrugadas?\b|matutin[oa]s?\b|dawn\b|"
+_A_MORNING = (r"(?:a\.\s?m\b\.?|(?<!good )mornings?\b|manh[aã]s?\b|(?:logo|bem)\s+cedo\b|madrugadas?\b|matutin[oa]s?\b|dawn\b|"
               r"(?:de|por|en|a|cada)\s+la\s+ma[nñ]ana\b|(?:esta|cada)\s+ma[nñ]ana\b)")
 _A_LATER_PART = (r"(?:p\.\s?m\b\.?|pm\b|(?<!good )(?:afternoon|evening|night)s?\b|tonight\b|vespertin[oa]s?\b|"
                  r"no[ct]*turn[oa]s?\b|(?<!boa )(?<!meia[ -])(?<!buena )(?<!media )no(?:ite|che)\b|"
@@ -369,19 +369,30 @@ _TIME_UNIT = (r"(?:h|hs|hrs?|horas?|hours?|min|mins|minutos?|minutes?|segundos?|
               r"semanas?|weeks?|m[eê]s(?:es)?|months?|anos?|a[nñ]os?|years?)\b")
 _THING = (r"(?:salas?|rooms?|quartos?|habitaci[oó]n|classrooms?|andar|piso|floor|mesas?|tables?|assentos?|asientos?|"
           r"seats?|ids?|c[oó]digo|code|n[uú]mero|number|p[aá]ginas?|pages?|lote|turmas?|groups?|grupos?|vagas?|"
-          r"spots?|cupos?|lugares|alunos?|alumnos?|students?|pessoas?|personas?|people)")
+          r"spots?|cupos?|lugares|alunos?|alumnos?|students?|pessoas?|personas?|people|item|itens|notas?|idades?|age|edad|"
+          r"n[ií]vel|level|km|kg|cm|ml|litros?|liters?|metros?|meters?|x|vezes|veces|times)")
 _A_DAY = r"(?:0?[1-9]|[12]\d|3[01])(?!\d)"
 # A key whose name ends in what it counts ("window_days", "roomId"), and one that is a part of a date
 # or an hour on its own. "price_per_hour" is neither.
 _COUNTS = (r"(?:(?<![^\W_])|(?-i:(?<=[a-z])(?=[A-Z])))(?:days|dias|d[ií]as|hours|horas|min(?:ute|uto)?s|weeks|"
            rf"semanas|months|meses|years|anos|a[nñ]os|{_THING})")
 _SAYS = r"[\"']?\s*[:=]\s*[\"']?"
-_PART = (rf"\b(?:(?:dia|d[ií]a|day){_SAYS}(?:0?[1-9]|[12]\d|3[01])|(?:m[eê]s|month){_SAYS}(?:0?[1-9]|1[0-2])"
+_PART = (rf"\b(?:(?:dia|d[ií]a|day|data|date|fecha){_SAYS}(?:0?[1-9]|[12]\d|3[01])|(?:m[eê]s|month){_SAYS}(?:0?[1-9]|1[0-2])"
          rf"|(?:hora|hour){_SAYS}(?:[01]?\d|2[0-4])|(?:minuto|minute){_SAYS}[0-5]?\d"
          rf"|(?:ano|a[nñ]o|year){_SAYS}\d{{4}})(?![\d%]|[.,]\d)")
 _A_RATE = r"(?<!por )(?<!per )(?<!cada )(?<!each )(?<!/)"
+# "10/mai", "10 a 12 de maio", "10-12/5", "May 9, 10 and 11", "sexta, 10", "el 10", "10-5", "10/2031".
+_SHORT_MONTH = (rf"(?:{_MONTH}|(?:jan|fev|feb|mar|abr|apr|mai|jun|jul|ago|aug|set|sept?|out|oct|nov|dez|dec|ene|dic)\b\.?)")
+_MORE_DAYS = rf"(?:\s*(?:,|[-–]|\b(?:e|y|and|ao?|al|to|at[eé])\b)\s*{_A_DAY}(?![%:h]|[.,]\d))"
+_A_WEEKDAY = (r"(?:segunda|ter[cç]a|quarta|quinta|sexta|s[aá]bado|domingo|lunes|martes|mi[eé]rcoles|jueves|viernes|(?:mon|tues|wednes|thurs|fri|satur|sun)day|"
+              r"seg|qua|qui|sex|s[aá]b|dom|mon|tue|wed|thu|fri|sat|sun)(?:-feira)?\b\.?")
+_DAYS = (rf"(?<![\d.,/$€]){_A_DAY}{_MORE_DAYS}{{1,12}}\s*(?:/\s?\d{{1,2}}(?!\d)|(?:de\s+|of\s+)?{_SHORT_MONTH})",
+         rf"(?<![\d.,/$€]){_A_DAY}{_GAP}?[/.-]?{_GAP}?(?:de\s+)?{_SHORT_MONTH}(?!\w)",
+         rf"\b{_SHORT_MONTH}\s?[:/-]?{_GAP}*{_A_DAY}(?![%:h/]|[.,]\d){_MORE_DAYS}{{0,12}}(?!/)",
+         rf"\b{_A_WEEKDAY},?{_GAP}+{_A_DAY}(?![%:h/]|[.,]\d)", rf"\bel{_GAP}+{_A_DAY}(?![%:h/]|[.,]\d)",
+         rf"(?<![\w.,/$€-])(?<![$€]\s){_A_DAY}-(?:0?[1-9]|1[0-2])(?![\w/-]|[.,]\d)", r"(?<![\d.,/$€])(?:0?[1-9]|1[0-2])/\d{4}(?![\d/])")
 _OTHER_KIND = re.compile("|".join((
-    r"https?://\S+",
+    r"https?://\S+", *_DAYS, r"#\s?\d{1,6}(?![\d%]|[.,]\d)",
     r"\+\d[\d\s-]{7,}\d|\(\d{2,3}\)\s?\d{3,5}[\s-]?\d{4}|(?<!\d)\d{5}-\d{4}(?!\d)",      # a telephone
     r"(?<![\d./-])\d{1,4}([/.-])\d{1,2}\1\d{1,4}(?![\d/-]|\.\d)", r"(?<![\d./-])\d{1,2}/\d{1,2}(?![\d/])",
     r"(?<![\d.,:])\d{1,2}(?::|h)\d{2}(?::\d{2})?(?!\d)",

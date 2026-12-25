@@ -34,7 +34,8 @@ something could not be confirmed.
 * **What the contact wrote is no source of a value the judge refused.** They may say "$ 10" where the
   read says "$ 60", and the judge had both in view. With no critique to go by nobody has refused the
   value, and one the contact GAVE then stays: the amount they said they paid. Never against a read:
-  where one has an amount, theirs is no source of another. A value they only ASKED about ("is it
+  where one has an amount, theirs is no source of another, and neither is it of a price where the
+  application declares prices. A value they only ASKED about ("is it
   $ 95?") was not given.
 * **A link, and a key money is sent to, are never confirmed on the contact's word**: an e-mail address, a
   telephone, a document or account number or a random key, where the reply speaks of a payment.
@@ -47,6 +48,10 @@ something could not be confirmed.
   not answer or could not be understood, a rejection with no reason, and a turn with no verdict at
   all. The outcome is then :data:`OUTCOME_UNJUDGED`. ``trust_unjudged`` lets a turn with no verdict
   go out as it is, for an application that does not ask for one on every turn.
+
+**What it does not see.** The denial of a read ("there is no class" over a read that has one) and data of
+ANOTHER person that a read of the turn holds: both have a source. A name when there is no critique. A length
+of time a read has ("7 hours") holds the hour "7h", because ``hour_twins`` says they may be one.
 
 **When the check cannot be made** (a reader that raises, more text than ``max_chars``), nothing says
 the contested reply is true, so the whole of it is withheld and the outcome is
@@ -97,14 +102,13 @@ OUTCOME_UNJUDGED = "unjudged_value_withheld"
 VALID_RETENTION_OUTCOMES = (OUTCOME_WITHHELD, OUTCOME_NOTHING, OUTCOME_UNCHECKED, OUTCOME_UNJUDGED)
 
 # A link, with or without its scheme, wherever it is written: between quotes, in JSON, in emphasis.
-# A short ending that is also a word ("me", "it") needs a path, or "www.", to make a link.
+# An ending that is not one of these, or is also a word ("me", "it"), needs a path, or "www.", to make a link.
 _IN_A_LINK = r"[^\s)>\]<{}|\\^\"'`“”‘’«»]"
 _URL = re.compile(
     rf"(?<![^\W_])(?:https?://|www\.(?=\w)){_IN_A_LINK}+"
     r"|(?<![^\W_])(?<![@.-])(?:[a-z\d](?:[a-z\d-]{0,62})\.)+(?:"
-    r"(?:com|org|net|edu|gov|io|app|dev|info|biz|shop|store|xyz|example|test|br|pt|mx|ar|uk)(?![\w@-]|\.\w)"
-    rf"(?:[/?#]{_IN_A_LINK}*)?|(?:me|co|ai|es|us|de|it|to|ly|gl|gg|tv|eu|fr|site|link|page|online|live|club|art|studio)"
-    rf"/{_IN_A_LINK}+)", re.IGNORECASE)
+    r"(?:com|org|net|edu|gov|io|app|dev|info|biz|shop|store|xyz|cloud|website|tech|bank|example|test|br|pt|mx|ar|uk)(?![\w@-]|\.\w)"
+    rf"(?:[/?#]{_IN_A_LINK}*)?|[a-z]{{2,24}}/{_IN_A_LINK}+)", re.IGNORECASE)
 _SCHEME = re.compile(r"^(?:https?://)?(?:www\.)?")
 _LOCAL_PART = re.compile(r"[\w.+-]")
 _DOMAIN = re.compile(r"[\w-]+\.[\w.-]+\b")
@@ -116,9 +120,15 @@ _A_WORD = re.compile(r"[^\W\d_]{2,}")
 _TOKEN = re.compile(r"\S+")
 # An abbreviation, where a dot says it is one ("Av. Azul"). "Max" is a name with no dot after it.
 _ABBREVIATED = re.compile(r"([^\W\d_]{2,})\.(?=\s*\S)")
-# A field of a machine's text that is a few words in small letters: ``"teacher": "ana lemos"``.
-_WORDS = r"[^\W\d_]+(?:[ '-][^\W\d_]+){0,3}"
-_A_FIELD = re.compile(rf"""["']({_WORDS})["']|[:=|]\s*({_WORDS})\s*(?=[|,;\n}}\]]|$)|^({_WORDS})$""", re.MULTILINE)
+# A field of a machine's text that is two to four words in small letters (``"teacher": "ana lemos"``), or one
+# word where the name of the field says who or what it is: ``"color": "rosa"`` names nobody.
+_WORDS = r"[^\W\d_]+(?:[ '-][^\W\d_]+){1,3}"
+_BETWEEN_NAMES = frozenset("de da do dos das del la las los e y".split())
+_WHO = (r"(?:\w*(?:name|nome|nombre|title|titulo|título|teacher|prof\w*|instru\w+|student|alun[oa]s?|alumn[oa]s?|client\w*|customer|contact\w*|contato|"
+        r"person|pessoa|persona|owner|respons\w+|host|author|autora?|user|usu[aá]ri[oa]|who|quem|quien|class|turma|clase|group|grupo|workshop|oficina|taller))")
+_A_FIELD = re.compile(
+    rf"""["']({_WORDS})["'](?!\s*:)|[:=|]\s*({_WORDS})\s*(?=[|,;\n}}\]]|$)|^({_WORDS})$"""
+    rf"""|\b{_WHO}["']?\s*[:=]\s*["']?([^\W\d_]+)(?=["']?\s*(?:[|,;\n}}\]]|$))""", re.MULTILINE | re.IGNORECASE)
 # How many amounts, and how many units of time, a product is tried with.
 _FACTORS_MAX = 12
 # The arithmetic of a derivation: the default precision, and no trap. A result out of range is not
@@ -419,6 +429,8 @@ def _hour_or(key: ValueKey) -> str:
     return "time" if key[0] == "unit" and key[2] == "h" else f"unit:{key[2]}" if key[0] == "unit" else str(key[0])
 
 
+# A sentence that says what something costs, and not what somebody paid.
+_A_PRICE = re.compile(r"\b(?:cust\w+|cuesta\w*|cost\w*|precos?|precios?|pric\w+|valor(?:es)?|taxas?|tarifas?|fees?|sai por|sale por|fica por)\b")
 # Where a reply speaks of a payment, and what money is sent to: a random key, an IBAN, or five digits or more
 # with the marks of a telephone, a document or an account. Letters and digits are what is compared.
 _A_PAYMENT = re.compile(
@@ -427,6 +439,12 @@ _A_PAYMENT = re.compile(
 _A_KEY = re.compile(
     r"(?<![\w-])(?<![$€])(?<![$€]\s)(?:[0-9a-f]{8}(?:-?[0-9a-f]{4}){3}-?[0-9a-f]{12}|[a-z]{2}\d{2}(?:\s?[a-z\d]{4}){3,7}(?:\s?[a-z\d]{1,3})?|"
     r"\+?\(?\d(?:[().\s/-]{0,2}\d){4,24})(?![\w-])", re.IGNORECASE)
+
+
+def _of_a_name(field: str) -> "list[str]":
+    """The words of a field, unless one of them is no part of a name: "a cor rosa" is a colour."""
+    folded = plain(field)
+    return [] if NOT_A_NAME.difference(_BETWEEN_NAMES).intersection(folded.split()) else _A_WORD.findall(folded)
 
 
 def _payment_key(written: str) -> str:
@@ -455,8 +473,8 @@ class _Read:
         # What a name may be read from: a word with a capital, or one that is a field of its own. The
         # "rosa" of "a cor rosa" says nothing of somebody called Rosa.
         self.names = {word for text, _ in texts for word in _capitals(text)}.union(
-            plain(word) for text, machine in texts if machine for field in _A_FIELD.finditer(text)
-            for word in _A_WORD.findall(field.group(0)))
+            word for text, machine in texts if machine for field in _A_FIELD.finditer(text)
+            for word in _of_a_name(" ".join(filter(None, field.groups()))))
 
     def holds(self, literal: str, key: ValueKey) -> bool:
         return any(self._reader.holds(source, literal, key) for source in self._sources)
@@ -480,6 +498,7 @@ class _Known(_Read):
                  gave: "Sequence[str]" = (), evidence: str = "") -> None:
         super().__init__(texts, reader, twelve=False)
         self.numbers |= _day_and_hour(self.keys)
+        self._declares_a_price = any(key[0] == "money" for source in self._sources[1:] for key in source.keys)
         self.payment_keys = {_payment_key(key) for text, _ in self._written for key in _A_KEY.findall(text)}
         self._telephones: "dict[str, list[str]]" = {}
         for key in self.payment_keys:
@@ -505,6 +524,10 @@ class _Known(_Read):
     def holds(self, literal: str, key: ValueKey) -> bool:
         return super().holds(literal, key) or (
             self._gave is not None and _hour_or(key) not in self._read_kinds and self._gave.holds(literal, key))
+
+    def denies_the_price(self, key: ValueKey) -> bool:
+        """Does the application declare prices, and not this one? The contact gave it, and no more."""
+        return key[0] == "money" and self._declares_a_price and not super().holds("", key)
 
     def says(self, literal: str, key: ValueKey, *, bare: bool,
              meant: "Callable[[int], tuple[int, ...]]" = hours_meant("")) -> bool:
@@ -567,7 +590,12 @@ def _lower(texts: "Iterable[str]") -> "set[str]":
 def _names(cited: _Cited, known: _Known, reply: str, others: "list[str]") -> "Callable[[str], bool]":
     """Does a passage name what the critique names, and nothing the turn has says? A name is a word
     with a capital, in the reply or in the critique, that no text of the turn writes without one
-    when all that shows it is the start of a sentence."""
+    when all that shows it is the start of a sentence.
+
+    A name that is also a common word ("Rosa") still goes out in two cases. It opens its sentence in the
+    reply, and either the critique writes it in small letters, or the critique opens with it too and the
+    turn has the word in small letters. Or, anywhere in the sentence, a field of a read has it among two to
+    four words in small letters (``"color": "rosa escuro"``)."""
     in_reply, small_here, small_there = _capitals(_prose(reply)), _lower([reply]), _lower(others)
     contested = {word for word in cited.words - known.names - NOT_A_NAME if (
         in_reply.get(word) and word not in small_here
@@ -597,6 +625,7 @@ def _screen(reply: str, critique: "Optional[str]", evidence: str,
         meant = hours_meant(passage)
         pays = any(_A_PAYMENT.search(plain(text)) for text in texts[max(0, at - 1):at + 1])
         stated, prices = reader.values(written), announced_prices(written)
+        priced = cited.everything and _A_PRICE.search(plain(passage)) is not None
         with_a_unit, rest = {key for _, key in stated}, written
         for literal, key in sorted(stated, key=lambda value: len(value[0]), reverse=True):
             if key[0] in ("date", "time", "unit"):
@@ -605,7 +634,8 @@ def _screen(reply: str, critique: "Optional[str]", evidence: str,
             rest = _A_KEY.sub(lambda key: " " if known.has_key(key[0]) else key[0], rest)
         for literal, key in [*stated, *reader.machine_values(rest)]:
             bare = key not in with_a_unit and literal not in prices
-            if (cited.says(literal, key) and not known.says(literal, key, bare=bare, meant=meant)
+            if (cited.says(literal, key) and (not known.says(literal, key, bare=bare, meant=meant)
+                                              or priced and known.denies_the_price(key))
                     and (bare or not totals.derives(key, passage))):
                 return True
         for literal, key in stated:
