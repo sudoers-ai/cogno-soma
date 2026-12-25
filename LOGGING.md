@@ -72,6 +72,7 @@ fields. It has one row.
 
 - `cogno_soma`
 - `cogno_soma.config`
+- `cogno_soma.contact_state`
 - `cogno_soma.errors`
 - `cogno_soma.hooks`
 - `cogno_soma.opening`

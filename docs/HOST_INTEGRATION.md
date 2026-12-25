@@ -514,7 +514,31 @@ Three limits:
 
 `tests/unit/test_a_stop_inside_the_executor_is_recorded.py`.
 
-## 7. What stays yours
+## 7. The rules around a turn
+
+Modules beside the pipeline, imported by their path. Nothing in the pipeline calls them.
+
+### 7.1 `contact_state` — the contact's own normal
+
+A small dict per contact, moved one step after each turn the contact spoke in, and handed to the
+next turn as `mk.CONTACT_STATE`, which the voice of `cogno-anima` reads:
+
+```python
+from cogno_soma.contact_state import update_baseline
+
+ctx = await sess.run(text, metadata={mk.CONTACT_STATE: baseline} if baseline else None)
+baseline = update_baseline(baseline, ctx.intent.sentiment if ctx.intent else "", text)
+save_baseline(contact_id, baseline)
+```
+
+- Not on a turn the agent opens: the text is yours, and it says nothing about the contact.
+- The voice ignores the state for the contact's first turns (`vocab.CONTACT_STATE_MIN_TURNS`).
+- `alpha` (default `DEFAULT_ALPHA`, 0.2) is how much one turn weighs. It has to be in (0, 1]. The
+  function does not check it, so check it where you read your configuration, and use one value for
+  the deployment: it is part of what the stored numbers mean.
+- A state that cannot be read restarts from this turn.
+
+## 8. What stays yours
 
 Persona selection, model-ladder/escalation, RBAC, metering/billing, the real
 DB/MCP execution behind the dispatcher, retrieval, the human handoff, semantic

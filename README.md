@@ -17,9 +17,11 @@ end-to-end. `cogno-soma` is that glue, promoted to a shippable, infra-agnostic l
 the control flow, the EGO⇄SUPEREGO correction loop, the PII/scope/handoff gates, an
 **interception seam** (`Hooks` / `StopPipeline`) and **atomicity** callbacks.
 
-It is the keystone that imports the stages and wires them — and *only* that. The
-host still injects the backends, the tool dispatcher and the persona's prompts;
-soma never touches a DB, an MCP client, billing, or a persona store.
+It is the keystone that imports the stages and wires them. Since the release after 0.1.7 its
+charter is wider: beside the orchestrator it also owns the **rules around a turn** that every
+host would otherwise write again ([below](#the-rules-around-a-turn)), as pure modules the host
+calls when it wants them. The host still injects the backends, the tool dispatcher and the
+persona's prompts; soma never touches a DB, an MCP client, billing, or a persona store.
 
 ```
 NOUMENO → NER → ID → [PII gate] → [scope gate] → EGO ⇄ SUPEREGO(judge) → SUPEREGO(voice)
@@ -187,6 +189,19 @@ row (`PREJUDGED_TEXT_SHA`; the ledger row says `skipped: prejudged_replay`; #55)
   that bought it says which, `extra_pass` = `action_owed` | `read_owed` | `held_message_rejected` |
   `conversational_rejected` (`cogno_soma.EXTRA_PASSES`). No declaration, no read pass
   (`docs/HOST_INTEGRATION.md` §4.3).
+
+## The rules around a turn
+
+What a turn needs before it starts, or after it ends, that is not a stage and not a product
+decision either. Each rule is a module you import by its path, and nothing in the pipeline calls
+it: a host that does not want one does not import it. What belongs to the application comes in as
+a parameter. None of them reads the environment, a store or a clock.
+
+| module | the rule | what you bring |
+|---|---|---|
+| `cogno_soma.contact_state` | the contact's emotional neutral, a moving average per contact, so the voice reads a turn as a delta against that contact's own normal | where the state is kept; `alpha`, if not 0.2 |
+
+How to wire each one: `docs/HOST_INTEGRATION.md` §7.
 
 ## The turn the agent opens
 

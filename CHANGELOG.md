@@ -21,6 +21,12 @@
   - Writers `replace_last_reply` (in place), `without_conversation`, `with_conversation` and
     `append_exchange` (copies). `append_exchange` raises on a state it cannot read: saving over it
     would start a new session on top of a damaged one.
+- **The rules around a turn: the charter of the library is wider.** Beside the orchestrator it now
+  owns the pure rules a host would otherwise write again before or after a turn. Each one is a
+  module imported by its path, nothing in the pipeline calls it, and what belongs to the
+  application is a parameter. An existing host changes nothing.
+  - `cogno_soma.contact_state`: `update_baseline`, `valence_of`, `arousal_of`, `DEFAULT_ALPHA`.
+    The contact's emotional neutral, the state the voice reads as `mk.CONTACT_STATE`.
 
 ## 0.1.7 — 2026-12-22 — one more executor pass for a rejected conversational turn
 
