@@ -108,6 +108,11 @@ def test_what_points_back_and_what_says_no(passage, back, no):
 
 
 def test_how_far_back_a_thing_is_looked_for():
+    kit, clay = "O kit é novo.", "Custa 95 por mês."
+    for named in ("Abrimos na sexta.", "We open in October.", "Abrimos mañana y hoy."):
+        assert with_what_goes([named, kit, "Nesse dia tem café."], [True, False, False]) == [True, False, True]
+        assert with_what_goes([clay, named, "Esse valor inclui café."], [True, False, False]) == [True, False, True]
+    assert with_what_goes([kit, "Mas custa 95."], [False, True]) == [True, True]
     for between, goes in ((11, True), (12, False)):
         parts = ["Abrimos em 5/10.", *["O kit é novo."] * between, "Nesse dia tem café."]
         assert with_what_goes(parts, [True, *[False] * (between + 1)])[-1] is goes
