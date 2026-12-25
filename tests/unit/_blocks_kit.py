@@ -8,6 +8,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from cogno_soma.blocks import arc
+
 #: What a hostile text carries: a header the prompt renders, and the end of the fence around data.
 HEADER = "# Task"
 FENCE = "</context_data>"
@@ -54,3 +56,14 @@ def turn(reply=None, *, text="", held=None, metadata=None):
         user_input=text, metadata={} if metadata is None else metadata,
         superego_result=None if reply is None else SimpleNamespace(response=reply),
         ego_result=SimpleNamespace(pending_confirmation=held or []))
+
+
+ARC = arc.ArcWording(
+    header="[PLAN] {answered} answered so far:", answered="ANSWERED", waiting="waiting for",
+    next_question="next", order="Do not ask again.",
+    order_by_reference="Do not ask again; the answers are in {answers}.",
+    cadence=" Then sum up.", answers_tag="PLAN answers")
+
+QUESTIONS = (arc.Question("crop", "what they grow", ("what do you grow",)),
+             arc.Question("area", "how big the field is", ("how many acres", "how big")),
+             arc.Question("water", "where the water comes from", ("the water",)))

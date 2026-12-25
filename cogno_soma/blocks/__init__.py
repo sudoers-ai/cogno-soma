@@ -4,7 +4,8 @@ Each module is imported by its path, and nothing in the pipeline calls it:
 
 * ``split``: a block that knows which half of it the host wrote, the two carriers, and the one
   door a block goes in by;
-* ``inventory``: which blocks a turn's context held, recorded by who built them.
+* ``inventory``: which blocks a turn's context held, recorded by who built them;
+* ``arc``: an order of moves, its checker and its running state.
 
 What holds for all of them:
 
