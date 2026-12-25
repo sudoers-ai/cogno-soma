@@ -7,6 +7,7 @@ This library follows the Cogno house rule: **libraries emit, the host configures
   `cogno_soma.dialogue`. Each takes
   its logger from `logging.getLogger(__name__)` and emits lazy `key=value` messages. The library
   installs **no** handlers/formatters and never calls `basicConfig`.
+  So do modules of `cogno_soma.holds`.
 - The host attaches its handler and sets the level per package, e.g.
   `logging.getLogger("cogno_soma").setLevel(logging.INFO)`.
 
@@ -39,8 +40,18 @@ This library follows the Cogno house rule: **libraries emit, the host configures
     `answer_cache_clock_went_back`.
   - `cogno_soma.dialogue.consult`: `consult_undecided`.
   - `cogno_soma.dialogue.continuation`: `scope_override_failed`.
+
+  A third family is a rule of `cogno_soma.holds` that CHANGED the reply, or could not run:
+  - `cogno_soma.holds.decision`: `hold_row_unreadable`.
+  - `cogno_soma.holds.nothing_held`: `nothing_held_net`.
+  - `cogno_soma.holds.after_failure`: `confirm_after_failure_net`,
+    `confirm_after_failure_revoice_failed`.
+  - `cogno_soma.holds.reproposal`: `hold_reproposal_failed`,
+    `hold_reproposal_question_drop_failed`.
 - **INFO** — two lines, and both are rare: `scope_block_lifted` and `scope_block_overridden`.
   The scope guard refused the turn and the turn went on anyway, which a host wants to count.
+  `cogno_soma.holds` adds what became of a held proposal on a turn that carried it:
+  `hold_reproposal` and `hold_reproposal_question_dropped`.
 - **DEBUG** — everything else, in five families:
   - how a turn ENDED when it did not simply complete: `turn_blocked`, `turn_exhausted`,
     `turn_handoff`, `turn_clarify`, `turn_stopped`;
@@ -114,6 +125,14 @@ line carries a traceback.
 | `cogno_soma.blocks.waived` | `link_ask_state_damaged` (`found`) | WARNING | the stored ask for a link has no moment, or no text; there is no pending ask |
 | `cogno_soma.blocks.waived` | `requester_turns_damaged` (`found`) | WARNING | the transcript is there and is not one; no turn of the contact is read |
 | `cogno_soma.blocks.arc` | `arc_state_damaged` (`part`, `found`) | WARNING | a part of the stored state of an arc is not what it should be; that part starts again |
+| `cogno_soma.holds.decision` | `hold_row_unreadable` (`found`, `tools`) | WARNING | the contact said yes to a hold with a row that has no tool or no mapping of arguments: nothing is released, and no yes ever will; `found` is the CLASS of what is there, `tools` the names that can be read |
+| `cogno_soma.holds.nothing_held` | `nothing_held_net` (`rule=confirmation_without_hold`) | WARNING | the voice asked for a confirmation nothing was waiting for, and the reply was replaced by the application's sentence |
+| `cogno_soma.holds.after_failure` | `confirm_after_failure_net` (`step=revoice\|stripped`) | WARNING | the voice asked for a confirmation over an action that failed: it ran a second time (`revoice`), or the question was cut out of the reply (`stripped`) |
+| `cogno_soma.holds.after_failure` | `confirm_after_failure_revoice_failed` (`error`) | WARNING | the second voice raised, and the first reply goes out without its question; `error` is the CLASS of the exception |
+| `cogno_soma.holds.reproposal` | `hold_reproposal_question_dropped` | INFO | the voice's own question about the held proposal was cut from the end of a reply that shows the proposal again |
+| `cogno_soma.holds.reproposal` | `hold_reproposal_question_drop_failed` (`error`) | WARNING | that cut raised, and the reply stays as it was; `error` is the CLASS of the exception |
+| `cogno_soma.holds.reproposal` | `hold_reproposal` (`outcome=added\|unmarked\|skipped:swapped\|skipped:handoff`) | INFO | a turn that owed the proposal line, or carried its mark, was settled: the line goes out; or it goes out beside another question, with no mark, so that a yes shows it again (`unmarked`); or the contact did not read it and the mark was taken back |
+| `cogno_soma.holds.reproposal` | `hold_reproposal_failed` (`error`) | WARNING | settling raised: no line goes out and the mark is taken back; `error` is the CLASS of the exception |
 
 `turn_blocked` is emitted from two places, the PII gate and the scope guard, with the same
 fields. It has one row.
@@ -140,6 +159,16 @@ line carries").
 - `cogno_soma.dialogue.domains`
 - `cogno_soma.dialogue.visit`
 - `cogno_soma.errors`
+- `cogno_soma.holds`
+- `cogno_soma.holds._clause`
+- `cogno_soma.holds._reading`
+- `cogno_soma.holds.carry`
+- `cogno_soma.holds.choice`
+- `cogno_soma.holds.clock`
+- `cogno_soma.holds.date_resume`
+- `cogno_soma.holds.facts`
+- `cogno_soma.holds.immediacy`
+- `cogno_soma.holds.short_reply`
 - `cogno_soma.hooks`
 - `cogno_soma.judge_shadow`
 - `cogno_soma.opening`
@@ -162,6 +191,8 @@ No message formats user text, a prompt, a tool argument or gathered data.
 - The lines of `cogno_soma.blocks` carry two booleans; `error`, the CLASS of an exception; or
   `found`, the CLASS of a stored value that cannot be read, with the `part` of the arc it was in.
   A block, a name, a link or a message is never in them.
+- The lines of `cogno_soma.holds` carry closed tokens and the CLASS of an exception, never what it
+  said: a rule that failed there was reading the contact's message.
 - Three DEBUG lines carry a traceback. It is the exception of soma's own bookkeeping, and
   it says what that exception says.
 - The nets/degradations WARNING lines carry only closed tokens: a net or exemption `name`, a
