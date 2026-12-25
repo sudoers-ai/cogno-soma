@@ -842,6 +842,7 @@ needs a binary collation, and an answer to another question is refused.
   they are in the reply. If your persona greets by the hour in every reply, nothing is stored.
 - Personal data, in the reply or in the question. The telephone and the address of the shop are a
   telephone and an address. A name is not looked for: refuse it in `my_policy` if it matters.
+- A reply of more than 4,096 characters: it is not read.
 - What `my_policy` refuses. It sees the finished turn and has to return `True`. Refuse there a reply
   that admits a failure ("I could not find it") and one that promises something ("I will let you
   know"): only you know the words of your persona.

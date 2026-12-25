@@ -14,6 +14,7 @@ from types import MappingProxyType, SimpleNamespace
 import pytest
 
 from cogno_anima.types import ToolExecution
+from cogno_soma.dialogue import answer_cache
 from cogno_soma.dialogue.answer_cache import (FAILURE_STEPS, SERVED_AT_KEY, AnswerCache, AnswerHit,
                                               AnswerScope, AnswerStore, InMemoryAnswerStore,
                                               depends_on_the_conversation, has_personal_data,
@@ -794,6 +795,30 @@ async def test_a_message_too_long_to_come_back_is_not_read():
     assert await mine.lookup(ANA, longest) is not None
     assert await mine.store(ANA, longest + "s", finished_turn()) is False
     assert await mine.lookup(ANA, longest + "s") is await mine.lookup(ANA, "a." * 100_000) is None
+
+
+async def test_a_reply_too_long_for_a_chat_is_not_examined_and_not_stored(monkeypatch):
+    longest = "The shop sells clay pots. ".ljust(4096, "x")
+    assert await cache().store(ANA, "price of a pot", finished_turn(longest)) is True
+
+    class Untouched:
+        def __getattr__(self, name):
+            raise AssertionError(name)
+
+    for rule in ("_WORD", "_FOR_A_WHILE", "_DETECTOR", "_DATE", "_LONG_NUMBER", "_WHERE_OR_WHO"):
+        monkeypatch.setattr(answer_cache, rule, Untouched())
+    for reply in (longest + "x", "." * 4097, "." * 16_000, "?!" * 500_000):
+        assert speaks_of_a_moment(reply) is has_personal_data(reply) is True
+        assert safe_to_store(finished_turn(reply), forbidden_keys=()) is False
+
+
+def test_the_start_of_a_sentence_is_looked_for_once_in_a_run_of_marks():
+    """From each mark on, up to the next one. With the marks inside the run, each of 16,000 dots was the start of
+    a run of as many as were left."""
+    assert r"\W*" not in answer_cache._FOR_A_WHILE.pattern
+    for run in ("!" * 40, "." * 40, "\n" * 40, "\N{PARTY POPPER}" * 40, "?! \N{PARTY POPPER}, " * 9, "- * "):
+        for text in (f"{run}Aberto!", f"{run} closed", f"The pot.{run}Open.", f"{run}Loja fechada{run}"):
+            assert speaks_of_a_moment(text) is True, text
 
 
 @pytest.mark.parametrize("answer", [False, None, 1, "yes"], ids=repr)

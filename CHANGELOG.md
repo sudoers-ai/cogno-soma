@@ -23,7 +23,7 @@
       that the next message is not taken for a first one.
     - Never stored: a turn that wrote, was not approved, was cut short or called a tool the host did
       not list; a reply that is true for a while (any hour is, and so is a "good morning"); the reply
-      to a message that only greets; personal data, in the reply or in
+      to a message that only greets; a reply of more than 4,096 characters; personal data, in the reply or in
       the question.
     - `AnswerCache.invalidate` drops every answer of a company.
   - `consult`: does this turn ask a second agent before it answers? The refused level of sensitive

@@ -86,6 +86,7 @@ FAILURE_STEPS: "tuple[str, ...]" = ("lookup", "store", "policy", "clock", "stamp
 SERVED_AT_KEY = "answer_cache_served_at"
 
 _LONGEST_QUESTION = 500      # characters: nobody types more than that twice, and every rule here reads it
+_LONGEST_REPLY = 4096        # characters: what a chat sends in one message
 
 
 #: What the absence of an id looks like once somebody has written it into a text.
@@ -443,7 +444,7 @@ _FOR_A_WHILE = re.compile(rf"""
     | ['\u2019] (?: ve | re | s | d | m ) \s+ just \b
     # "The shop is open" and "it is raining" are about now, whatever the clock says. So is "Closed."
     | (?: \b {_IS} | ['\u2019] (?: s | re | m ) ) \s+ (?: \w+ \s+ ){{0,2}} (?: {_OPEN} | {_AS_IT_IS} ) \b
-    | (?: ^ | [.!?\n] ) \W* (?: \w+ [^\w.!?\n]+ ){{0,2}} {_OPEN} [^\w.!?\n]* (?: $ | [.!?\n] )
+    | (?: ^ | [.!?\n] ) [^\w.!?\n]* (?: \w+ [^\w.!?\n]+ ){{0,2}} {_OPEN} [^\w.!?\n]* (?: $ | [.!?\n] )
     """, re.VERBOSE)
 
 
@@ -453,8 +454,13 @@ def speaks_of_a_moment(message: Any) -> bool:
     moment when they are said again, however young the answer is.
 
     "Good morning" and "have a nice weekend" are two of them, wherever they stand in the text. An hour is one of them, because no word tells the hours of every day from those of today, and so is a
-    number up to 24 after "at" or "until". A reply that says when the shop opens is never stored."""
-    written = unicodedata.normalize("NFC", _text(message)).lower()
+    number up to 24 after "at" or "until". A reply that says when the shop opens is never stored.
+
+    A text of more than 4,096 characters is not read, and counts as one that does."""
+    written = _text(message)
+    if len(written) > _LONGEST_REPLY:
+        return True
+    written = unicodedata.normalize("NFC", written).lower()
     words = _WORD.findall(written)
     if not _FOR_NOW.isdisjoint(words) or not _MOMENTS.isdisjoint(map(_bare, words)):
         return True
@@ -513,9 +519,10 @@ def has_personal_data(message: Any) -> bool:
 
     It would rather refuse: a number with the shape of a document counts when its check digit is wrong, and
     the phone and the address of the shop are a phone and an address. The name of a person is not looked
-    for: that is the host's policy to refuse."""
+    for: that is the host's policy to refuse. A text of more than 4,096 characters is not read, and counts
+    as one that holds something."""
     written = _text(message)
-    return bool("@" in written or _DETECTOR.detect(written) or _DETECTOR.checksum_rejected(written)
+    return bool(len(written) > _LONGEST_REPLY or "@" in written or _DETECTOR.detect(written) or _DETECTOR.checksum_rejected(written)
                 or _LONG_NUMBER.search(_DATE.sub("|:|", written)) or _WHERE_OR_WHO.search(_plain(written)))
 
 
