@@ -35,14 +35,17 @@ async def embed(text):
     return VECTORS.get(text.strip().lower().rstrip("?"), [0.5, 0.5])
 
 
+FREE = {"awaiting_confirmation": False, "context_dependent": False}
+
+
 class Free(AnswerCache):
-    """A cache in a conversation where nothing waits for a "yes", which is what most tests are about."""
+    """A cache asked at the start of a visit in which nothing waits, which is what most tests are about."""
 
-    async def lookup(self, *given, awaiting_confirmation=False, **facts):
-        return await super().lookup(*given, awaiting_confirmation=awaiting_confirmation, **facts)
+    async def lookup(self, *given, **facts):
+        return await super().lookup(*given, **{**FREE, **facts})
 
-    async def store(self, *given, awaiting_confirmation=False, **facts):
-        return await super().store(*given, awaiting_confirmation=awaiting_confirmation, **facts)
+    async def store(self, *given, **facts):
+        return await super().store(*given, **{**FREE, **facts})
 
 
 NOW, HOUR = 1_900_000_000.0, 3600
@@ -315,11 +318,15 @@ def test_accents_decomposed_and_long_messages_read_the_same():
     assert depends_on_the_conversation("sim " * 50_000 + "matrícula") is False
 
 
+HOLD, CONTEXT = "answer_cache_hold_unknown", "answer_cache_context_unknown"
+
+
 @pytest.mark.parametrize("facts, told", [
-    ({}, ["answer_cache_hold_unknown"]), ({"awaiting_confirmation": None}, ["answer_cache_hold_unknown"]),
-    ({"awaiting_confirmation": 0}, ["answer_cache_hold_unknown"]), ({"awaiting_confirmation": True}, [])],
-    ids=["left out", "none", "no boolean", "one waits"])
-async def test_nothing_is_stored_or_answered_while_a_proposal_waits(facts, told, caplog):
+    ({}, [HOLD, CONTEXT]), ({"context_dependent": False}, [HOLD]), ({"awaiting_confirmation": False}, [CONTEXT]),
+    *[({**FREE, "awaiting_confirmation": unread}, [HOLD]) for unread in (None, 0)],
+    *[({**FREE, "context_dependent": unread}, [CONTEXT]) for unread in (None, 0, "false")],
+    ({**FREE, "awaiting_confirmation": True}, []), ({**FREE, "context_dependent": True}, [])], ids=repr)
+async def test_a_message_nobody_spoke_for_is_not_stored_and_not_answered(facts, told, caplog):
     held = shelf()
     await cache(held).store(ANA, "opening hours", finished_turn("Nine."))
     mine = cache(held, kind=AnswerCache)
@@ -327,7 +334,15 @@ async def test_nothing_is_stored_or_answered_while_a_proposal_waits(facts, told,
         assert await mine.lookup(ANA, "opening hours", **facts) is None
         assert await mine.store(ANA, "opening hours", finished_turn("Ten."), **facts) is False
     assert [(r.levelname, r.getMessage()) for r in caplog.records] == [("WARNING", line) for line in told] * 2
-    assert (await mine.lookup(ANA, "opening hours", awaiting_confirmation=False)).response == "Nine."
+    assert (await mine.lookup(ANA, "opening hours", **FREE)).response == "Nine."
+
+
+async def test_how_much_is_it_is_not_answered_with_the_price_of_the_last_subject():
+    mine = cache(kind=AnswerCache)
+    first = {"awaiting_confirmation": False}
+    for asked in ("quanto custa?", "quanto custa a consulta?", "qual o valor da matrícula?", "tem desconto?"):
+        assert await mine.store(ANA, asked, finished_turn("Fifty."), **first) is False
+        assert await mine.lookup(ANA, asked, **first) is None
 
 
 # ── which turns leave an answer ────────────────────────────────────────────────────────────

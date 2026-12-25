@@ -19,7 +19,10 @@ drops everything of one company.
 **Which messages it is for.** Only one that means the same in any conversation. "Yes", "the second
 one" and "how much is that?" are answers to, or questions about, what came just before, and the reply
 to one of them is no reply to the next (:func:`depends_on_the_conversation`). They are never stored
-and never answered from here, and neither is a message the caller flags. While a proposal waits for
+and never answered from here. Words do not tell the rest: "how much is it?" is a whole question about
+the subject of the last one. So the caller has to say that a message does not depend on what came
+before it, and one it says nothing about is not used. The first message of a visit is the only one it
+can be sure of (:mod:`cogno_soma.dialogue.visit`), once the session is loaded. While a proposal waits for
 the contact's "yes" the cache is out of the conversation altogether, and a caller that does not say
 whether one waits is taken to have one.
 
@@ -453,12 +456,11 @@ def _called_only(ctx: PipelineContext, listed: "frozenset[str]") -> bool:
 class AnswerCache:
     """The cache a host asks before a turn (:meth:`lookup`) and after it (:meth:`store`).
 
-    Both take two facts about the conversation. ``awaiting_confirmation`` is whether a proposal waits
-    for the contact's "yes", when the message came in or now. It has to be the literal ``False`` for
-    the cache to be used at all, and one that is no boolean, or was left out, is reported by a WARNING.
-    ``context_dependent`` is the caller's word that this message is an answer to, or about, what came
-    before it; anything but the literal ``False`` keeps it out, and so does
-    :func:`depends_on_the_conversation`. So do personal data in the question
+    Both take two facts about the conversation, and both have to be the literal ``False`` for the cache
+    to be used at all. One that is no boolean, or was left out, is reported by a WARNING.
+    ``awaiting_confirmation`` is whether a proposal waits for the contact's "yes", when the message came
+    in or now. ``context_dependent`` is whether this message is an answer to, or about, what came before
+    it. :func:`depends_on_the_conversation` keeps a message out whatever the caller says. So do personal data in the question
     (:func:`has_personal_data`) and a message of more than 500 characters.
 
     ``embed`` turns a question into a vector. ``None`` from it means "not available", which is a
@@ -494,7 +496,7 @@ class AnswerCache:
         self._on_failure = on_failure
 
     async def lookup(self, scope: AnswerScope, text: str, *, awaiting_confirmation: Any = None,
-                     context_dependent: Any = False) -> Optional[AnswerHit]:
+                     context_dependent: Any = None) -> Optional[AnswerHit]:
         """The stored answer to this question for this scope, or ``None``. Never raises because the
         embedder or the store did."""
         key = self._key_of(scope)
@@ -511,7 +513,7 @@ class AnswerCache:
             return None
 
     async def store(self, scope: AnswerScope, text: str, ctx: PipelineContext, *,
-                    awaiting_confirmation: Any = None, context_dependent: Any = False,
+                    awaiting_confirmation: Any = None, context_dependent: Any = None,
                     delivery: "Optional[Mapping[str, Any]]" = None) -> bool:
         """Record the reply of a finished turn, if it may be said again. Says whether it did.
 
@@ -571,6 +573,8 @@ class AnswerCache:
         """Is this a message on its own, about nobody, where nothing waits for a "yes"?"""
         if not isinstance(awaiting_confirmation, bool):
             logger.warning("answer_cache_hold_unknown")
+        if not isinstance(context_dependent, bool):
+            logger.warning("answer_cache_context_unknown")
         return (awaiting_confirmation is False and context_dependent is False
                 and len(_text(text)) <= _LONGEST_QUESTION and not depends_on_the_conversation(text) and not has_personal_data(text))
 
