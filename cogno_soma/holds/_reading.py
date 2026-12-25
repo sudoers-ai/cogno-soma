@@ -18,6 +18,27 @@ TOOL_NAME_RE = re.compile(r"[a-z][a-z0-9_]{0,63}")
 PERSONA_ID_RE = re.compile(r"[A-Z][A-Z0-9_]{0,63}")
 NAME_MAX_CHARS = 120
 
+# ── the words more than one module reads ──────────────────────────────────────────────────────
+
+#: Words that say yes to a question. Broad, because people confirm casually, and safe to be broad
+#: because a word of it is a yes only when it is ALL the message says. Requests are left out on
+#: purpose ("quero", "agende", "por favor"): they would commit the old call over a new wish.
+AFFIRMATIVE_WORDS = frozenset({
+    "sim", "confirmo", "confirma", "confirmar", "confirmado", "confirmada", "pode", "isso", "claro",
+    "ok", "okay", "yes", "exato", "certeza", "positivo", "correto", "ta", "tá", "beleza", "blz",
+    "aceito", "aceitar", "combinado", "fechou", "fechado", "perfeito", "certo", "bora", "vamos",
+    "manda", "uhum", "aham", "aceita", "confirme", "prossiga", "prossegue", "siga", "autorizo",
+    "autoriza", "autorizado"})
+#: The words a yes comes with, and that are not one by themselves.
+YES_COMPANIONS = frozenset({"por", "favor", "obrigado", "obrigada", "então", "entao", "e", "é",
+                            "mesmo", "já", "ja", "ser", "agora"})
+#: What points a verb at somebody. "Para" is also "stop", so it points only at a name.
+DIRECTIONS = frozenset({"para", "pra", "pro", "ao", "aos"})
+#: What ties an object to its verb, folded ("à" is "a"). DEFINITE determiners only: "manda UMA
+#: mensagem" opens another message, "manda A mensagem" is the one that is waiting.
+OBJECT_LINKS = DIRECTIONS | {"a", "o", "as", "os", "de", "do", "da", "com", "essa", "esse", "esta",
+                             "este"}
+
 
 def words_of(text: str) -> "list[str]":
     """The lower-cased words of ``text``, in the alphabet of the lexicons."""
@@ -87,6 +108,17 @@ def persona_of(value: Any, exempt: "Collection[str]") -> str:
     return pid if PERSONA_ID_RE.fullmatch(pid) and pid not in exempt else ""
 
 
+def points_elsewhere(words: "Sequence[str]", names: "Collection[str]") -> bool:
+    """Is there a word of :data:`DIRECTIONS` with none of ``names`` right after its determiners? "Manda
+    para a <somebody else>" is another request, and "para a mensagem" stops this one."""
+    for i, word in enumerate(words):
+        if word in DIRECTIONS:
+            after = next((w for w in words[i + 1:] if w in DIRECTIONS or w not in OBJECT_LINKS), "")
+            if after not in names:
+                return True
+    return False
+
+
 def one_line(text: str) -> str:
     return " ".join(text.split())
 
@@ -105,9 +137,14 @@ def typed_words(raw: str, tokens: Tokenizer) -> "list[str]":
     return [w for w in (" ".join(split(m, tokens)) for m in TYPED_WORD_RE.findall(raw)) if w]
 
 
-def _loose(label: str) -> str:
-    return "".join(ch for ch in unicodedata.normalize("NFKD", one_line(label).casefold())
+def plain(text: str) -> str:
+    """``text`` with case and accents out."""
+    return "".join(ch for ch in unicodedata.normalize("NFKD", text.casefold())
                    if not unicodedata.combining(ch))
+
+
+def _loose(label: str) -> str:
+    return plain(one_line(label))
 
 
 def found_by_name(said: str, entries: "Sequence[tuple[str, str]]", *, query: str,

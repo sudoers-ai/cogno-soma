@@ -43,7 +43,8 @@ from typing import Any, Callable, Collection, Mapping, Optional, Sequence
 
 from cogno_anima import metakeys as mk
 
-from cogno_soma.holds._reading import (TYPED_WORD_RE, call_parts, has_number, has_question_mark,
+from cogno_soma.holds._reading import (AFFIRMATIVE_WORDS, OBJECT_LINKS, TYPED_WORD_RE,
+                                       YES_COMPANIONS, call_parts, has_number, has_question_mark,
                                        has_unread_letter, held_rows, is_count, raw_parts,
                                        refusal_words, split, words_of)
 from cogno_soma.holds.facts import CallFacts, ClockReading, ClockSpans, Fold, Tokenizer
@@ -63,15 +64,6 @@ __all__ = [
 
 # ── the lexicons ──────────────────────────────────────────────────────────────────────────────
 
-#: Words that say yes to a question. Broad, because people confirm casually, and safe to be broad
-#: because a word of it is a yes only when it is ALL the message says. Requests are left out on
-#: purpose ("quero", "agende", "por favor"): they would commit the old call over a new wish.
-AFFIRMATIVE_WORDS = frozenset({
-    "sim", "confirmo", "confirma", "confirmar", "confirmado", "confirmada", "pode", "isso", "claro",
-    "ok", "okay", "yes", "exato", "certeza", "positivo", "correto", "ta", "tá", "beleza", "blz",
-    "aceito", "aceitar", "combinado", "fechou", "fechado", "perfeito", "certo", "bora", "vamos",
-    "manda", "uhum", "aham", "aceita", "confirme", "prossiga", "prossegue", "siga", "autorizo",
-    "autoriza", "autorizado"})
 #: An emoji sent alone confirms too.
 AFFIRMATIVE_EMOJI = ("👍", "✅", "🆗", "👌", "🙏", "✔️", "☑️")
 #: Words that refuse. ANY of them, anywhere in the message, refuses.
@@ -89,19 +81,12 @@ NEGATION_ADVERBS = frozenset({"não", "nao", "nunca", "jamais"})
 WHOLE_NO_PHRASES = frozenset({"no", "no gracias", "no thanks"})
 WHOLE_YES_PHRASES = frozenset({"sí", "si", "yes", "yes go ahead", "sí adelante", "si adelante"})
 
-#: The words a yes comes with, and that are not one by themselves.
-_YES_COMPANIONS = frozenset({"por", "favor", "obrigado", "obrigada", "então", "entao", "e", "é",
-                             "mesmo", "já", "ja", "ser", "agora"})
 #: "pode <verb>" with nothing after it: the go-ahead that names no object. The verbs are a closed
 #: set and never "any infinitive": "pode esquecer", "pode esperar" and "pode deixar" have the same
 #: form and mean no. They are generic, so they go ahead with whatever is held.
 _GO_AHEAD_BEFORE = frozenset({"pode", "podes", "podem"})
 _GO_AHEAD_VERBS = frozenset({"mandar", "enviar", "seguir", "prosseguir", "continuar", "confirmar",
                              "fazer"})
-#: What ties an object to its verb, folded ("à" is "a"). DEFINITE determiners only: "manda UMA
-#: mensagem" opens another message, "manda A mensagem" is the one that is waiting.
-_OBJECT_LINKS = frozenset({"a", "o", "as", "os", "ao", "aos", "para", "pra", "pro", "de", "do", "da",
-                           "com", "essa", "esse", "esta", "este"})
 
 #: How many words a bare yes may have.
 BARE_MAX_WORDS = 4
@@ -191,7 +176,7 @@ class HoldRules:
 
     @cached_property
     def _filler(self) -> "frozenset[str]":
-        return self.folded(_YES_COMPANIONS) | _OBJECT_LINKS
+        return self.folded(YES_COMPANIONS) | OBJECT_LINKS
 
     @cached_property
     def _imperatives(self) -> "frozenset[str]":
@@ -315,7 +300,7 @@ def is_bare_affirmative(text: str) -> bool:
     words = words_of(raw)
     go_ahead = (words[-1] if len(words) >= 2 and words[-2] in _GO_AHEAD_BEFORE
                 and words[-1] in _GO_AHEAD_VERBS else "")
-    if not only_closed_words(raw, AFFIRMATIVE_WORDS | _YES_COMPANIONS | {go_ahead},
+    if not only_closed_words(raw, AFFIRMATIVE_WORDS | YES_COMPANIONS | {go_ahead},
                              max_words=BARE_MAX_WORDS):
         return False
     return (any(w in AFFIRMATIVE_WORDS for w in words)
@@ -601,13 +586,13 @@ def _answer(text: str, held: "list[Any]", rules: HoldRules, *, releasable: bool,
     # The message is about somebody else. It neither releases nor refuses.
     if other_target:
         return HOLD_CARRY, ""
-    # "manda agora" over an action scheduled for later is not a yes to the schedule.
-    if overrides_the_schedule(text, held, facts=rules.facts, fold=rules.fold):
-        return HOLD_CARRY, ""
     # A time still in the message is one the held call has, so it is read out: "sim, às 14h".
     said = without_the_clock(text[:MAX_READ_CHARS], clock_spans=rules.clock_spans)
     if names_another_number(said, held):
         return HOLD_DROP, DROP_COUNTER_NUMBER
+    # "Claro, agora" with an action scheduled for later is not a yes to the schedule.
+    if overrides_the_schedule(text, held, facts=rules.facts, fold=rules.fold):
+        return HOLD_CARRY, ""
     if (releasable and len(text) <= MAX_READ_CHARS and _readable(held)
             and says_yes_to(said, held, rules=rules)):
         return HOLD_RELEASE, ""
