@@ -77,6 +77,16 @@ def test_emphasis_is_not_counted_twice_and_acronyms_are_not_shouting():
     assert arousal_of("AGORA", "NEUTRAL", 0) == 0.1                     # one word is not a message
 
 
+@pytest.mark.parametrize("text,arousal", [
+    ("come AGORA", 0.4),                              # half the words in capitals: shouting
+    ("please do come here AGORA", 0.1),               # one in five is not
+    ("CSV ZIP", 0.1),                                 # three letters are an acronym
+    ("one two three four five six!", 0.25),           # one mark in six words: half the emphasis
+])
+def test_where_emphasis_begins(text, arousal):
+    assert arousal_of(text, "NEUTRAL", 0) == arousal
+
+
 # ── the state ──────────────────────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("bad", [{"valence_ema": "x"}, {"valence_ema": math.nan, "n": 3},
