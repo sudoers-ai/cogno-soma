@@ -199,6 +199,7 @@ line carries").
 - `cogno_soma.opening`
 - `cogno_soma.repeated_question`
 - `cogno_soma.reply`
+- `cogno_soma.reply.entity_focus`
 - `cogno_soma.self_reads`
 - `cogno_soma.session`
 - `cogno_soma.session_ids`
