@@ -221,7 +221,7 @@ def _points_at(text: str, name: str, listed: "Sequence[str]", words: ChoiceWords
         return tuple(typed[i:i + 2]) in pairs or i > 0 and tuple(typed[i - 1:i + 1]) in pairs
 
     at = -1 if all(map(alone, own)) and any(map(counts, own)) else next(
-        (i for i in range(len(typed)) if list(typed[i:i + size]) == own), -1)
+        (i for i in reversed(range(len(typed))) if typed[i:i + size] == own), -1)      # "a A": the last is the name
     of_it = set()
     for i, word in enumerate(typed):
         if at <= i < at + size and at >= 0:

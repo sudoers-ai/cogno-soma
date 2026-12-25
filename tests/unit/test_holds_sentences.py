@@ -348,7 +348,7 @@ class TestAShortWordOfAnAnswer:
 
     @pytest.mark.parametrize("text, names, got", [
         ("a 1", ["Runo", "A 1"], ""), ("A 1", ["A 1", "Runo"], "A 1"), ("a 3", ["Runo", "A 3"], "A 3"), ("a 1", ["Sala 1", "A 1"], ""),
-        ("a", ["Runo", "A"], "A"), ("o", ["A", "O"], "O"), ("a 2", ["A", "Runo"], ""), ("a turma a", ["Turma A", "Runo"], "Turma A"),
+        ("a", ["Runo", "A"], "A"), ("é a A", ["Runo", "A"], "A"), ("o", ["A", "O"], "O"), ("a 2", ["A", "Runo"], ""), ("a turma a", ["Turma A", "Runo"], "Turma A"),
         ("turma, a 2", ["Turma A", "Runo"], ""), ("a, turma", ["Turma B", "Runo"], ""), ("n é a turma", ["Turma N", "Runo"], ""),
         ("turma n", ["Turma N", "Runo"], "Turma N"), ("a sala 1", ["Runo", "Sala 1"], "Sala 1"), ("a sala da bia", ["Sala da Bia", "Runo"], "Sala da Bia"),
         ("os 2", ["Sala O", "Runo"], ""), ("a segunda turma", ["Segunda Turma", "Runo"], "Segunda Turma")], ids=repr)
