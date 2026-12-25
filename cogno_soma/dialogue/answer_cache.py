@@ -30,6 +30,10 @@ is not used (:class:`AnswerCache`). The first message of a visit is the only one
 and nothing else would say that the agent has just spoken. While the visit lasts, the message after it is
 a message about that reply, and is not answered from here.
 
+**What it is worth.** The first message of a visit repeats one that began an earlier visit, on the same day
+(:class:`AnswerScope`). So every hit is older than a visit is long, and most conversations have none. Count
+those repeats in the messages a deployment already has before the cache is turned on.
+
 **When it is the same question.** When it is the same text (:func:`question_key`). The case of the first
 letter, how much space there is between two words and the "?" and "." at the end say nothing, and those
 are the only freedoms. An accent, a capital inside, a comma, a sign or a digit is another question, and
@@ -94,8 +98,9 @@ class AnswerScope:
 
     ``persona_id`` is the persona whose words the reply is. Before the turn, that is the one the
     session is with. ``room`` is where the reply will be read: the id of the group, or a word of the
-    host's for the private conversation. A part nobody knows is left empty, never guessed: the cache
-    is then not used.
+    host's for the private conversation, with the channel in it, because a reply written for a chat is
+    none for a telephone call. A part nobody knows is left empty, never guessed: the cache is then not
+    used. Whoever has an id of their own may be answered from here, a visitor of the page included.
 
     ``knowledge_version`` is a text of the host's that changes whenever the answer could: with the
     knowledge the persona reads, its instructions, what this contact may read of them, what the host
