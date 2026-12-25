@@ -97,7 +97,7 @@ _NOT_CONTRACTED = re.compile(r"n['’]t\b", re.IGNORECASE)
 # "No" is "not" in English and Spanish, and "in the" in Portuguese: these tell which one it is.
 _NOT_PORTUGUESE = frozenset(
     "the that there is are was were will we you it on this those they any ese esa eso esos esas aquel el los "
-    "las alli ahi alla hay habra es en y ella ellos ellas se su sus".split())
+    "las alli ahi alla hay habra es en y ella ellos ellas su sus".split())
 _PORTUGUESE = frozenset("nesse nessa nesses nessas nele nela neles nelas esse essa isso dele dela do da dos das em "
                         "um uma ele eles elas voce ao aos os e".split())
 _NO = re.compile(r"\bno\b(?!\s+(?:dias?|sabado|domingo|mes|ano|horario|valor|preco|link|site|forno|estudio|atelie|local|total|"

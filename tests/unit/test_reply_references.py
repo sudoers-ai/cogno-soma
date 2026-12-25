@@ -6,7 +6,7 @@ import time
 
 import pytest
 
-from cogno_soma.reply._references import denies, leans, narrows, refers_back, with_what_goes
+from cogno_soma.reply._references import _exclaims, denies, leans, narrows, refers_back, with_what_goes
 from tests.unit._reply_fakes import read, turn
 from tests.unit.test_reply_withheld import NOTHING, READS, run
 
@@ -98,12 +98,29 @@ class TestAHeadingThatDeniesItsItems:
 @pytest.mark.parametrize("passage,back,no", [
     ("Nesse dia abrimos no forno.", True, False), ("Ela abre no sábado.", True, False), ("No sábado abrimos.", False, False),
     ("No abrimos.", False, True), ("El taller no abre.", False, True), ("There is no class.", False, True), ("It isn't on.", True, True),
-    ("Esta semana abrimos.", False, False), ("Vamos à sala.", False, False), ("La clase es a las 14h.", False, False),
+    ("Esta semana abrimos.", False, False), ("Bring your own clay if it dries.", False, False), ("Bring your clay if it dries.", True, False),
+    ("Fica no estúdio da rua.", False, False), ("Nesse caso é no canto do forno.", True, False), ("El taller de Lima no abre a las dos.", False, True), ("Vamos à sala.", False, False), ("La clase es a las 14h.", False, False),
     ("Traga a argila e a guarde bem na sala dela.", True, False), ("I know that classes are on.", False, False),
     ("Bring the clay and the tools you like with it.", False, False), ("Só na sexta.", False, True), ("Lotada.", False, True), ("", False, False),
 ], ids=str)
 def test_what_points_back_and_what_says_no(passage, back, no):
     assert (refers_back(passage), denies(passage)) == (back, no)
+
+
+def test_how_far_back_a_thing_is_looked_for():
+    for between, goes in ((11, True), (12, False)):
+        parts = ["Abrimos em 5/10.", *["O kit é novo."] * between, "Nesse dia tem café."]
+        assert with_what_goes(parts, [True, *[False] * (between + 1)])[-1] is goes
+        parts = ["Não haverá em 5/10", *["Oficina Azul"] * between, "Oficina Verde"]
+        assert with_what_goes(parts, [True, *[False] * (between + 1)])[-1] is goes
+
+
+def test_an_exclamation_of_a_few_words_names_nothing():
+    assert with_what_goes(["O kit custa 95.", "Que bom!", "Ele abre hoje."], [True, False, False]) == [True, False, True]
+    assert with_what_goes(["Canceladas em 5/10", "Oficina Azul da sala grande do fundo", "Traga a argila bem seca."], [True, False, False]) == [
+        True, True, False]
+    assert [_exclaims(p) for p in ("Que bom!", "Oi, Bia, que bom!", "Que bom que vai abrir!", "São 95!", "Que bom.")] == [
+        True, True, False, False, False]
 
 
 def test_what_follows_from_what_goes_is_followed_to_the_end():

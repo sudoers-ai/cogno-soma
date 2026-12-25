@@ -279,6 +279,13 @@ class TestWhatIsANameAndWhatOnlyOpensASentence:
             assert run(turn(read("Azul www.example.com/a ana@example.com"), reply=reply, critique=critique)) == (False, reply, NOTHING)
 
 
+def test_a_name_before_a_full_stop_is_one_and_the_digits_of_a_date_are_not_a_value():
+    ctx = turn(read("x"), reply="Hi! Ask Rafaela today. Bring clay.", critique="It names Rafaela. Nobody read it.")
+    assert run(ctx)[1] == f"Hi! Bring clay.\n\n{READS}"
+    reply = "Hi! It is on 5/10 and on 5/10/2031, at 14:30."
+    assert run(turn(read("x"), reply=reply, critique="2031 people and 30 rooms?")) == (False, reply, NOTHING)
+
+
 def test_a_name_that_opens_both_sentences_may_be_one():
     ctx = turn(read("x"), reply="Hi! Rafaela teaches it. Bring clay.", critique="Rafaela is in no result")
     assert run(ctx)[1] == f"Hi! Bring clay.\n\n{READS}"
