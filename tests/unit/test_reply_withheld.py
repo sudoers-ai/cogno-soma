@@ -11,6 +11,8 @@ import pytest
 from cogno_anima import metakeys as mk
 
 from cogno_soma.reply import withheld as wh
+from cogno_soma.reply.provenance import (CLOCK_KEY, OPENING_DIRECTIVE_KEY,
+                                         PRODUCT_KNOWLEDGE_KEY)
 from tests.unit._reply_fakes import broken, executions, read, reader, turn, write
 
 READS, NO_READS = "Some figures could not be confirmed.", "I had nothing to confirm it with."
@@ -22,9 +24,9 @@ def spec(**changes):
                                  "max_chars": 100_000, **changes})
 
 
-def run(ctx, use=None, already_replaced=False, record_net=None):
+def run(ctx, use=None, already_replaced=False, record_net=None, contact="", session=()):
     changed = wh.withhold_rejected_claims(ctx, use or spec(), already_replaced=already_replaced,
-                                          record_net=record_net)
+                                          contact=contact, session=session, record_net=record_net)
     return changed, ctx.superego_result.response, ctx.metadata.get(wh.EXHAUSTION_RETENTION_KEY)
 
 
@@ -81,6 +83,47 @@ def test_a_date_is_contested_and_confirmed_like_any_value():
 def test_a_reply_with_nothing_left_is_the_note():
     assert run(turn(reply="It is $ 95.", critique="$ 95?"))[1] == NO_READS
     assert run(turn(read("x"), reply="It is $ 95.", critique="$ 95?"))[1] == READS
+
+
+# -- what holds a value with no read ------------------------------------------------------------
+
+@pytest.mark.parametrize("known", [
+    {mk.PERSONA_DECLARED_VALUES: ["$ 95"]}, {mk.PERSONA_RULES: "A class is $ 95."},
+    {PRODUCT_KNOWLEDGE_KEY: ("$ 95",)}, {CLOCK_KEY: ("$ 95",)}, {OPENING_DIRECTIVE_KEY: ("$ 95",)},
+    {mk.EGO_CONTEXT: "[NOW] $ 95"}, {"contact": "I paid 95 yesterday."},
+    {"contact": "Can I pay today? My limit is $ 95."}, {"session": ["I have $ 95.", "Hello"]},
+], ids=[str(n) for n in range(9)])
+def test_a_value_that_was_declared_or_given_stays(known):
+    said = {name: known.pop(name) for name in ("contact", "session") if name in known}
+    for critique in ("$ 95 is in no result", ""):
+        assert run(turn(read("x"), reply="Hi, Bia! It is $ 95.", critique=critique, **known), **said) == (
+            False, "Hi, Bia! It is $ 95.", NOTHING)
+
+
+@pytest.mark.parametrize("known", [
+    {mk.PERSONA_DECLARED_VALUES: "$ 95"}, {mk.PERSONA_RULES: "Room 95."}, {mk.EGO_CONTEXT: "it is $ 95"},
+    {"contact": "Is it $ 95?"}, {"contact": "Hello! Is it 95 or 80?"}, {"session": ["$ 95?"]},
+], ids=[str(n) for n in range(6)])
+def test_a_value_that_was_only_seen_or_asked_about_does_not(known):
+    said = {name: known.pop(name) for name in ("contact", "session") if name in known}
+    ctx = turn(read("x"), reply="Hi, Bia! It is $ 95.", critique="$ 95?", **known)
+    assert run(ctx, **said)[1] == f"Hi, Bia!\n\n{READS}"
+
+
+def test_a_declared_price_the_reply_lists_is_a_part_and_an_address_is_an_address():
+    rules = {mk.PERSONA_RULES: "A day is $ 80. Write to info@example.com."}
+    reply = "Hi, Bia! It is $ 80 a day. You asked for 3 days. That is $ 240. Write to info@example.com."
+    for critique in ("240 is not shown, info@example.com", None):
+        ctx = turn(read("x"), reply=reply, critique=critique or "", **rules)
+        assert run(ctx, contact="I want 3 days.") == (False, reply, NOTHING)
+
+
+def test_a_declared_text_over_the_scan_ceiling_holds_what_was_read_of_it():
+    rules = "$ 80 " + "x" * 200 + " $ 95"
+    use = spec(reader=reader(source=50))
+    for amount, stays in (("$ 80", True), ("$ 95", False)):
+        ctx = turn(reply=f"It is {amount}.", critique="80 or 95?", **{mk.PERSONA_RULES: rules})
+        assert run(ctx, use)[0] is not stays
 
 
 # -- totals ------------------------------------------------------------------------------------
@@ -302,7 +345,7 @@ def test_a_turn_with_no_reply_of_its_own_is_not_read():
     none = turn(critique="$ 95?")
     none.superego_result = None
     for ctx in (blocked, empty, none, object()):
-        assert wh.withhold_rejected_claims(ctx, spec(), already_replaced=False) is False
+        assert wh.withhold_rejected_claims(ctx, spec(), already_replaced=False, contact="") is False
         assert wh.EXHAUSTION_RETENTION_KEY not in getattr(ctx, "metadata", {})
 
 

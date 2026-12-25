@@ -241,7 +241,8 @@ def narrows(passage: str) -> bool:
                            or _AN_ANSWER.match(passage) is not None)
 
 
-def _asks(passage: str) -> bool:
+def asks(passage: str) -> bool:
+    """Is it a question?"""
     return passage.rstrip(_AFTER_A_STOP).endswith("?")
 
 
@@ -251,7 +252,7 @@ def with_what_goes(parts: "list[str]", gone: "list[bool]") -> "list[bool]":
     the statement that a passage that goes was taking back."""
     out = list(gone)
     for i in range(1, len(parts)):
-        out[i] = out[i] or out[i - 1] and (leans(parts[i]) or _asks(parts[i - 1]))
+        out[i] = out[i] or out[i - 1] and (leans(parts[i]) or asks(parts[i - 1]))
     for i in range(len(parts) - 1, 0, -1):
-        out[i - 1] = out[i - 1] or out[i] and (narrows(parts[i]) or _asks(parts[i - 1]))
+        out[i - 1] = out[i - 1] or out[i] and (narrows(parts[i]) or asks(parts[i - 1]))
     return out

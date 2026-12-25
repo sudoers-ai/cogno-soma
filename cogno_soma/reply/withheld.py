@@ -21,6 +21,9 @@ something could not be confirmed.
 * **What leaned on a withheld sentence goes with it.** "It is on Friday", "And the one at 16h", the
   answer to a question: each would speak of something else once the one before is gone. So does a
   sentence whose correction or condition is withheld ("..., but only for $ 95").
+* **What the application declared and what the contact gave stay too**: the price in the persona's
+  configuration, the clock, the amount the contact said they paid. A value the contact only ASKED
+  about ("is it $ 95?") was not given.
 * A rejection that cites no value (a matter of style, a rule) withholds nothing.
 * **When nobody can say what was contested, every value no read holds is.** That is a judge that did
   not answer or could not be understood, a rejection with no reason, and a turn with no verdict at
@@ -41,16 +44,16 @@ import logging
 import re
 from dataclasses import dataclass
 from decimal import Context, Decimal, localcontext
-from typing import Any, Iterable, Mapping, Optional
+from typing import Any, Iterable, Mapping, Optional, Sequence
 
 from cogno_anima import metakeys as mk
 from cogno_anima.verdict import VERDICT_BOOLEAN
 
 from cogno_soma.pipeline import LEDGER_REPAIRS, LEDGER_VERDICT_READ
-from cogno_soma.reply._passages import passages, with_what_goes, without_numbering
+from cogno_soma.reply._passages import asks, passages, with_what_goes, without_numbering
 from cogno_soma.reply.protocols import (Executions, RecordNet, count_net, judge_exhausted,
                                         positive_int)
-from cogno_soma.reply.provenance import ValueKey, ValueReader
+from cogno_soma.reply.provenance import ValueKey, ValueReader, declared_texts
 
 logger = logging.getLogger(__name__)
 
@@ -260,15 +263,35 @@ def _critique(meta: "Mapping[str, Any]") -> "Optional[str]":
     return reason if isinstance(reason, str) and reason.strip() else None
 
 
+def _given(said: str) -> str:
+    """What a text of the contact states, without what it asks."""
+    return "\n".join(passage for passage, _ in passages(said) if not asks(passage))
+
+
+class _Known:
+    """What the turn has to say a value is true: the reads, what the application declared, and what
+    the contact gave."""
+
+    def __init__(self, evidence: str, declared: "Iterable[tuple[str, bool]]",
+                 reader: ValueReader) -> None:
+        self._reader = reader
+        texts = [(evidence, True), *declared]
+        self._sources = [reader.source_from_text("known", text, machine=machine)
+                         for text, machine in texts]
+        self.addresses: "set[str]" = set().union(*(_addresses(text) for text, _ in texts))
+
+    def holds(self, literal: str, key: ValueKey) -> bool:
+        return any(self._reader.holds(source, literal, key) for source in self._sources)
+
+
 def _screen(reply: str, critique: "Optional[str]", evidence: str,
-            reader: ValueReader) -> "tuple[str, int]":
+            declared: "Iterable[tuple[str, bool]]", reader: ValueReader) -> "tuple[str, int]":
     """``(what is left of the reply, how many passages the check withheld)``. With no critique,
     every value is contested."""
     cited = None if critique is None else reader.source_from_text("critique", critique, machine=True)
-    read = reader.source_from_text("tool", evidence, machine=True)
-    read_addresses = _addresses(evidence)
+    known = _Known(evidence, declared, reader)
     cited_addresses = _addresses(critique or "")
-    totals = _Totals((key for literal, key in reader.values(reply) if reader.holds(read, literal, key)),
+    totals = _Totals((key for literal, key in reader.values(reply) if known.holds(literal, key)),
                      (key for _, key in reader.values(evidence)), reader)
 
     def contested(sentence: str) -> bool:
@@ -276,11 +299,11 @@ def _screen(reply: str, critique: "Optional[str]", evidence: str,
         written = {key for _, key in reader.values(sentence)}          # with a unit
         for literal, key in reader.machine_values(sentence):
             if ((cited is None or reader.holds(cited, literal, key))
-                    and not reader.holds(read, literal, key)
+                    and not known.holds(literal, key)
                     and not (key in written and totals.derives(key))):
                 return True
         return any(cited is None or address in cited_addresses
-                   for address in _addresses(sentence) - read_addresses)
+                   for address in _addresses(sentence) - known.addresses)
 
     parts = passages(reply)                    # what stays keeps the white space after it
     rejected = [contested(passage) for passage, _ in parts]
@@ -290,12 +313,17 @@ def _screen(reply: str, critique: "Optional[str]", evidence: str,
 
 
 def withhold_rejected_claims(ctx: Any, spec: WithholdingSpec, *, already_replaced: bool,
+                             contact: str, session: "Sequence[str]" = (),
                              record_net: Optional[RecordNet] = None) -> bool:
     """Apply the rule to ``ctx.superego_result.response``. ``True`` when the reply changed.
 
     A turn the judge approved (``mk.JUDGE_VERDICT``, a literal ``True``) is left alone. On a
     rejection the critique is read (``mk.VOICE_CORRECTION``). ``already_replaced=True`` says another
-    rule wrote the reply that is there, and leaves it alone. Never raises."""
+    rule wrote the reply that is there, and leaves it alone.
+
+    ``contact`` is what the contact wrote this turn, ``""`` when the agent opened it, and ``session``
+    what they wrote before (:func:`~cogno_soma.reply.provenance.session_contact_lines`). Never what
+    the assistant answered. Never raises."""
     meta = getattr(ctx, "metadata", None)
     result = getattr(ctx, "superego_result", None)
     if result is None or getattr(result, "blocked", False) or not isinstance(meta, dict):
@@ -315,7 +343,11 @@ def withhold_rejected_claims(ctx: Any, spec: WithholdingSpec, *, already_replace
         evidence = _read_evidence(ctx, spec.executions)
         if len(reply) + len(critique or "") + len(evidence) > spec.max_chars:
             raise _TooLong
-        kept, withheld = _screen(reply, critique, evidence, spec.reader)
+        reader, scan = spec.reader, spec.reader.scan()
+        declared = [(scan.take(text, reader.limits.source)[0], machine) for _, text, machine
+                    in declared_texts(ctx, contact=_given(contact), reader=reader,
+                                      session=[_given(line) for line in session])]
+        kept, withheld = _screen(reply, critique, evidence, declared, reader)
     except Exception as exc:  # noqa: BLE001 - the turn goes on, and the contested reply does not
         logger.warning("withheld_check_failed error=%s", type(exc).__name__)
         if spec.ship_unchecked is True:

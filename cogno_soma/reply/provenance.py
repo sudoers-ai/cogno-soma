@@ -59,7 +59,7 @@ __all__ = [
     "BARE_NUMBER", "CLOCK_KEY", "KINDS", "OPENING_DIRECTIVE_KEY", "PRODUCT_KNOWLEDGE_KEY",
     "PROVENANCE_KEY", "SOURCE_CLASSES", "Scan", "ScanLimits", "Source", "UNITS", "VERSION",
     "ValueGrammar", "ValueKey", "ValueReader", "declare_opening_directive",
-    "declare_product_knowledge", "declare_the_clock", "live_sources", "provenance",
+    "declare_product_knowledge", "declare_the_clock", "declared_texts", "live_sources", "provenance",
     "provenance_from_trace", "provenance_section", "session_contact_lines", "stamp_provenance",
 ]
 
@@ -431,38 +431,42 @@ def _stamped(meta: "Mapping[str, Any]", key: str) -> "tuple[str, ...]":
     return tuple(v for v in (raw if isinstance(raw, (list, tuple)) else ()) if isinstance(v, str))
 
 
+def declared_texts(ctx: Any, *, contact: str, reader: ValueReader,
+                   session: "Sequence[str]" = ()) -> "Iterable[tuple[str, str, bool]]":
+    """What grounds a value with no tool call: ``(source class, text, is it read like a machine's)``.
+    The clock is read from ``mk.EGO_CONTEXT`` alone: a line of that shape inside a memory or a
+    message is third-party text, and not a clock."""
+    raw = getattr(ctx, "metadata", None)
+    meta: "Mapping[str, Any]" = raw if isinstance(raw, Mapping) else {}
+    declared = [v for v in _stamped(meta, mk.PERSONA_DECLARED_VALUES) if v.strip()]
+    rules = meta.get(mk.PERSONA_RULES)
+    anchor = reader.clock_lines(str(meta.get(mk.EGO_CONTEXT) or ""))[0]
+    clock = _stamped(meta, CLOCK_KEY) + ((anchor,) if anchor else ())
+    for cls, texts in ((_PERSONA_CONFIG, declared),
+                       (_PRODUCT_CONFIG, _stamped(meta, PRODUCT_KNOWLEDGE_KEY))):
+        if texts:
+            yield cls, "\n".join(texts), False
+    if isinstance(rules, str) and rules.strip():
+        yield _PRODUCT_CONFIG, rules, False
+    if contact:
+        yield _CONTACT, contact, True
+    for line in session:
+        yield _CONTACT_SESSION, line, True
+    for cls, texts in ((_CLOCK, clock), (_OPENING_DIRECTIVE, _stamped(meta, OPENING_DIRECTIVE_KEY))):
+        if texts:
+            yield cls, "\n".join(texts), False
+
+
 def live_sources(ctx: Any, *, contact: str, reader: ValueReader, executions: Executions,
                  session: "Sequence[str]" = (), scan: Optional[Scan] = None) -> "list[Source]":
     """This turn's sources, read off the live context: whole results, within the scan ceilings.
 
-    The scan order is not the precedence. The small sources go first and the tool results last, so
-    a flood of tool output spends the budget on itself and never on the configuration or on the
-    contact's own words. The clock is read from ``mk.EGO_CONTEXT`` alone: a line of that shape
-    inside a memory or a message is third-party text, and not a clock."""
+    The scan order is not the precedence. The small sources (:func:`declared_texts`) go first and
+    the tool results last, so a flood of tool output spends the budget on itself and never on the
+    configuration or on the contact's own words."""
     scan = scan if scan is not None else reader.scan()
-    raw = getattr(ctx, "metadata", None)
-    meta: "Mapping[str, Any]" = raw if isinstance(raw, Mapping) else {}
-    out: "list[Source]" = []
-    declared = tuple(v for v in _stamped(meta, mk.PERSONA_DECLARED_VALUES) if v.strip())
-    if declared:
-        out.append(reader.source_of(_PERSONA_CONFIG, declared, scan=scan))
-    knowledge = _stamped(meta, PRODUCT_KNOWLEDGE_KEY)
-    if knowledge:
-        out.append(reader.source_of(_PRODUCT_CONFIG, knowledge, scan=scan))
-    rules = meta.get(mk.PERSONA_RULES)
-    if isinstance(rules, str) and rules.strip():
-        out.append(reader.source_from_text(_PRODUCT_CONFIG, rules, machine=False, scan=scan))
-    if contact:
-        out.append(reader.source_from_text(_CONTACT, contact, machine=True, scan=scan))
-    for line in session:
-        out.append(reader.source_from_text(_CONTACT_SESSION, line, machine=True, scan=scan))
-    anchor = reader.clock_lines(str(meta.get(mk.EGO_CONTEXT) or ""))[0]
-    clock = _stamped(meta, CLOCK_KEY) + ((anchor,) if anchor else ())
-    if clock:
-        out.append(reader.source_of(_CLOCK, clock, scan=scan))
-    directive = _stamped(meta, OPENING_DIRECTIVE_KEY)
-    if directive:
-        out.append(reader.source_of(_OPENING_DIRECTIVE, directive, scan=scan))
+    out = [reader.source_from_text(cls, text, machine=machine, scan=scan) for cls, text, machine
+           in declared_texts(ctx, contact=contact, reader=reader, session=session)]
     for call in executions(ctx):
         name = str(getattr(call, "tool", "") or "")
         out.append(reader.source_from_text(_TOOL, str(getattr(call, "result", "") or ""),
