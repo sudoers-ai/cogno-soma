@@ -27,6 +27,9 @@
   application is a parameter. An existing host changes nothing.
   - `cogno_soma.contact_state`: `update_baseline`, `valence_of`, `arousal_of`, `DEFAULT_ALPHA`.
     The contact's emotional neutral, the state the voice reads as `mk.CONTACT_STATE`.
+  - `cogno_soma.repeated_question`: `drop_repeated_question`, `tidy_after_cut`,
+    `QUESTION_SEGMENT`. The question of the previous reply, asked again in this one, is dropped.
+    The tokenizer and the stop words are required parameters.
 
 ## 0.1.7 — 2026-12-22 — one more executor pass for a rejected conversational turn
 

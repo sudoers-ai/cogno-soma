@@ -538,6 +538,27 @@ save_baseline(contact_id, baseline)
   the deployment: it is part of what the stored numbers mean.
 - A state that cannot be read restarts from this turn.
 
+### 7.2 `repeated_question` — the same question, twice in a row
+
+```python
+from cogno_engram.lexical import STOPWORDS, tokens      # or your own pair
+from cogno_soma.repeated_question import drop_repeated_question
+from cogno_soma.session_state import last_reply
+
+shorter, dropped = drop_repeated_question(reply, last_reply(state_before_the_turn) or "",
+                                          tokens=tokens, stopwords=STOPWORDS)
+if dropped and shorter:
+    reply = shorter
+```
+
+- Run it on the finished reply, after the voice, against the state as the turn FOUND it.
+- An empty `shorter` means the reply was only that question. Send the original.
+- Leave a reply that holds a proposal alone: its question is the one the contact's "yes" answers.
+- A reply that repeats the previous one as a WHOLE is another defect, and this rule does not
+  repair it.
+- When you ship the shorter text, `replace_last_reply(new_state, reply, shorter)` keeps the
+  transcript to what the contact read.
+
 ## 8. What stays yours
 
 Persona selection, model-ladder/escalation, RBAC, metering/billing, the real

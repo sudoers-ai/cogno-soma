@@ -200,6 +200,7 @@ a parameter. None of them reads the environment, a store or a clock.
 | module | the rule | what you bring |
 |---|---|---|
 | `cogno_soma.contact_state` | the contact's emotional neutral, a moving average per contact, so the voice reads a turn as a delta against that contact's own normal | where the state is kept; `alpha`, if not 0.2 |
+| `cogno_soma.repeated_question` | a question the agent already asked in its previous reply is dropped from this one | the tokenizer and the stop words your deployment ranks text with |
 
 How to wire each one: `docs/HOST_INTEGRATION.md` §7.
 
