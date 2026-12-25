@@ -25,6 +25,7 @@ it would have.
 from __future__ import annotations
 
 import logging
+import unicodedata
 from dataclasses import dataclass
 from typing import Any, Collection, Iterable, Mapping, MutableMapping, Optional
 
@@ -49,9 +50,29 @@ SCOPE_PENDING_DROPPED_KEY = "_scope_pending_dropped"
 
 _SLOT = "{text}"
 
+#: The apostrophe and what looks like one. A frame may not quote with it: people write it inside their
+#: words, and it is what every other mark is turned into.
+_APOSTROPHES = frozenset("'\u2018\u2019\u201a\u201b\u2032\uff07")
+
 
 def _flat(value: str) -> str:
     return " ".join(value.split())
+
+
+def _marks(frame: str) -> "frozenset[str]":
+    """The characters a frame quotes ``{text}`` with: any sign that touches it, and a quotation mark
+    or a bracket with only spaces in between."""
+    before, after = frame.split(_SLOT)
+    touching = {before[-1:], after[:1]}
+    beyond = {before.rstrip()[-1:], after.lstrip()[:1]}
+    return frozenset(
+        {mark for mark in touching if mark and not mark.isalnum() and not mark.isspace()}
+        | {mark for mark in beyond
+           if mark and (mark in "\"'`" or unicodedata.category(mark) in ("Pi", "Pf", "Ps", "Pe"))})
+
+
+def _inert(quoted: str, marks: "frozenset[str]") -> str:
+    return "".join("'" if char in marks else char for char in quoted)
 
 
 def _stamped(stamp_into: "Mapping[str, Any]") -> "list[Any]":
@@ -143,12 +164,13 @@ class ShortContinuation:
         prompt cuts a whole line at its own length, so frame and text have to fit in it.
     ``escape_quotes``
         The marks that a frame puts around ``{text}`` are written as ``'`` inside the quoted words,
-        so that a contact cannot close the quotation and go on in the sentence of the frame. ``False``
-        leaves them.
+        so that a contact cannot close the quotation and go on in the sentence of the frame. A frame
+        that quotes with an apostrophe would be closed by that very ``'``, and by any "don't": it is
+        refused. ``False`` leaves the marks, and takes any frame.
 
     ``state`` is the RUNNER's own dict, what ``SessionRunner.state`` returned. ``ValueError`` for a
-    limit that is not an ``int`` of 1 or more, a frame without its ``{text}``, or ``roles`` that are no
-    collection of names."""
+    limit that is not an ``int`` of 1 or more, a frame without its ``{text}`` or that quotes with an
+    apostrophe, or ``roles`` that are no collection of names."""
 
     roles: "Collection[str]"
     max_words: int
@@ -167,6 +189,8 @@ class ShortContinuation:
         for frame in ("request_frame", "reply_frame"):
             if getattr(self, frame).count(_SLOT) != 1:
                 raise ValueError(f"{frame}: a sentence with {_SLOT} in it, once")
+            if self.escape_quotes is not False and _marks(getattr(self, frame)) & _APOSTROPHES:
+                raise ValueError(f"{frame}: quotes {_SLOT} with an apostrophe, which closes too soon")
         object.__setattr__(self, "roles", frozenset(
             name.strip().upper() for name in required_names(self.roles, "roles")))
 
@@ -222,12 +246,10 @@ class ShortContinuation:
         return isinstance(line, str) and line.startswith(self.openings)
 
     def _frame(self, frame: str, quoted: str) -> str:
-        before, after = frame.split(_SLOT)
-        if self.escape_quotes is not False:
-            for mark in {before[-1:], after[:1]}:
-                if mark and not mark.isalnum() and not mark.isspace():
-                    quoted = quoted.replace(mark, "'")
-        return before + defang_structure(quoted) + after
+        marks = _marks(frame) if self.escape_quotes is not False else frozenset()
+        # Again after the guard, which writes "(" where a tag had "<": in a frame of parentheses the
+        # guard's own would close it.
+        return frame.replace(_SLOT, _inert(defang_structure(_inert(quoted, marks)), marks))
 
     @staticmethod
     def _last_exchange(state: Any) -> "Optional[tuple[str, str]]":
