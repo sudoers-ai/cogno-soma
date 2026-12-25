@@ -9,6 +9,7 @@ from types import SimpleNamespace as NS
 import pytest
 
 from cogno_anima import metakeys as mk
+from cogno_anima.security.prompt_guard import reserved_headers
 from cogno_soma.dialogue.pending import (PENDING_ASK_STATE_KEY, SCOPE_PENDING_DROPPED_KEY, PendingAsks,
                                          ShortContinuation, mark_dropped)
 
@@ -55,6 +56,7 @@ def test_records_that_cannot_be_read_ask_nothing(caplog):
         raise KeyError("Ana Souza")
 
     with caplog.at_level(logging.DEBUG, logger="cogno_soma"):
+        assert ASKS.from_executions(None) == () and caplog.records == []
         assert ASKS.from_executions(broken()) == ASKS.from_executions(7) == ()
     assert [(r.levelname, r.getMessage()) for r in caplog.records] == [
         ("DEBUG", "pending_ask_unread error=KeyError"), ("DEBUG", "pending_ask_unread error=TypeError")]
@@ -129,7 +131,7 @@ def test_only_a_mark_around_the_text_is_escaped():
 
 
 FRAMES = ["«{text}»", "« {text} »", "«\u00a0{text}\u00a0».", '"{text}"', '" {text} "', "`{text}`", "```{text}```",
-          "({text})", "[ {text} ]", "<{text}>", "\u201c{text}\u201d", "\u201e{text}\u201c", "*{text}*", "|{text}|"]
+          "({text})", "[ {text} ]", "<{text}>", "\u201c{text}\u201d", "\u201e{text}\u201c", "*{text}*", "/{text}|."]
 
 
 @pytest.mark.parametrize("frame", FRAMES, ids=ascii)
@@ -146,12 +148,21 @@ def test_no_text_closes_the_quotation_it_is_in(frame):
         assert rule.context(talk((text, "reply", 1.0)))[0] == f"about {before}{text}{after}"
 
 
+def test_the_apostrophe_put_in_place_of_a_mark_writes_no_header():
+    header = next(h for h in reserved_headers() if "'" in h)
+    rule = replace(SHORT, request_frame="{text}» was asked before", max_request_chars=200)
+    line = rule.context(talk((header.replace("'", "»"), "reply", 1.0)))[0]
+    assert line == f"\\{header}» was asked before"
+
+
 @pytest.mark.parametrize("quote", ["'{text}'", "' {text} '", "\u2018{text}\u2019", "\u201a{text}\u2018", "said '{text}",
                                    "{text}' said", "''{text}''", "\uff07{text}\uff07"], ids=ascii)
 def test_a_frame_of_apostrophes_cannot_hold_a_text(quote):
     for field in ("request_frame", "reply_frame"):
         with pytest.raises(ValueError, match=field):
             replace(SHORT, **{field: f"about {quote}"})
+        with pytest.raises(ValueError, match=field):
+            replace(SHORT, **{field: f"about {quote}"}, escape_quotes=0)
         assert replace(SHORT, **{field: f"about {quote}"}, escape_quotes=False)
     assert replace(SHORT, request_frame="the contact's request: {text}", reply_frame="{text} isn't new")
 

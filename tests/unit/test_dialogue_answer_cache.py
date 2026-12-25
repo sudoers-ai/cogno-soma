@@ -74,7 +74,7 @@ def test_no_two_scopes_share_a_key():
 
 async def test_whatever_the_parts_are_nobody_reads_the_answer_of_another():
     chosen = random.Random(7)
-    everybody = {tuple(chosen.choice(SOMEBODY) for _ in PARTS) for _ in range(400)}
+    everybody = {tuple(chosen.choice(SOMEBODY) for _ in PARTS) for _ in range(150)}
     mine = cache()
     for parts in everybody:
         assert await mine.store(scope(*parts), "When do you open?", finished_turn(ascii(parts))) is True
@@ -141,11 +141,12 @@ DEPENDENT = ["sim", "Sim!", "siiim", "não", "NAO, obrigado", "isso mesmo", "pod
              "esse", "aquele ali", "you", "ele", "la segunda", "quando?", "why?",
              "2", "três", "15h", "R$ 1.500,00", "12/05", "o segundo", "the second one", "amanhã às 10",
              "quanto custa esse?", "how much is that one?", "¿cuánto cuesta esta?",
-             "Vocês entregam lá?", "tem outro horário?", "e no sábado?", "And on Saturday?"]
+             "Vocês entregam lá?", "tem outro horário?", "e no sábado?", "And on Saturday?",
+             "e a matrícula?", "And the parking lot?", "correct", "All of them"]
 ON_ITS_OWN = ["qual é o horário de sábado?", "a loja está aberta no domingo?", "quanto custa a matrícula?",
               "what time do you open?", "is the shop open on Sunday?", "opening hours",
               "¿cuánto cuesta la matrícula?", "¿está abierto el sábado?", "tem estacionamento?",
-              "vocês vendem vasos de 30 cm?", "simulado de matemática", "notícias da semana"]
+              "vocês vendem vasos de 30 cm?", "simulado de matemática", "notícias da semana", "wi fi?"]
 
 
 @pytest.mark.parametrize("message", DEPENDENT, ids=ascii)

@@ -247,8 +247,9 @@ class ShortContinuation:
 
     def _frame(self, frame: str, quoted: str) -> str:
         marks = _marks(frame) if self.escape_quotes is not False else frozenset()
-        # Again after the guard, which writes "(" where a tag had "<": in a frame of parentheses the
-        # guard's own would close it.
+        # Before the guard, which then reads the header that an apostrophe in place of a mark may
+        # write; and after it, because it writes "(" where a tag had "<", and in a frame of
+        # parentheses its own would close the quotation.
         return frame.replace(_SLOT, _inert(defang_structure(_inert(quoted, marks)), marks))
 
     @staticmethod
