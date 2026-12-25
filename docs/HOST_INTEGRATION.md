@@ -730,3 +730,190 @@ on; a question that cannot be asked leaves the reply as it was.
 Persona selection, model-ladder/escalation, RBAC, metering/billing, the real
 DB/MCP execution behind the dispatcher, retrieval, the human handoff, semantic
 cache, session splitting. soma **signals**, you **decide**.
+
+## 9. The state of a conversation between turns: `dialogue`
+
+More of the rules around a turn (§7), now with the state of the conversation between turns. It
+widens what the library is about: the pipeline runs a turn, and these modules hold what one turn
+leaves for the next. The pipeline does not import them, and a host takes the ones it wants.
+
+| Module | Ask it | When |
+|---|---|---|
+| `visit` | does this turn begin a new visit? | on the state the turn starts from; stamp `VISIT_AT_KEY` at the end |
+| `checklist` | what is still missing? | `advance` once, at the START of the turn, with the reply that was SENT last turn |
+| `pending` | what does the scope guard need to know? | before the turn; `PendingAsks` first, `ShortContinuation` last, then `mark_dropped` |
+| `domains` | does a tool on the table already answer for this? | after NER, before the scope guard |
+| `continuation` | may this block be lifted? | wrap the SUPEREGO once; stamp the candidates per turn |
+| `consult` | whom does this turn consult? | after NER, before the executor |
+| `satisfaction` | does this reply get the closing question? | when the reply is written |
+| `answer_cache` | did this contact ask this before, in these words? | before the turn, and after it |
+
+### 9.1 A stored answer belongs to somebody
+
+The same text, asked again by the same contact, is answered with the reply it had, and no model
+runs. The match is of the text alone: there is no embedder and no threshold, and a paraphrase runs
+the turn.
+
+```python
+cache = AnswerCache(InMemoryAnswerStore(max_per_scope=256, max_scopes=10_000), max_age_s=24 * 3600, visit_s=VISIT,
+                    clock=time.time, cacheable=my_policy, forbidden_keys=("message_sent",), cacheable_tools=("price_list",))
+
+# When the turn begins, after the session was loaded. Keep all three for the store.
+scope = AnswerScope(tenant_id=tenant, persona_id=persona, role=role, contact_id=contact, room=f"private/{channel}",
+                    knowledge_version=f"{knowledge.revision}/{permissions.revision}/{contact_card.revision}/{language}"
+                                      f"/{local_date}/{'open' if shop.is_open else 'closed'}")
+# What the agent said on its own: a campaign, a reminder, a notice. An answer is none, a stored one included.
+unasked = [sent for sent in sent_since_yesterday if not sent.is_answer]
+facts = dict(awaiting_confirmation=proposal_is_held, context_dependent=not new_visit(state, now, ttl=VISIT),
+             attached_or_quoted=message.has_media or message.is_reply, agent_sent=unasked, state=state)
+hit = await cache.lookup(scope, text, **facts)
+if hit is not None:                                   # the hit has stamped `state`
+    state, _ = append_exchange(state, text, hit.response, at=now)
+    save({**state, VISIT_AT_KEY: now})
+    return hit.response
+ctx = await session.run(text, ...)
+await cache.store(scope, text, ctx, **facts, delivery={"text_only": answers_in_text})
+```
+
+**Count first.** Only the first message of a visit is looked up, and only one that began an earlier
+visit was stored, so every hit is older than your visit is long (four hours, say). With the date in
+the version it is of the same day. Count those repeats in the messages you already have. If there
+are few, leave the cache out.
+
+**Whose it is.**
+
+- Every part of the scope is required, and each is one fact, passed as it is. A contact without an
+  id is `None`, not a text you made out of `None`: the scope then has no key and the cache is not
+  used. The same goes for a persona you do not know yet.
+- Anybody with an id of their own may be answered, a visitor of your page too. Two visitors under
+  one id would read each other's answers.
+- `room` is where the reply will be read: the id of the group, or a word of yours for the private
+  conversation. One for each channel.
+- A host that looks up before it routes passes the persona the session is with, and stores under the
+  one that answered.
+
+**The version.** `knowledge_version` changes whenever the answer could, and the cache does not look
+inside it.
+
+- It holds what the persona knows and is told, what this contact may read, what you know about the
+  contact, and the language.
+- It must hold the contact's LOCAL DATE and whether the place is OPEN or closed, as above. "Can I
+  come by?" has another answer when either changes.
+- What depends on the hour in some other way ("is there still time for lunch?") no version tells.
+  Pass `context_dependent=True`.
+- Take it before the turn and store with the same one: an answer written while a price was changing
+  then stays under the old version. Without one there is no cache. Do not write "none" in it: a part
+  with that word names nobody.
+- `max_age_s` is for what no version sees. `await cache.invalidate(tenant)` drops all of a company
+  at once, and raises when the store does.
+
+**The five facts.** One you leave out is a miss, with a WARNING.
+
+- `awaiting_confirmation`: whether a proposal waits for the contact's "yes". Read it from the saved
+  state.
+- `context_dependent=False` is your word that the message has nothing to do with what came before
+  it. Say it on the first message of a visit and nowhere else: "is there a discount?" is about the
+  last subject, and no word in it says so. The cache keeps out by itself only what means nothing
+  alone ("yes", "2", "how much is that one?") and what only greets or thanks ("hi", "bom dia, Ana").
+- `attached_or_quoted`: whether the message carries a photo, an audio, a file or another message.
+  "How much is it?" under a photo is about the photo.
+- `agent_sent`: what the agent sent ON ITS OWN before the message: a campaign, a reminder, a
+  notice. Only an empty collection goes on. Leave out what answered the contact, a turn's reply or a
+  hit. The cache cannot tell the two apart. With the replies in it, every contact who has already
+  asked something was sent something, so nothing is ever served, and no line in the log says so.
+- `state`: the state of the session, a `dict` (`{}` for a new contact), which you SAVE after a hit.
+  A hit writes `SERVED_AT_KEY` in it: no turn ran, and the next message is about the reply the
+  contact has just read. Put the exchange in the transcript as well, or the next turn does not know
+  of it.
+
+**The same question** is the same text. The case of the first letter, how many spaces there are and
+the "?" and "." at the end are free. An accent, a capital, a comma, a sign or a digit makes another
+question. A store of your own compares the text as it is: a database that takes "avó" for "avo"
+needs a binary collation, and an answer to another question is refused.
+
+**What is never stored.**
+
+- A turn that wrote, held something, was blocked, was not approved, was cut short or needs a person.
+  Nor one that called a tool you did not list in `cacheable_tools`: list what is the same for
+  whoever asks.
+- A reply that is true for a while: "today", "still", "in 40 minutes", "until six", "we are open".
+  Any hour counts, because no word tells the hours of every day from those of today. So the opening
+  hours are never answered from here. "Good morning" and "have a nice weekend" count too, wherever
+  they are in the reply. If your persona greets by the hour in every reply, nothing is stored.
+- A reply or a question with one of these FORMATS in it, whoever it belongs to (the telephone and the
+  address of the shop count):
+  - an e-mail address, or any "@"; an IP address;
+  - a telephone, also spelled out: five digits in words, one after the other;
+  - eight digits or more in a row, with spaces, dashes, dots or slashes between them or none;
+  - a document (CPF, CNPJ, RG, SSN, passport), an account, a plate, a code, a PIN or a birth, by its
+    word with a number after it or by its shape; a payment card, and "ending in" with four digits;
+  - a password, an access key, a token or a Pix key;
+  - a street or a neighbourhood with its number or its name, a postal code, and a number of a house, a
+    block, a floor, an apartment, an order or a booking.
+- A reply of more than 4,096 characters: it is not read.
+- What `my_policy` refuses. It sees the finished turn and has to return `True`. Refuse there a reply
+  that admits a failure ("I could not find it") and one that promises something ("I will let you
+  know"): only you know the words of your persona.
+
+These lists are words of Portuguese, English and Spanish, and no list is complete. In another
+language, refuse in `my_policy`.
+
+**What may be stored.** Everything else the contact was told, and it may be personal. "Your knee needs
+rest", a name or a balance has none of those formats. What keeps it from others is the scope, not the
+text: the id of the contact is in the key, an entry is served only under the key it was stored with,
+and the hit is checked again when it comes back. So the store holds words about people. Give it the
+access and the deletion you give the transcript, and refuse in `my_policy` what must not be kept.
+
+**A store of your own** returns, in `AnswerHit`, the `scope` and the `question` the entry was stored
+under and its `stored_at` in epoch seconds. A hit with another of the two, or without the time, is
+refused with a WARNING. `invalidate(prefix)` compares the prefix as text, never as a pattern.
+
+**The clock.** When it goes back, nothing is read or stored until it is past the time it had said,
+and what was stored up to then is not served. A clock that jumps ahead looks like time that went by:
+answers expire early, and a visit may seem to be over.
+
+### 9.2 Which risk ends a consult
+
+`refused_pii` is a threshold: naming `HIGH` refuses `CRITICAL` too. Keep `refused_levels({"HIGH"})`
+in a constant, so that a misspelled level stops the application when it starts and not on a turn.
+
+### 9.3 Lifting a block of the scope guard
+
+```python
+superego = ScopeOverrideNet(SuperegoStage(), allow={TEAM_CONTINUATION})
+...
+if short.applies(role, text, runner_state):
+    metadata[SCOPE_CONTINUATION_CANDIDATE] = True
+```
+
+- No rule is armed by default, and a candidate is the literal `True`.
+- `SYSTEM_ACTION` rests on the contact's own words, so anybody can meet it. Arm it where the judge,
+  the persona's limits and the permissions of the tools hold an off-topic turn.
+- A visitor who complains and then asks for something else lifts the block too, and the library has
+  no parameter for it. To keep visitors out, stamp `SCOPE_SYSTEM_ACTION_CANDIDATE` only for the
+  roles of your staff, and list them: a role you do not know is no staff.
+
+  ```python
+  if role in STAFF and not forwarded and is_system_action_question(text, fold=fold):
+      metadata[SCOPE_SYSTEM_ACTION_CANDIDATE] = True
+  ```
+
+- What is between quotation marks, and a line that starts with `>`, is not read as a complaint. Text
+  forwarded without a mark looks like the contact's own: never stamp a message the channel says was
+  forwarded.
+- Count `SCOPE_BLOCK_OVERRIDDEN_KEY` on the turn: it is how you find out that a rule lifts more than
+  you meant.
+
+### 9.4 Parameters that loosen a rule
+
+| Parameter | What it gives up |
+|---|---|
+| `InMemoryAnswerStore(max_scopes=None)` | memory grows with every contact |
+| `AnswerCache(cacheable_tools=(...))` | what a listed tool read is said again until the version changes |
+| `ShortContinuation(max_chars=None)` | one long word is a short message |
+| `ShortContinuation(escape_quotes=False)` | a contact can close the quotation they are quoted in |
+| `render_block(guard=str)` | a declared question may open a section of the prompt |
+| `Checklist.advance(explicit_request=None)` | a request for somebody else closes the item it does not answer |
+| `should_ask(ask_after_a_full_ledger=True)` | the turn a person took over may have left the ledger |
+| `should_ask(ask_for_an_unnamed_persona=True)` | the turns of an administrative persona may be measured |
+| `plan_consult(unknown_pii_ok=True)` | a message nobody classified reaches the second agent |
