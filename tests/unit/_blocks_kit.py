@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from cogno_soma.blocks import arc
+from cogno_soma.blocks import arc, environment
 
 #: What a hostile text carries: a header the prompt renders, and the end of the fence around data.
 HEADER = "# Task"
@@ -67,3 +67,10 @@ ARC = arc.ArcWording(
 QUESTIONS = (arc.Question("crop", "what they grow", ("what do you grow",)),
              arc.Question("area", "how big the field is", ("how many acres", "how big")),
              arc.Question("water", "where the water comes from", ("the water",)))
+
+ENVIRONMENT = environment.EnvironmentWording(
+    header="[HERE] quote these.", persona="You: {name}", today="[DAY] {iso} ({weekday})",
+    local_day="[SPOKEN] {date}", time="Clock: {time} ({zone})", contact="With: {name}, {role}",
+    contact_by_reference="With: the name is in {ref}, {role}", contact_tag="PERSON",
+    unknown_contact="somebody new", channel="By: {channel}", company="For: {name}",
+    rule=("These are verified.", "Nothing else is."))
