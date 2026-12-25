@@ -53,7 +53,7 @@ class ClauseWords:
     breaks: "tuple[str, ...]" = ()
 
     def __post_init__(self) -> None:
-        if not self.negations or not all((*self.negations, *self.breaks)):
+        if not self.negations or not all(w.strip() for w in (*self.negations, *self.breaks)):
             raise ValueError("ClauseWords needs at least one negation, and no blank word")
 
 

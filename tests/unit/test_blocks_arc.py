@@ -54,7 +54,8 @@ def test_the_words_of_another_language_are_a_parameter():
     assert not arc.asserted("we do not rent the seeder", "the seeder", words=english)
     assert arc.asserted("we do not rent it but the seeder sells", "the seeder", words=english)
     assert not arc.asserted("we never sell but", "but", words=arc.ClauseWords(("never",)))
-    for negations, breaks in (((), ()), (("no", ""), ()), (("no",), ("",))):
+    for negations, breaks in (((), ()), (("no", ""), ()), (("no",), ("",)), ((" ",), ()),
+                              (("no", "\t"), ()), (("no",), ("but", "\u00a0"))):
         with pytest.raises(ValueError, match="ClauseWords"):
             arc.ClauseWords(negations, breaks)
 
