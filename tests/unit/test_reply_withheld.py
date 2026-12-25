@@ -461,6 +461,24 @@ def test_what_a_withheld_sentence_was_taking_back_goes_with_it(before, contested
                             {"outcome": "rejected_claim_withheld", "withheld": 1})
 
 
+class TestWhatTheOldRuleTookOutIsNotLeftIn:
+    """Four ways a refused value was read as something that needed no source."""
+
+    @pytest.mark.parametrize("found,reply,critique", [
+        ("x", "O valor é\n95.", "95 is in no result"), ("x", "The price is\n95.\nBring clay.", "95?"),       # no list number
+        ("x", "Leve:\n1. argila\n95. é o valor", "95?"), ("15h", "A aula é às 3:00.", "3:00?"), ("14:30", "It is at 2h30.", "2:30?"),
+        ("opens at 20h", "São 8.", "8 is in no result"), ("closes at 14:00", "Total: 2", "2?")])
+    def test_it_goes(self, found, reply, critique):
+        changed, left, _ = run(turn(read(found), reply=f"Oi, Bia!\n\n{reply}", critique=critique))
+        assert changed and not any(char.isdigit() for char in left)
+
+    @pytest.mark.parametrize("found,reply,critique", [
+        ("14:00", "It is at 2.", "2 is wrong"), ("20h", "A aula é às oito.", "8h?"), ("20h", "A aula é às 8 da noite.", "20h?"),
+        ("argila", "Leve:\n1. argila\n2. avental", "2 is wrong"), ("22:00", "É às 22:00 na sala.", "15:00 is wrong")])
+    def test_what_is_true_stays(self, found, reply, critique):
+        assert run(turn(read(found), reply=reply, critique=critique)) == (False, reply, NOTHING)
+
+
 class TestAValueInWordsIsTheValue:
     """After a refusal "dez reais" and "duzentos" need a source as much as 10 and 200 do."""
 

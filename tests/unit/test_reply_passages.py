@@ -68,6 +68,8 @@ def test_the_numbers_of_a_list_are_no_values():
     assert without_numbering("Off:\n 1. 14h\n2) 16. h\n3\ufe0f\u20e3 x\n- 7") == "Off:\n14h\n16. h\nx\n- 7"
     assert without_numbering("Off: 1. 14h 2. 16h") == "Off: 14h 16h" and without_numbering("") == ""
     assert without_numbering("Room 12. Then 95.") == "Room 12. Then 95."
+    assert without_numbering("It is\n95.") == "It is\n95." and without_numbering("1. a\n3. b\n2. c") == "a\n3. b\nc"
+    assert without_numbering("2. b\n1.\n1. a\n2. b") == "2. b\n1.\na\nb"
 
 
 @pytest.mark.parametrize("text", ["a" * 200_000 + "-.", ". " * 50_000, "\n" * 100_000, "1. " * 40_000,

@@ -107,6 +107,7 @@ _A_TOTAL = re.compile(r"\b(?:tota(?:l|is|les|ls|liza\w*)|soma\w*|sum\w*|suma\w*|
                       r"altogether|(?:in|ao|en)\s+(?:all|todo|total)|add\w*\s+up)\b")
 _A_WORD = re.compile(r"[^\W\d_]{2,}")
 _TOKEN = re.compile(r"\S+")
+_A_CLOCK = re.compile(r"(?<![\d:.,])(\d{1,2})\s?(?::|h)\s?[0-5]\d(?!\d)", re.IGNORECASE)
 # An abbreviation, where a dot says it is one ("Av. Azul"). "Max" is a name with no dot after it.
 _ABBREVIATED = re.compile(r"([^\W\d_]{2,})\.(?=\s*\S)")
 # A field of a machine's text that is a few words in small letters: ``"teacher": "ana lemos"``.
@@ -327,9 +328,14 @@ def _written(text: str) -> str:
     return in_digits(without_numbering(text))
 
 
-def _numbers(keys: "Iterable[ValueKey]") -> "set[Decimal]":
+def _clock_hours(text: str) -> "set[int]":
+    """The hours ``text`` writes as a clock shows them: the 2 of "2:00" and of "2h30"."""
+    return {int(hour) for hour in _A_CLOCK.findall(text)}
+
+
+def _numbers(keys: "Iterable[ValueKey]", *, twelve: bool = True) -> "set[Decimal]":
     """The number of each of these values, whatever its unit: the day of a date, the hour of a clock
-    time, and that hour as a clock of twelve hours shows it."""
+    time, and, with ``twelve``, that hour as a clock of twelve hours shows it."""
     out: "set[Decimal]" = set()
     for key in keys:
         value = key[1]
@@ -337,7 +343,7 @@ def _numbers(keys: "Iterable[ValueKey]") -> "set[Decimal]":
             continue                                                       # no number, or not one
         number = Decimal(value)
         out.add(number.copy_abs())
-        if (key[0] == "time" or key[-1] == "h") and 12 < number < 24:
+        if twelve and (key[0] == "time" or key[-1] == "h") and 12 < number < 24:
             out.add(number - 12)
     return out
 
@@ -345,14 +351,15 @@ def _numbers(keys: "Iterable[ValueKey]") -> "set[Decimal]":
 class _Read:
     """The values, the days, the addresses and the words of some texts."""
 
-    def __init__(self, texts: "Iterable[tuple[str, bool]]", reader: ValueReader) -> None:
+    def __init__(self, texts: "Iterable[tuple[str, bool]]", reader: ValueReader, *,
+                 twelve: bool = True) -> None:
         self._reader = reader
         written = [(_written(text), machine) for text, machine in texts]
         self._sources = [reader.source_from_text("text", text, machine=machine)
                          for text, machine in written]
         keys = [key for source in self._sources for key in source.keys]
         self.numbers = _numbers([*keys, *(key for text, machine in written if machine
-                                          for key in reader.bare_numbers(text))])
+                                          for key in reader.bare_numbers(text))], twelve=twelve)
         self.days = days_of(keys).union(*(day_names(text) for text, _ in written))
         self.addresses: "set[str]" = set().union(*(_addresses(text) for text, _ in texts))
         # What a name may be read from: a word with a capital, or one that is a field of its own. The
@@ -370,16 +377,17 @@ class _Known(_Read):
     no critique, what the contact gave."""
 
     def __init__(self, texts: "Iterable[tuple[str, bool]]", reader: ValueReader) -> None:
-        super().__init__(texts, reader)
+        super().__init__(texts, reader, twelve=False)
         self.numbers |= {Decimal(int(part)) for source in self._sources for key in source.keys
                          if key[0] in ("date", "time") for part in key[1:] if part is not None}
 
-    def says(self, literal: str, key: ValueKey, *, bare: bool) -> bool:
+    def says(self, literal: str, key: ValueKey, *, bare: bool, passage: str = "") -> bool:
         """``bare``: the value is a number that does not say of what ("on the 5th"), and a number of
-        any kind will do. A price is held by an amount, and never by a day or an hour."""
+        any kind will do. A price is held by an amount, and never by a day or an hour. "At 2" may be
+        14:00, and the "2:00" that the ``passage`` itself writes is not."""
         if self.holds(literal, key) or (bare and _numbers([key]) & self.numbers):
             return True
-        return key[0] == "time" and int(key[1]) < 12 and self.holds(
+        return key[0] == "time" and int(key[1]) < 12 and int(key[1]) not in _clock_hours(passage) and self.holds(
             literal, ("time", int(key[1]) + 12, key[2]))                # "at 2", read as 14:00
 
 
@@ -450,10 +458,13 @@ def _screen(reply: str, critique: "Optional[str]", evidence: str,
 
     def contested(passage: str) -> bool:
         written = _written(passage)
-        with_a_unit, prices = {key for _, key in reader.values(written)}, announced_prices(written)
-        for literal, key in reader.machine_values(written):
+        stated, prices = reader.values(written), announced_prices(written)
+        with_a_unit, rest = {key for _, key in stated}, written
+        for literal in sorted((text for text, key in stated if key[0] in ("date", "time")), key=len, reverse=True):
+            rest = rest.replace(literal, " ")                  # its digits are no values of their own
+        for literal, key in [*stated, *reader.machine_values(rest)]:
             bare = key not in with_a_unit and literal not in prices
-            if (cited.says(literal, key) and not known.says(literal, key, bare=bare)
+            if (cited.says(literal, key) and not known.says(literal, key, bare=bare, passage=passage)
                     and (bare or not totals.derives(key, passage))):
                 return True
         return (any(cited.everything or day in cited.days

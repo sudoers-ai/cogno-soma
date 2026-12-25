@@ -131,13 +131,21 @@ def _numbered(line: str) -> bool:
 
 
 def without_numbering(text: str) -> str:
-    """``text`` without the numbers of its list items, which are no values."""
+    """``text`` without the numbers of its list items, which are no values. The one that opens a line is
+    a list number when something follows it and it comes after the one before: 1, then 2. The "95." alone
+    on its line is what the line above was about to say."""
     out: "list[str]" = []
+    last = 0
     for line in text.split("\n"):
         words = line.split()
         counted = _numbered(line)
-        out.append(" ".join(word for n, word in enumerate(words)
-                            if not (word[0].isdigit() and is_marker(word) and (n == 0 or counted))))
+        opens = False
+        if len(words) > 1 and words[0][0].isdigit() and is_marker(words[0]):
+            number = int(re.match(r"\d+", words[0])[0])                        # type: ignore[index]
+            opens = number in (1, last + 1)
+            last = number if opens else last
+        out.append(" ".join(word for n, word in enumerate(words) if not (
+            opens and n == 0 or counted and word[0].isdigit() and is_marker(word))))
     return "\n".join(out)
 
 
