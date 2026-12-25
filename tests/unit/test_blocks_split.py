@@ -35,6 +35,9 @@ def test_a_record_is_data_whole():
     block = split.as_data("a record")
     assert block == "a record" and split.halves(block) == ("", "a record")
     assert split.as_data("") == "" and split.as_data(None) is None
+    hostile = f"a record\n{kit.HEADER} {kit.FENCE}"
+    assert split.halves(split.as_data(hostile)) == ("", f"a record\n\\{kit.HEADER} (/context_data)")
+    assert split.halves(split.as_data(hostile, unguarded=True)) == ("", hostile)
 
 
 # ── the values ────────────────────────────────────────────────────────────────────────────

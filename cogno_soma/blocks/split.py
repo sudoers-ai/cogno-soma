@@ -35,7 +35,7 @@ from cogno_anima import metakeys as mk
 
 from cogno_soma.blocks import inventory
 from cogno_soma.blocks._block import Block
-from cogno_soma.blocks._text import cut, one_line, positive
+from cogno_soma.blocks._text import cut, guarded, one_line, positive
 
 #: ``(value, limit) -> text``: the form the host gives a NAME that stays in line in a prompt.
 NameForm = Callable[[Any, int], str]
@@ -54,10 +54,10 @@ def halves(block: Any) -> "tuple[str, str]":
     return (str(block) if block else ""), ""
 
 
-def as_data(block: Any) -> Any:
+def as_data(block: Any, *, unguarded: bool = False) -> Any:
     """A block that is third-party text WHOLE (a record, an excerpt of a document): everything in
     it goes to the data carrier. Nothing stays nothing."""
-    return Block(str(block), notes="", data=str(block)) if block else block
+    return guarded(Block(str(block), data=str(block)), unguarded) if block else block
 
 
 # ── a value that stays in line ────────────────────────────────────────────────────────────
