@@ -11,6 +11,7 @@ as a parameter:
 * ``consult`` — whether this turn asks a second agent before it answers.
 * ``pending`` — what the scope guard is told about the previous turn.
 * ``continuation`` — which blocks of the scope guard may be lifted, and the record of each.
+* ``domains`` — whether a tool on the table already answers for the domain of a request.
 
 None of them reads the environment, a clock or a store, except ``answer_cache`` through the store and
 the embedder it is handed.

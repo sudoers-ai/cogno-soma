@@ -109,6 +109,7 @@ line carries").
 - `cogno_soma.contact_state`
 - `cogno_soma.dialogue`
 - `cogno_soma.dialogue._reading`
+- `cogno_soma.dialogue.domains`
 - `cogno_soma.dialogue.visit`
 - `cogno_soma.errors`
 - `cogno_soma.hooks`
