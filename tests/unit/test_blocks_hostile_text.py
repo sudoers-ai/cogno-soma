@@ -124,6 +124,7 @@ def _name_question(t):
     for wording in QUESTIONS:
         got = ask.question([_miss(t, (t, "b"))], t, wording=wording)
         yield from got[:1] if got else ()
+        yield ask.stamp_question(kit.turn("Ok.", text=t), [_miss(t, (t, "b"))], wording=wording)
 
 
 def _by_the_door(t):
@@ -144,6 +145,7 @@ WRITES = {
     "discipline.NameQuestion.ego_block": _ego_block,
     "discipline.NameQuestion.pending_ask": _pending,
     "discipline.NameQuestion.question": _name_question,
+    "discipline.NameQuestion.stamp_question": _name_question,
     "discipline.NameQuestion.stamp_pending_ask": _pending,
     "environment.environment_block": _environment,
     "next_step.next_step_block": _next_step,
@@ -166,7 +168,6 @@ DOES_NOT = {
     "did_you_mean.rendered": "the names, for did_you_mean_text",
     "did_you_mean.safe_asked": "the words, for did_you_mean_text",
     "did_you_mean.trace_entry": "counts",
-    "discipline.NameQuestion.append_question": "question writes it",
     "discipline.NameQuestion.chosen": "one of the options it was given",
     "discipline.NameQuestion.offered": "the names, for the three that write them",
     "discipline.NameQuestion.pick": "the names, for question",
@@ -174,6 +175,7 @@ DOES_NOT = {
     "discipline.NameQuestion.state_record": "the state, which offered reads",
     "discipline.NameQuestion.unmatched": "what the tool answered, for question",
     "discipline.trace_entry": "counts",
+    "discipline.with_question": "a reply and a question already made, put together",
     "environment.date_anchor": "the day, and the host's words",
     "inventory.carrier_of": "a closed alphabet", "inventory.live_proposal_digests": "digests",
     "inventory.record": "a length", "inventory.trace_section": "slugs, lengths and digests",

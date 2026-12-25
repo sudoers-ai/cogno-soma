@@ -22,8 +22,8 @@ This library follows the Cogno house rule: **libraries emit, the host configures
   - `cogno_soma.nets`: `net_undeclared`, `net_record_failed`, `net_carry_failed`,
     `suppression_undeclared`, `suppression_record_failed`, `suppression_carry_failed`.
   - `cogno_soma.degradations`: `degradation_undeclared`, `degradation_record_failed`.
-  - `cogno_soma.blocks.discipline`: `name_question_failed`, `name_question_append_failed`. The
-    question was not asked and the reply is the one the voice wrote.
+  - `cogno_soma.blocks.discipline`: `name_question_failed`, `name_question_stamp_failed`. The
+    question is not asked and the reply is the one the voice wrote.
 - **INFO** — one line, and it is rare: `scope_block_lifted`. The scope guard refused
   the turn and the turn went on anyway, which a host wants to count.
 - **DEBUG** — everything else, in four families:
@@ -77,7 +77,7 @@ line carries a traceback.
 | `cogno_soma.blocks.original` | `original_block_failed` (`error`) | DEBUG | the templates on offer could not be read; the turn has no such block |
 | `cogno_soma.blocks.discipline` | `name_question_unreadable` (`error`) | DEBUG | the executions of the turn could not be read; no question is asked |
 | `cogno_soma.blocks.discipline` | `name_question_failed` (`error`) | WARNING | the question could not be built; none is asked |
-| `cogno_soma.blocks.discipline` | `name_question_append_failed` (`error`) | WARNING | the question could not be added to the reply |
+| `cogno_soma.blocks.discipline` | `name_question_stamp_failed` (`error`) | WARNING | the question could not be recorded on the turn; none is asked |
 | `cogno_soma.blocks.discipline` | `name_question_choice_failed` (`error`) | DEBUG | the contact's pick could not be read; none is taken |
 | `cogno_soma.blocks.waived` | `link_ask_unreadable` (`error`) | DEBUG | the turn could not be read; it leaves no pending ask |
 

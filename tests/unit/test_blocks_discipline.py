@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import ast
 import logging
 from dataclasses import replace
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -76,15 +78,14 @@ def test_what_is_offered_is_what_is_stored_and_what_a_yes_can_pick(known):
     """The names the person is shown, the ones the state keeps and the ones read back are one set,
     so a yes picks a name only when that name alone was on the screen."""
     ctx = kit.turn("Ok.", text="my clover")
-    shown = _append(ctx, [_miss(known=known)])
+    text = _stamp(ctx, [_miss(known=known)])
     offered = ASK.offered({names.STATE_KEY: ASK.state_record(ctx.metadata)})
-    assert len(offered) == shown <= ASK.max_options
-    if not shown:
-        assert ctx.superego_result.response == "Ok." and known == ("Clover " + "x" * 24,)
+    assert len(offered) <= ASK.max_options
+    if not offered:
+        assert text == "" and ctx.metadata == {} and known == ("Clover " + "x" * 24,)
         return
-    assert ctx.superego_result.response == (
-        f'Ok.\n\nNo "clover" here. One of these: {" / ".join(offered)}?')
-    assert ASK.chosen("yes", offered) == (offered[0] if shown == 1 else "")
+    assert text == f'No "clover" here. One of these: {" / ".join(offered)}?'
+    assert ASK.chosen("yes", offered) == (offered[0] if len(offered) == 1 else "")
     assert all(f'"{name}"' in ASK.ego_block(offered) for name in offered)
 
 
@@ -130,45 +131,56 @@ def test_a_question_that_fails_is_not_asked(caplog):
                                      "name_question_failed error=AttributeError")]
 
 
-def _append(ctx, executions=None):
-    return ASK.append_question(ctx, [_miss()] if executions is None else executions,
-                               wording=kit.QUESTION)
+def _stamp(ctx, executions=None):
+    return ASK.stamp_question(ctx, [_miss()] if executions is None else executions,
+                              wording=kit.QUESTION)
 
 
 QUESTION = 'No "clover" here. One of these: Red Clover?'
+RECORD = {"options": ["Red Clover"], "known": 4, "by_term": True}
 
 
-def test_the_question_is_added_and_the_reply_stays():
+def test_the_question_is_stamped_and_handed_over_and_the_reply_is_not_touched():
     ctx = kit.turn("Here is the list. \n", text="my clover")
-    assert _append(ctx) == 1
-    assert ctx.superego_result.response == f"Here is the list.\n\n{QUESTION}"
-    assert ctx.metadata == {names.RENDERED_KEY: {"options": ["Red Clover"], "known": 4, "by_term": True}}
-    assert _append(ctx) == 1 and ctx.superego_result.response.count(QUESTION) == 1
+    assert _stamp(ctx) == QUESTION
+    assert ctx.superego_result.response == "Here is the list. \n"
+    assert ctx.metadata == {names.RENDERED_KEY: RECORD}
 
 
-def test_an_empty_reply_is_the_question_alone():
-    for reply in (" ", None):
-        ctx = kit.turn("", text="my clover")
-        ctx.superego_result.response = reply
-        assert _append(ctx) == 1 and ctx.superego_result.response == QUESTION
+@pytest.mark.parametrize("reply,written", [
+    ("Here is the list. \n", f"Here is the list.\n\n{QUESTION}"), ("", QUESTION), (" \n", QUESTION),
+    (None, QUESTION), (f"So. {QUESTION} Yes?", f"So. {QUESTION} Yes?")])
+def test_the_host_writes_the_reply_with_the_question_after_it(reply, written):
+    assert names.with_question(reply, QUESTION) == written
+    assert names.with_question(written, QUESTION) == written
+    assert names.with_question(reply, "") == (reply or "")
+
+
+def test_nobody_in_the_package_writes_a_reply():
+    """By AST: no attribute of anything a caller handed over is assigned, so whatever a host has
+    that watches its replies sees every one."""
+    writers = []
+    for path in sorted(Path(names.__file__).parent.glob("*.py")):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Attribute) and not isinstance(node.ctx, ast.Load):
+                writers.append((path.name, ast.unparse(node)))
+            if isinstance(node, ast.Call) and ast.unparse(node.func) in ("setattr", "object.__setattr__"):
+                writers.append((path.name, ast.unparse(node)))
+    assert set(writers) == {("_block.py", "obj.notes"), ("_block.py", "obj.data"),
+                            *((("arc.py", f"self.{f}")) for f in ("arc", "_fold", "_words", "_markers",
+                                                                  "_solicits")),
+                            *((("arc.py", f"report.{f}")) for f in ("out_of_order", "missing", "checks",
+                                                                    "premature_reveal"))}
 
 
 def test_a_turn_with_no_reply_a_hold_or_no_miss_gets_no_question(caplog):
-    for ctx, executions in ((kit.turn(None), None), (kit.turn("Go?", held=[1]), None),
-                            (kit.turn("Ok."), [])):
-        assert _append(ctx, executions) == 0 and ctx.metadata == {}
-        assert getattr(ctx.superego_result, "response", "Ok.") in ("Go?", "Ok.")
+    for ctx, executions in ((kit.turn(None, text="my clover"), None),
+                            (kit.turn("Go?", held=[1], text="my clover"), None), (kit.turn("Ok."), [])):
+        assert _stamp(ctx, executions) == "" and ctx.metadata == {}
     assert caplog.messages == []
     no_executor = kit.turn("Ok.", text="my clover")
     no_executor.ego_result = None
-    assert _append(no_executor) == 1
-
-
-def test_a_reply_it_cannot_write_is_the_reply_as_it_was(caplog):
-    caplog.set_level(logging.DEBUG, logger="cogno_soma.blocks.discipline")
-    ctx = SimpleNamespace(superego_result=SimpleNamespace(), user_input="my clover")
-    assert _append(ctx) == 0
-    assert caplog.messages == ["name_question_append_failed error=AttributeError"]
+    assert _stamp(no_executor) == QUESTION
 
 
 @pytest.mark.parametrize("metadata", [None, "x", (), SimpleNamespace()], ids=["none", "text", "tuple", "object"])
@@ -176,25 +188,15 @@ def test_a_question_that_cannot_be_recorded_is_not_asked(metadata, caplog):
     """Asked and not recorded, the person's answer would be read as something else."""
     ctx = kit.turn("Ok.", text="my clover")
     ctx.metadata = metadata
-    assert _append(ctx) == 0 and ctx.superego_result.response == "Ok."
-    assert caplog.messages == ["name_question_append_failed error=TypeError"]
-
-
-def test_a_question_that_cannot_be_written_is_not_recorded(caplog):
-    class Sealed:
-        response = property(lambda self: "Ok.")
-
-    ctx = kit.turn("Ok.", text="my clover")
-    ctx.superego_result = Sealed()
-    assert _append(ctx) == 0 and ctx.metadata == {}
-    assert caplog.messages == ["name_question_append_failed error=AttributeError"]
+    assert _stamp(ctx) == ""
+    assert caplog.messages == ["name_question_stamp_failed error=TypeError"]
 
 
 # ── the state ─────────────────────────────────────────────────────────────────────────────
 
 def test_the_state_carries_the_names_for_one_turn():
     ctx = kit.turn("Ok.", text="my beans", metadata={"other": 1})
-    _append(ctx, [_miss("beans")])
+    _stamp(ctx, [_miss("beans")])
     record = ASK.state_record(ctx.metadata)
     assert record == {"options": ["Field Beans"]}
     assert ASK.offered({names.STATE_KEY: record}) == ("Field Beans",)

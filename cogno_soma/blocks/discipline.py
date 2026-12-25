@@ -3,14 +3,15 @@
 A contact asks for the entries of a schedule under a name it does not have. The tool that read it
 says so and lists the names it DOES hold. What the contact reads must offer those names, and they
 must come out of code: a line in the tool's result, or an instruction to the voice, is a hint a
-model may or may not render. So the host writes the question, with names COPIED from the list the
-tool returned, and APPENDS it to the reply: the listing the voice wrote may itself be the answer.
+model may or may not render. So the question is made here, with names COPIED from the list the
+tool returned, and the host ADDS it to the reply: the listing the voice wrote may itself be the
+answer. Nothing in this module writes a reply.
 
 :class:`NameQuestion` holds what belongs to the application (how the miss is read off a result,
 when two names are the same, the fold, what counts as a yes, the sentences, the ceilings) and
 answers in three moments:
 
-* **this turn** (:meth:`NameQuestion.append_question`): the last word of the turn on that tool is a
+* **this turn** (:meth:`NameQuestion.stamp_question`): the last word of the turn on that tool is a
   miss, nothing waits for a yes (two questions make the "yes" ambiguous), and the reply has text;
 * **the state** (:meth:`NameQuestion.state_record`): the offered names, for ONE turn;
 * **the next message** (:meth:`NameQuestion.chosen`, :meth:`NameQuestion.pending_ask`,
@@ -179,33 +180,30 @@ class NameQuestion:
             logger.warning("name_question_failed error=%s", type(exc).__name__)
             return None
 
-    def append_question(self, ctx: Any, executions: "Optional[Iterable[Any]]", *,
-                        wording: DidYouMeanWording) -> int:
-        """Append the question to the reply the voice wrote, and stamp :data:`RENDERED_KEY`.
-        The stamp comes first: a question nobody recorded would leave the person's answer to be
-        read as something else. Returns how many names it offered: 0 on a turn with no reply, or
-        that holds a call for a yes. Never raises."""
+    def stamp_question(self, ctx: Any, executions: "Optional[Iterable[Any]]", *,
+                       wording: DidYouMeanWording) -> str:
+        """The question of this turn, its names already stamped on :data:`RENDERED_KEY`, for the
+        host to add to the reply; ``""`` on a turn with none: no reply, a call held for a yes, no
+        miss, or metadata that cannot be written.
+
+        **The reply is not touched.** The host writes it (:func:`with_question` says how the two
+        are joined), so that whatever watches its replies sees this one. The stamp comes first
+        because a question nobody recorded would leave the person's answer to be read as something
+        else; a host that then cannot write the reply takes the key out. Never raises."""
         try:
             sup, ego = getattr(ctx, "superego_result", None), getattr(ctx, "ego_result", None)
             if sup is None or getattr(ego, "pending_confirmation", None):
-                return 0
+                return ""
             got = self.question(executions, str(getattr(ctx, "user_input", "") or ""),
                                 wording=wording)
             if got is None:
-                return 0
+                return ""
             text, record = got
-            reply = str(sup.response or "")
             ctx.metadata[RENDERED_KEY] = record
-            try:
-                if text not in reply:
-                    sup.response = f"{reply.rstrip()}\n\n{text}" if reply.strip() else text
-            except Exception:
-                ctx.metadata.pop(RENDERED_KEY, None)
-                raise
-            return len(record["options"])
-        except Exception as exc:  # noqa: BLE001 - the reply as it was, never a dead turn
-            logger.warning("name_question_append_failed error=%s", type(exc).__name__)
-            return 0
+            return text
+        except Exception as exc:  # noqa: BLE001 - no question, never a dead turn
+            logger.warning("name_question_stamp_failed error=%s", type(exc).__name__)
+            return ""
 
     # ── the state, for one turn ───────────────────────────────────────────────────────────
 
@@ -286,6 +284,15 @@ class NameQuestion:
         return f"{head} {tail}"
 
 
+def with_question(reply: Any, text: str) -> str:
+    """``reply`` with the question after it, as a paragraph of its own: what the host writes. A
+    reply that is blank is the question alone, and one that already has it comes back as it is."""
+    said = str(reply or "")
+    if not text or text in said:
+        return said
+    return f"{said.rstrip()}\n\n{text}" if said.strip() else text
+
+
 def trace_entry(metadata: "Optional[Mapping[str, Any]]") -> "Optional[dict[str, Any]]":
     """What a trace says of both halves: COUNTS, never a name. ``None`` when neither ran."""
     md = metadata if isinstance(metadata, Mapping) else {}
@@ -304,4 +311,4 @@ def _count(value: Any) -> int:
 
 
 __all__ = ["ANSWER_KEY", "ASK_MAX_CHARS", "NameQuestion", "NameQuestionWording", "RENDERED_KEY",
-           "STATE_KEY", "trace_entry"]
+           "STATE_KEY", "trace_entry", "with_question"]
