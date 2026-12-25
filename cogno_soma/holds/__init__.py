@@ -9,7 +9,11 @@ nothing in the pipeline calls it:
 * :mod:`~cogno_soma.holds.immediacy`: "now" said over an action scheduled for later;
 * :mod:`~cogno_soma.holds.choice`: the answer to "which of these did you mean?";
 * :mod:`~cogno_soma.holds.date_resume`: the answer to "which day did you mean?";
-* :mod:`~cogno_soma.holds.carry`: the request a transfer takes to the next persona.
+* :mod:`~cogno_soma.holds.carry`: the request a transfer takes to the next persona;
+* :mod:`~cogno_soma.holds.nothing_held`: a yes when nothing is held, and what it does then;
+* :mod:`~cogno_soma.holds.after_failure`: no confirmation question over an action that failed;
+* :mod:`~cogno_soma.holds.reproposal`: a yes releases only what the contact has just read;
+* :mod:`~cogno_soma.holds.short_reply`: the record of which rule read a short message.
 
 What the application declares about its tools comes in as a :class:`~cogno_soma.holds.facts.CallFacts`.
 """
