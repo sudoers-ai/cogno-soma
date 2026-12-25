@@ -10,7 +10,8 @@ Each module is imported by its path, and nothing in the pipeline calls it:
 * ``next_step``: what a specialist's summary offers the persona that receives it;
 * ``original``: the contact's own message, for a value that must be copied from it;
 * ``did_you_mean`` and ``discipline``: the closed question over a refusal, and over a name a
-  listing does not hold.
+  listing does not hold;
+* ``waived``: a link that was asked for, and the answer that says it is not needed.
 
 What holds for all of them:
 

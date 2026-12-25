@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from cogno_soma.blocks import arc, did_you_mean, environment, next_step, original
+from cogno_soma.blocks import arc, did_you_mean, environment, next_step, original, waived
 
 #: What a hostile text carries: a header the prompt renders, and the end of the fence around data.
 HEADER = "# Task"
@@ -84,3 +84,7 @@ ORIGINAL = original.OriginalWording(
     instruction="Copy from it.")
 
 QUESTION = did_you_mean.DidYouMeanWording("No {what} here. One of these: {options}?", "such thing")
+
+WAIVED = waived.LinkWaivedWording(
+    tag="NO LINK", data_tag="NO LINK request", shown="They asked («{request}»).",
+    by_reference="The request is in {ref}.", instruction="Send it without.")
