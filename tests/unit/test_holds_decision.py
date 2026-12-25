@@ -326,13 +326,15 @@ def test_what_names_a_call_is_one_argument():
         assert (step(text, bill), step(text, bill, rules=declared)) == (plain, named), text
     # The context, an id, a value and an empty text name nothing, so the only name left is the one.
     beside = call("bill", client="Sala 12", context="aula da Ana")
-    assert step("sim, para a Sala 12", beside) == d.HOLD_RELEASE and step("sim, a Ana", beside) == d.HOLD_CARRY
+    assert step("sim, a Sala 12", beside) == d.HOLD_RELEASE and step("sim, a Ana", beside) == d.HOLD_CARRY
     silent = dataclasses.replace(RULES, facts=type("Silent", (Facts,), {"recipient_name": lambda *_: ""})())
     post = call("post", room="Sala Azul", body="a feira", at="amanhã cedo")
-    assert step("sim, para a Sala Azul", post, rules=silent) == d.HOLD_RELEASE
+    assert step("sim, a Sala Azul", post, rules=silent) == d.HOLD_RELEASE
+    # ... and nobody said that it is where the call goes to.
+    assert step("sim, para a Sala Azul", post, rules=silent) == step("sim, para a Sala 12", beside) == d.HOLD_CARRY
     assert step("sim, a feira", post, rules=silent) == step("sim, cedo", post, rules=silent) == d.HOLD_CARRY
     one = call("bill", id="b-77", client="Bia Lorn", day="2031-03-04", note="", amount=90)
-    assert step("sim, para a Bia", one) == d.HOLD_RELEASE and step("sim, a b", one) == d.HOLD_CARRY
+    assert step("sim, a Bia", one) == d.HOLD_RELEASE and step("sim, a b", one) == d.HOLD_CARRY
     tell = call("tell", person="Bia Lorn", title="Livro", body="oi")
     assert step("sim, o livro", tell, rules=declared) == d.HOLD_RELEASE
     assert step("sim, para a Bia", tell, rules=declared) == d.HOLD_CARRY

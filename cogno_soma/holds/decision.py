@@ -20,7 +20,8 @@ request as often as it answers an old one). Every word of the message has to be 
   goes ahead with that kind of call, and an object that is the held one.
 
 **A word of a yes may belong to another request.** "Confirma com a Ana" and "a Ana confirma" have
-somebody else confirm, and neither releases (:mod:`cogno_soma.holds._clause`).
+somebody else confirm, and "manda para a Ana" is a yes only to a send or a charge that goes to her. None
+of them releases (:mod:`cogno_soma.holds._clause`).
 
 One word outside those and the call is carried. So is a message with a question mark, with a mark of
 doubt (:data:`DOUBT_EMOJI`), with a number the held call does not have, or with a letter the lexicons
@@ -185,7 +186,9 @@ class HoldRules:
     ``object_args`` maps a tool to the argument that names what its call is for, and wins over
     ``facts.recipient_name``. A tool in neither is named by its only text argument. With two of them
     ("user" and "description") none names it, because "sim, a Ana" may be the wrong one, and the bare yes
-    is what releases it."""
+    is what releases it. Over a send or a charge, "para a Ana" is read only when the recipient is
+    DECLARED, by ``facts.recipient_name`` or here: so what you declare here for a charge has to be whom it
+    goes to, and never its description."""
 
     facts: CallFacts
     clock_spans: ClockSpans
@@ -255,6 +258,13 @@ class HoldRules:
     def kind_of(self, tool: str) -> str:
         """The kind of a held tool: what it declares, else ``tool_kinds``, else ``""``."""
         return SEND if self.facts.delivered_text(tool) else self.tool_kinds.get(tool, "")
+
+    def target_of(self, tool: str) -> str:
+        """The argument with whom or where a call goes to, or ``""``: the recipient the tool declares, else
+        its ``object_args``. Only a send and a charge go to somebody."""
+        if self.kind_of(tool) not in _DELIVERS:
+            return ""
+        return self.facts.recipient_name(tool) or self.object_args.get(tool, "")
 
 
 # ── reading a message ─────────────────────────────────────────────────────────────────────────
@@ -545,6 +555,14 @@ def _name_of(call: Any, rules: HoldRules) -> "list[str]":
     return split(names[0], rules.tokens) if len(names) == 1 and isinstance(names[0], str) else []
 
 
+def _goes_to_its_name(call: Any, rules: HoldRules) -> bool:
+    """Is the argument that names the held call (:func:`_name_of`) DECLARED as whom or where it goes to? A
+    call named by its only text argument may be for that or about it, and nobody said which."""
+    tool = call_parts(call)[0]
+    target = rules.target_of(tool)
+    return bool(target) and target == (rules.object_args.get(tool) or target)
+
+
 def _said_short(text: str, name: "list[str]", names: "Collection[str]", rules: HoldRules) -> str:
     """``text`` with ``name``, when it is there WHOLE, cut to one word of ``names``: the rest of it
     ("Sala 12", "Turma de Sexta") is then no number and no day of the message."""
@@ -595,7 +613,7 @@ def _restates(raw: str, held: "Sequence[Any]", rules: HoldRules, *, values: bool
         else:
             return False                        # a word the held call does not have
         parts.append(part)
-    return named and not cl.asks_another_thing(parts, delivers=delivers)
+    return named and not cl.asks_another_thing(parts, delivers=delivers, to_somebody=_goes_to_its_name(held[0], rules))
 
 
 def restates_the_hold(text: str, held: "Sequence[Any]", *, rules: HoldRules) -> bool:

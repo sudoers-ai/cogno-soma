@@ -55,8 +55,30 @@ def test_a_name_before_a_verb_is_somebody_else(lead):
     assert len(verbs) == 19 and released("sim, a Ana pode cancelar") == []
 
 
+# ── a destination ─────────────────────────────────────────────────────────────────────────────
+
+DESTINATIONS = ["manda para a Ana", "sim, manda para a Ana Reis", "pode mandar para a Ana", "ok, pode enviar pra Ana",
+                "pode mandar para a Ana, por favor", "sim, para a Ana", "manda à Ana", "manda ao Ana Reis", "ok, manda a Ana",
+                "confirma para a Ana", "manda agora para a Ana", "manda para a Ana, confirmo"]
+
+
+@pytest.mark.parametrize("text", DESTINATIONS)
+def test_a_destination_is_the_yes_to_what_goes_there(text):
+    assert released(text) == list(DELIVERS)
+    assert step(text, call("tell", person="Bia Lorn", body="oi")) == d.HOLD_CARRY
+    # Named by something that is not whom it goes to, or by an argument nobody said that of.
+    about = dataclasses.replace(RULED, object_args={"tell": "title"})
+    assert step(text, call("tell", person="Bia Lorn", title="Ana Reis", body="oi"), about) == d.HOLD_CARRY
+    assert step(text, call("bill", item="aula da Ana Reis", amount=90), about) == d.HOLD_CARRY
+
+
+@pytest.mark.parametrize("text", ["send it to Ana", "yes, to Ana", "ok, send Ana", "sí, para Ana", "envía a Ana", "ok, para la Ana"])
+def test_a_destination_in_another_language_asks(text):
+    assert set(released(text)) <= set(DELIVERS)
+
+
 def test_two_held_calls():
     both = [HELD["tell"], HELD["earn"]]
     assert step("sim, pode mandar", both) == step("ok", both) == d.HOLD_RELEASE
-    for text in ("ok, a Ana confirma"):
+    for text in ("sim, manda para a Ana", "sim, pode mandar essa", "ok, a Ana confirma"):
         assert step(text, both) == d.HOLD_CARRY, text
