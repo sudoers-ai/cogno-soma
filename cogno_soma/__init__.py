@@ -7,8 +7,8 @@ loop, the PII/scope/handoff gates, an interception seam (:class:`Hooks` /
 dispatcher and the persona's prompt strings; soma never touches a DB, an MCP
 client, billing or a persona store.
 
-Beside the orchestrator live the RULES AROUND A TURN, pure modules a host imports
-by path when it wants one and the pipeline never calls: ``contact_state``,
+Beside the orchestrator live the RULES AROUND A TURN, modules a host imports by
+path when it wants one and the pipeline never calls: ``contact_state``,
 ``repeated_question``, ``judge_shadow``, ``self_reads`` and ``session_ids``.
 """
 

@@ -22,7 +22,7 @@
     `append_exchange` (copies). `append_exchange` raises on a state it cannot read: saving over it
     would start a new session on top of a damaged one.
 - **The rules around a turn: the charter of the library is wider.** Beside the orchestrator it now
-  owns the pure rules a host would otherwise write again before or after a turn. Each one is a
+  owns the rules a host would otherwise write again around a turn. Each one is a
   module imported by its path, nothing in the pipeline calls it, and what belongs to the
   application is a parameter. An existing host changes nothing.
   - `cogno_soma.contact_state`: `update_baseline`, `valence_of`, `arousal_of`, `DEFAULT_ALPHA`.

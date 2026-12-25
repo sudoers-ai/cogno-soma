@@ -19,9 +19,9 @@ the control flow, the EGO⇄SUPEREGO correction loop, the PII/scope/handoff gate
 
 It is the keystone that imports the stages and wires them. Since the release after 0.1.7 its
 charter is wider: beside the orchestrator it also owns the **rules around a turn** that every
-host would otherwise write again ([below](#the-rules-around-a-turn)), as pure modules the host
-calls when it wants them. The host still injects the backends, the tool dispatcher and the
-persona's prompts; soma never touches a DB, an MCP client, billing, or a persona store.
+host would otherwise write again ([below](#the-rules-around-a-turn)), as modules the host calls
+when it wants them. The host still injects the backends, the tool dispatcher and the persona's
+prompts; soma never touches a DB, an MCP client, billing, or a persona store.
 
 ```
 NOUMENO → NER → ID → [PII gate] → [scope gate] → EGO ⇄ SUPEREGO(judge) → SUPEREGO(voice)
@@ -192,9 +192,9 @@ row (`PREJUDGED_TEXT_SHA`; the ledger row says `skipped: prejudged_replay`; #55)
 
 ## The rules around a turn
 
-What a turn needs before it starts, or after it ends, that is not a stage and not a product
-decision either. Each rule is a module you import by its path, and nothing in the pipeline calls
-it: a host that does not want one does not import it. What belongs to the application comes in as
+What a host does before a turn, after it or at one of its hooks, that is not a stage and not a
+product decision either. Each rule is a module you import by its path, and nothing in the pipeline
+calls it: a host that does not want one does not import it. What belongs to the application comes in as
 a parameter. None of them reads the environment, a store or a clock, and only `self_reads` does
 any I/O, through the dispatcher you open for it.
 
