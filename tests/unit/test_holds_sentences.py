@@ -6,16 +6,19 @@ something the contact did not confirm."""
 from __future__ import annotations
 
 import dataclasses
+import itertools
 import random
 from types import SimpleNamespace
 
 import pytest
 
+from cogno_soma.holds import choice as c
 from cogno_soma.holds import decision as d
 from cogno_soma.holds import reproposal as r
-from tests.unit._holds_kit import call, fold, state
+from tests.unit._holds_kit import WORDS, call, fold, names_search, state, tokens
 from tests.unit.test_holds_another_request import NAMED, PLAIN, RULED
 from tests.unit.test_holds_another_request import HELD as KINDS
+from tests.unit.test_holds_choice import by_rare_words, by_words
 
 #: The argument that names a held call of each kind.
 NAMED_BY = {"tell": "person", "bill": "client", "earn": "source", "erase": "name", "unbook": "who", "ping": "who"}
@@ -283,3 +286,70 @@ class TestTheWholeNameAndThenTheGoAhead:
         for text in ("sim, Ana Reis. Confirmo", "sim, Ana Reis, obrigada", "Sim! Ana Reis!", "sim, para a Ana Reis, por favor", "sim, Ana Reis. Pode enviar"):
             assert releases(text, KINDS["tell"], rules=spaces), text
         assert not releases("sim, Ana Reis. Bia", KINDS["tell"], rules=spaces)
+
+
+class TestAShortWordOfAnAnswer:
+    """"Turma b" with no Turma B is not Turma A, "n é a 2" is a no, and "a 1" over an option called "A 1" may be the first."""
+
+    POOL = ["Turma A", "Turma B", "Turma E", "Turma O", "Turma N", "Sala 1", "Sala 12", "A 1", "O 2", "Runo", "Bia Lorn", "A", "2", "Sala da Bia"]
+    LEADS = ["", "a ", "o ", "é a ", "e a ", "eh a ", "sim, a ", "ok, ", "isso, é a ", "na ", "ah, a ", "la ", "es la "]
+    NOES = ["n é a ", "n, a ", "n a ", "ñ é a ", "no, a ", "no a ", "no é a ", "No. A ", "nem a ", "não, a ", "nao é a ", "nunca a ", "N É A ", "sim n a ",
+            "ⓝ a "]
+    LABELS = ["a", "b", "c", "e", "é", "n", "o", "1", "2", "3", "12", "21", "ab", "b1", "segunda"]
+    SEARCHES = (None, names_search({}), by_words, by_rare_words)
+
+    def lists(self, rnd):
+        return rnd.sample(self.POOL, rnd.choice((2, 2, 3, 4)))
+
+    @staticmethod
+    def right(names, room, label):
+        """What this answer may pick: the option called that; or, for a number alone, the one that has it or the one in its place."""
+        if room or label.isalpha() and label != "segunda":
+            return {n for n in names if tokens(n) == [*filter(None, [room]), *tokens(label)]}
+        has = {n for n in names if tokens(label)[0] in tokens(n)}
+        has |= set(names[WORDS.ordinals.get(label, 99):][:1])
+        return has if len(has) == 1 else set()
+
+    def test_no_label_falls_back_to_another_option(self):
+        rnd, picked = random.Random(61), 0
+        for _ in range(12000):
+            names, lead, room, label = self.lists(rnd), rnd.choice(self.LEADS), rnd.choice(["", "turma", "sala", "Turma"]), rnd.choice(self.LABELS)
+            text = f"{lead}{room} {label}".strip() if room else lead + label
+            for search in self.SEARCHES:
+                got = c.chosen(text, names, words=WORDS, max_names=4, search_name=search)
+                picked += bool(got)
+                assert got == "" or {got} == self.right(names, room.lower(), label), (text, names, got)
+        assert picked > 2000, picked
+
+    def test_a_no_before_the_choice_is_a_no(self):
+        rnd = random.Random(62)
+        for _ in range(1500):
+            names, lead = self.lists(rnd), rnd.choice(self.NOES)
+            for body in ("1", "2", "segunda", "turma a", names[0], names[1]):
+                for search in self.SEARCHES:
+                    assert c.chosen(lead + body, names, words=WORDS, max_names=4, search_name=search) == "", (lead + body, names)
+
+    def test_the_little_words_that_only_introduce_it(self):
+        plain_names = ["Runo", "Bia Lorn", "Turma Azul", "Grupo Verde"]
+        for lead in ("", "a ", "o ", "é a ", "e a ", "eh a ", "ok, ", "ok, a ", "na ", "ah, a ", "la ", "es la ", "no ", "do ", "da ", "é: ", "é na ", "a «"):
+            for names in itertools.permutations(plain_names, 3):
+                for word, at in (("1", 0), ("2", 1), ("terceira", 2)):
+                    for search in self.SEARCHES:
+                        assert c.chosen(lead + word, names, words=WORDS, max_names=4, search_name=search) == names[at], (lead + word, names)
+
+    def test_a_label_that_is_no_option_is_asked_again(self):
+        ask = dict(words=WORDS, max_names=4)
+        for text in ("turma b", "a turma b", "Turma C", "turma e", "turma 2", "a 9"):
+            for search in self.SEARCHES:
+                assert c.asks_again(text, ["Turma A", "Runo"], search_name=search, **ask), text
+        for text in ("n é a 2", "as 2", "os 2", "às 2", "x 2", "um 2", "pq a 2", "2 a", "a 2 né", "n 2"):
+            assert c.chosen(text, ["Runo", "Bia Lorn"], **ask) == "" and not c.asks_again(text, ["Runo", "Bia Lorn"], **ask), text
+
+    @pytest.mark.parametrize("text, names, got", [
+        ("a 1", ["Runo", "A 1"], ""), ("A 1", ["A 1", "Runo"], "A 1"), ("a 3", ["Runo", "A 3"], "A 3"), ("a 1", ["Sala 1", "A 1"], ""),
+        ("a", ["Runo", "A"], "A"), ("o", ["A", "O"], "O"), ("a 2", ["A", "Runo"], ""), ("a turma a", ["Turma A", "Runo"], "Turma A"),
+        ("turma, a 2", ["Turma A", "Runo"], ""), ("a, turma", ["Turma B", "Runo"], ""), ("n é a turma", ["Turma N", "Runo"], ""),
+        ("turma n", ["Turma N", "Runo"], "Turma N"), ("a sala 1", ["Runo", "Sala 1"], "Sala 1"), ("a sala da bia", ["Sala da Bia", "Runo"], "Sala da Bia"),
+        ("os 2", ["Sala O", "Runo"], ""), ("a segunda turma", ["Segunda Turma", "Runo"], "Segunda Turma")], ids=repr)
+    def test_names_made_of_little_words(self, text, names, got):
+        assert c.chosen(text, names, words=WORDS, max_names=4, search_name=by_words) == got

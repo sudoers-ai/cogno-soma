@@ -16,8 +16,12 @@ CLOSED list of names the question showed. No proposal, no call, no tool.
 * anything else is a new message, and runs as one.
 
 **Only a message that is nothing but the answer picks.** Every word has to be a word of a listed name,
-an ordinal, a number, an affirmative or a filler of one or two letters. One word outside that may be
-asking for something else, and running the old request would throw it away.
+an ordinal, a number, an affirmative or one of a CLOSED list of little words that introduce it ("a", "é",
+"na"). One word outside that may be asking for something else, and running the old request would throw it
+away. "N é a 2" is a no, and "no, a 2" is one too.
+
+**A label that is no option picks nobody.** "Turma b" and "turma a" with no such Turma are asked again: a
+letter after a name is a label, never a little word.
 
 **A name and a place that disagree pick nobody.** "a 2" and "sim, a 2" over "Sala 2" and "Sala 1" are the
 first by its name and the second by its place, so it is asked again. A number is compared whole, and is a
@@ -34,8 +38,8 @@ from dataclasses import dataclass
 from functools import cached_property
 from typing import Any, Callable, Mapping, Optional, Sequence, Union
 
-from cogno_soma.holds._reading import (closed_names, found_by_name, has_held_back_mark,
-                                       has_question_mark, instant, is_count, split, typed_words)
+from cogno_soma.holds._reading import (TYPED_WORD_RE, closed_names, found_by_name, has_held_back_mark,
+                                       has_question_mark, instant, is_count, plain, split, typed_words)
 from cogno_soma.holds.clock import NoClock, inside
 from cogno_soma.holds.decision import AFFIRMATIVE_WORDS, NEGATION_ADVERBS
 from cogno_soma.holds.facts import NOT_FOUND, Fold, SearchName, Tokenizer
@@ -63,6 +67,14 @@ MAX_TURNS = 2
 MAX_TEXT_CHARS = 1000
 #: What the scope guard renders of one pending request.
 _ASK_MAX_CHARS = 160
+
+#: The little words that introduce an answer, with case and accents out: "a 2", "é a Sala 1", "na segunda",
+#: "la 2". Closed, and singular: "as 2" is both of them, "às 2" is an hour, and "n" is a no.
+_LITTLE = frozenset({"a", "o", "e", "eh", "na", "no", "da", "do", "ah", "la", "el", "es"})
+#: Those that may stand before a comma: "é, a 2".
+_STAND_ALONE = frozenset({"e", "eh", "ah"})
+#: What may be written between a little word and what it introduces: a space, an opening quote.
+_TIGHT_RE = re.compile(r"[\s\"'«“‘(\[*_#]*")
 
 
 @dataclass(frozen=True)
@@ -151,25 +163,47 @@ def carry_choice(rec: "Optional[Mapping[str, Any]]", *, consumed: bool) -> "Opti
     return {**rec, "turns": turns + 1}
 
 
+def _typed(text: str, names: "Sequence[str]", words: ChoiceWords) -> "tuple[list[str], list[bool], list[bool]]":
+    """``(the words of ``text``, which of them only introduce another, which are a label)``.
+
+    A label is one letter right after a word of a name: "turma b". So the "a" of "turma a" is one, and that
+    of "a turma" introduces. "No" introduces only what it is glued to: "no 2", and not "no, a 2"."""
+    found = [(word, plain(m.group()), m) for m in TYPED_WORD_RE.finditer(text)
+             if (word := " ".join(split(m.group(), words.tokens)))]
+    of_names = {w for n in names for w in typed_words(n, words.tokens) if len(w) > 1 and w.isalpha()}
+    little, label = [], []
+    for i, (_word, raw, m) in enumerate(found):
+        before, after = found[i - 1] if i else None, found[i + 1] if i + 1 < len(found) else None
+        tied = before is not None and before[0] in of_names and not text[before[2].end():m.start()].strip(" -.\"'")
+        label.append(len(raw) == 1 and raw.isalpha() and tied)
+        introduces = raw in _LITTLE and not tied and after is not None
+        if introduces and after is not None and raw not in _STAND_ALONE:
+            introduces = bool(_TIGHT_RE.fullmatch(text, m.end(), after[2].start()))
+            introduces = introduces and not (raw == "no" and after[1] in _LITTLE)
+        little.append(introduces)
+    return [word for word, _raw, _m in found], little, label
+
+
 def _only_the_answer(text: str, names: "Sequence[str]", words: ChoiceWords) -> bool:
-    """Is ``text`` nothing but an answer to the question?"""
-    typed = typed_words(text, words.tokens)
+    """Is ``text`` nothing but an answer to the question? It may still be the answer that picks nobody."""
+    typed, little, label = _typed(text, names, words)
     if (has_question_mark(text) or has_held_back_mark(text)
             or words._negations.intersection(typed)):
         return False
     closed = words._closed | words._read(names)
     said = [w in closed or w.isdigit() for w in typed]
-    return any(said) and all(s or (len(w) <= 2 and w.isalpha()) for w, s in zip(typed, said))
+    return any(said) and all(map(any, zip(said, little, label)))
 
 
-def _points_at(typed: "Sequence[str]", name: str, listed: "Sequence[str]", words: ChoiceWords) -> bool:
+def _points_at(text: str, name: str, listed: "Sequence[str]", words: ChoiceWords) -> bool:
     """Does every word of the message point at ``name``, and at no other listed one?
 
     A search answers with the best match, and a word it did not use may say another option. So each word
-    that is no affirmative and no short filler is one of the name, and together they are of no other,
-    unless the name is there whole. A number or an ordinal of the name that stands alone has to be its
-    place too, when the list has that place. One that is not of the name can only be the mark of the list
-    before the whole name ("3 - Runo Teske")."""
+    that is no affirmative and does not only introduce another is one of the name, and together they are of
+    no other, unless the name is there whole. A number or an ordinal of the name that stands alone has to be
+    its place too, when the list has that place, and so has the one of a name with no other word ("A 1"). One
+    that is not of the name can only be the mark of the list before the whole name ("3 - Runo Teske")."""
+    typed, little, _label = _typed(text, listed, words)
     own = typed_words(name, words.tokens)
     others = [set(typed_words(n, words.tokens)) for n in listed if n != name]
     size, place = len(own), listed.index(name)
@@ -177,13 +211,16 @@ def _points_at(typed: "Sequence[str]", name: str, listed: "Sequence[str]", words
     def counts(word: str) -> bool:
         return word.isdigit() or word in words.ordinals
 
-    pairs = {pair for pair in zip(own, own[1:]) if not all(map(counts, pair))}
+    def alone(word: str) -> bool:
+        return counts(word) or word in _LITTLE
+
+    pairs = {pair for pair in zip(own, own[1:]) if not all(map(alone, pair))}
 
     def beside_the_name(i: int) -> bool:
         """Is the word said right before or after another of the name, as the name has them?"""
         return tuple(typed[i:i + 2]) in pairs or i > 0 and tuple(typed[i - 1:i + 1]) in pairs
 
-    at = -1 if all(map(counts, own)) else next(
+    at = -1 if all(map(alone, own)) and any(map(counts, own)) else next(
         (i for i in range(len(typed)) if list(typed[i:i + size]) == own), -1)
     of_it = set()
     for i, word in enumerate(typed):
@@ -197,7 +234,7 @@ def _points_at(typed: "Sequence[str]", name: str, listed: "Sequence[str]", words
             elif not i < at or its_place != place or any(word in other for other in others):
                 return False
         elif word not in own or (len(word) <= 2 and not beside_the_name(i)):
-            if word in words._yes or (len(word) <= 2 and word.isalpha()):
+            if word in words._yes or little[i]:
                 continue
             return False
         of_it.add(word)
@@ -221,12 +258,13 @@ def chosen(text: str, names: "Sequence[str]", *, words: ChoiceWords, max_names: 
             return ""
         outcome, name = found_by_name(said, [(n, n) for n in listed], query=said,
                                       search_name=search_name)
-        typed = typed_words(said, words.tokens)
         if outcome != NOT_FOUND:
-            return name if name and _points_at(typed, name, listed, words) else ""
+            return name if name and _points_at(said, name, listed, words) else ""
+        typed, little, _label = _typed(said, listed, words)
         if words._read(listed).intersection(typed):
             return ""
-        bare = all(w in words.ordinals or (len(w) <= 2 and w.isalpha()) for w in typed)
+        bare = all(w in words.ordinals or introduces or (len(w) <= 2 and w in words._yes)      # "ok, a 2"
+                   for w, introduces in zip(typed, little))
         places = ({words.ordinals[m] for m in words._ordinal_re.findall(words.fold(said))}
                   if bare else set())
         if len(places) == 1 and max(places) < len(listed):
