@@ -25,6 +25,7 @@ parameters, with no default. ``fold`` is the one accent fold of the deployment
 
 from __future__ import annotations
 
+import logging
 import re
 from bisect import bisect_right
 from dataclasses import dataclass, field
@@ -33,6 +34,8 @@ from typing import Any, Callable, Mapping, Optional, Sequence
 from cogno_soma.blocks._block import Block
 from cogno_soma.blocks._text import check_templates, guarded, one_line, positive
 from cogno_soma.blocks.split import halves, ref
+
+logger = logging.getLogger(__name__)
 
 Fold = Callable[[str], str]
 
@@ -273,8 +276,18 @@ def _asked_by_the_contact(arc: Arc, text: str, fold: Fold) -> bool:
     return any(re.search(r"(?<!\w)" + re.escape(fold(s)) + r"(?!\w)", low) for s in arc.solicits)
 
 
-def _plain(value: Any) -> dict:
-    return dict(value) if isinstance(value, Mapping) else {}
+def _damaged(part: str, value: Any) -> None:
+    logger.warning("arc_state_damaged part=%s found=%s", part, type(value).__name__)
+
+
+def _plain(value: Any, part: str) -> dict:
+    """A part of the state. One that is not there is empty; one that is not a mapping is damaged,
+    reads as empty and leaves a line that says so."""
+    if isinstance(value, Mapping):
+        return dict(value)
+    if value is not None:
+        _damaged(part, value)
+    return {}
 
 
 def fold_turn(arc: Arc, state: "Optional[Mapping[str, Any]]", contact_text: str, reply_text: str,
@@ -286,7 +299,7 @@ def fold_turn(arc: Arc, state: "Optional[Mapping[str, Any]]", contact_text: str,
 
     Shape: ``{"asked": {qid: turn}, "answered": {qid: words}, "acts": {act: turn}, "numbers":
     [str], "pending": qid?, "turn": int}``. A part of ``state`` that is not what it should be reads
-    as empty.
+    as empty, and is logged.
 
     1. **The answer.** With a question ``pending``, what the contact said is its answer, in one
        line of at most ``answer_chars``, unless it is a dodge: ``dodged`` (the host saw the subject
@@ -301,16 +314,18 @@ def fold_turn(arc: Arc, state: "Optional[Mapping[str, Any]]", contact_text: str,
     positive(answer_chars, "answer_chars")
     positive(max_numbers, "max_numbers")
     positive(max_number_chars, "max_number_chars")
-    prior = _plain(state)
+    prior = _plain(state, "state")
     numbers = prior.get("numbers")
     st: dict = {
-        "asked": _plain(prior.get("asked")),
-        "answered": _plain(prior.get("answered")),
-        "acts": _plain(prior.get("acts")),
+        "asked": _plain(prior.get("asked"), "asked"),
+        "answered": _plain(prior.get("answered"), "answered"),
+        "acts": _plain(prior.get("acts"), "acts"),
         "numbers": ([n for n in numbers if isinstance(n, str)]
                     if isinstance(numbers, (list, tuple)) else []),
         "turn": int(turn),
     }
+    if numbers is not None and not isinstance(numbers, (list, tuple)):
+        _damaged("numbers", numbers)
     pending = str(prior.get("pending") or "")
     said_now = (contact_text or "").strip()
     asking = _asked_by_the_contact(arc, said_now, fold)
@@ -403,8 +418,8 @@ def render_arc_stamp(state: "Optional[Mapping[str, Any]]", *, questions: Sequenc
 
     A :class:`~cogno_soma.blocks.split.Block`: which questions are answered is the host's to say,
     and the contact's words travel as data. ``unguarded`` is :func:`~cogno_soma.blocks._text.guarded`'s."""
-    st = _plain(state)
-    answered, asked = _plain(st.get("answered")), _plain(st.get("asked"))
+    st = _plain(state, "state")
+    answered, asked = _plain(st.get("answered"), "answered"), _plain(st.get("asked"), "asked")
     if not answered and not asked:
         return ""
     raw = unguarded is True

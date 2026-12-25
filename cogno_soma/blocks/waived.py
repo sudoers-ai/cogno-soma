@@ -148,11 +148,14 @@ class LinkWaiver:
         ``ttl_s`` is the life of a hold, in seconds, and a life that is zero, negative or not a
         number is none at all. ``never_expires=True`` ignores it: an ask from any time ago is then
         answered by a sentence said about something else."""
-        rec = state.get(STATE_KEY) if isinstance(state, Mapping) else None
-        if not isinstance(rec, Mapping):
+        rec = state.get(STATE_KEY) if isinstance(state, Mapping) else state
+        if rec is None:
             return None
-        at, text = _instant(rec.get("at")), _line(rec.get("request"), self.request_chars)
+        row = rec if isinstance(rec, Mapping) else {}
+        at, text = _instant(row.get("at")), _line(row.get("request"), self.request_chars)
         if at is None or not text:
+            found = rec if row is not rec else row.get("at") if at is None else row.get("request")
+            logger.warning("link_ask_state_damaged found=%s", type(found).__name__)
             return None
         if never_expires is not True:
             moment, life = _instant(now), _instant(ttl_s)
@@ -171,6 +174,9 @@ class LinkWaiver:
 def requester_turns_text(runner_state: Any, *, turns: int) -> str:
     """What the contact wrote in the last ``turns`` exchanges, one per line. Only their column is
     read, never a reply, a tool result or a memory. ``runner_state`` is ``SessionRunner.state``."""
+    rows = runner_state.get("transcript") if isinstance(runner_state, Mapping) else runner_state
+    if rows is not None and (rows is runner_state or not isinstance(rows, list)):
+        logger.warning("requester_turns_damaged found=%s", type(rows).__name__)
     return "\n".join(contact_lines(runner_state)[-positive(turns, "turns"):])
 
 

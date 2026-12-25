@@ -217,10 +217,15 @@ class NameQuestion:
         from a store, and one that does not read back as this object writes it is damaged. A part
         of it would be another question: with one name left out of two, a "yes" would pick the
         other."""
-        rec = state.get(STATE_KEY) if isinstance(state, Mapping) else None
-        raw = rec.get("options") if isinstance(rec, Mapping) else None
-        names = list(raw) if isinstance(raw, (list, tuple)) else []
-        return tuple(names) if names == self._names(names)[:self.max_options] else ()
+        rec = state.get(STATE_KEY) if isinstance(state, Mapping) else state
+        if rec is None:
+            return ()
+        raw = rec.get("options") if isinstance(rec, Mapping) else rec
+        names = list(raw) if isinstance(raw, (list, tuple)) and raw is not rec else []
+        if names and names == self._names(names)[:self.max_options]:
+            return tuple(names)
+        logger.warning("name_question_state_damaged found=%s", type(raw).__name__)
+        return ()
 
     # ── the next message ──────────────────────────────────────────────────────────────────
 

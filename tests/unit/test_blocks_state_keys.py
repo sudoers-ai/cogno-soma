@@ -8,8 +8,10 @@ the module: the rows are the ones a store already holds.
 from __future__ import annotations
 
 import json
+import logging
 from types import SimpleNamespace
 
+import pytest
 from cogno_anima import metakeys as mk
 
 from cogno_soma.blocks import arc, discipline, inventory, split, waived
@@ -94,3 +96,66 @@ def test_the_record_of_the_context_is_read_by_its_own_names():
         "context_blocks": [{"block": "x", "chars": 6, "carrier": "context"}],
         "context_unaccounted_chars": {"context": 0},
         "context_digests": [{"block": "live_proposal", "tool": "send_note", "sha": "0" * 64}]}
+
+
+# ── a damaged one ─────────────────────────────────────────────────────────────────────────
+
+SECRET = "a private text"
+
+
+def _offered(state):
+    return ASK.offered(state) == ()
+
+
+def _pending(state):
+    return READER.pending(state, now=110.0, ttl_s=60) is None
+
+
+def _turns(state):
+    return waived.requester_turns_text(state, turns=3) == ""
+
+
+def _stamp(state):
+    return arc.render_arc_stamp(state, questions=kit.QUESTIONS, wording=kit.ARC) == ""
+
+
+def _fold(state):
+    return arc.fold_turn(PLAN, state, "", "", turn=1, questions=(), answer_chars=9, fold=kit.fold) == {
+        "asked": {}, "answered": {}, "acts": {}, "numbers": [], "turn": 1}
+
+
+@pytest.mark.parametrize("read,state,lines", [
+    (_offered, [SECRET], ["name_question_state_damaged found=list"]),
+    (_offered, {"_discipline_did_you_mean": SECRET}, ["name_question_state_damaged found=str"]),
+    (_offered, {"_discipline_did_you_mean": ["Red Clover"]}, ["name_question_state_damaged found=list"]),
+    (_offered, {"_discipline_did_you_mean": {}}, ["name_question_state_damaged found=NoneType"]),
+    (_offered, {"_discipline_did_you_mean": {"options": SECRET}}, ["name_question_state_damaged found=str"]),
+    (_offered, {"_discipline_did_you_mean": {"options": []}}, ["name_question_state_damaged found=list"]),
+    (_offered, {"_discipline_did_you_mean": {"options": [SECRET, 3]}},
+     ["name_question_state_damaged found=list"]),
+    (_pending, SECRET, ["link_ask_state_damaged found=str"]),
+    (_pending, {"_link_asked": [SECRET]}, ["link_ask_state_damaged found=list"]),
+    (_pending, {"_link_asked": {"at": SECRET, "request": SECRET}}, ["link_ask_state_damaged found=str"]),
+    (_pending, {"_link_asked": {"at": 100, "request": [SECRET]}}, ["link_ask_state_damaged found=list"]),
+    (_turns, SECRET, ["requester_turns_damaged found=str"]),
+    (_turns, {"transcript": {"x": SECRET}}, ["requester_turns_damaged found=dict"]),
+    (_stamp, SECRET, ["arc_state_damaged part=state found=str"]),
+    (_stamp, {"asked": SECRET, "answered": [SECRET]}, ["arc_state_damaged part=answered found=list",
+                                                       "arc_state_damaged part=asked found=str"]),
+    (_fold, [SECRET], ["arc_state_damaged part=state found=list"]),
+    (_fold, {"asked": 1, "answered": SECRET, "acts": [SECRET], "numbers": SECRET},
+     ["arc_state_damaged part=asked found=int", "arc_state_damaged part=answered found=str",
+      "arc_state_damaged part=acts found=list", "arc_state_damaged part=numbers found=str"])])
+def test_a_damaged_state_reads_as_empty_and_says_so_with_a_class_and_no_text(read, state, lines, caplog):
+    assert read(state)
+    assert caplog.messages == lines and SECRET not in caplog.text
+    assert {r.levelno for r in caplog.records} == {logging.WARNING}
+
+
+def test_a_state_that_is_not_there_or_has_had_its_time_says_nothing(caplog):
+    caplog.set_level(logging.DEBUG)
+    for read in (_offered, _pending, _turns, _stamp, _fold):
+        assert read(None) and read({})
+    assert _pending({"_link_asked": {"at": 1.0, "request": SECRET}})
+    assert _turns({"transcript": []})
+    assert ASK.state_record({}) is None and caplog.messages == []
