@@ -203,6 +203,60 @@ def test_a_question_about_what_the_agent_did(text, about):
     assert c.is_system_action_question(None, fold=str.lower) is False
 
 
+# Ordinary sentences with a piece of the lexicon INSIDE another word, or cut out of two.
+INSIDE_ANOTHER_WORD = [
+    "a loja encerrou?", "O expediente já encerrou?", "as inscrições estão encerradas?",
+    "o prazo foi encerrado ontem?", "onde o pirata enterrou o tesouro?", "o cabo fica enterrado?",
+    "o avião já aterrou?", "o terreno foi aterrado?", "a tábua vem serrada?", "ele serrou o galho todo",
+    "o cachorro berrou a noite toda", "o portão emperrou", "a gaveta está emperrada",
+    "o cavalo foi ferrado hoje", "o deslizamento soterrou a casa", "o rei foi desterrado",
+    "quais frutas nascem no Cerrado?", "como erradicar formigas do jardim?",
+    "a erradicação da pólio foi em que ano?", "tem ferradura para vender?", "o derradeiro capítulo saiu?",
+    "é aberto para não funcionários?", "tem desconto para não funcionárias?",
+    "o que é um requisito não funcional?", "o confeiteiro não fez o queijo hoje?",
+    "não foi o queijo que estragou?", "a loja enviou o pacote?", "a igreja mandou o convite?",
+    "por que aproveitar a promoção?", "por que teve apagão no bairro?", "por que o apagador sumiu?",
+    "por que a varanda é envidraçada?", "por que a pesquisa é enviesada?", "por que ela enviuvou cedo?",
+    "por que o sal é deletério?", "por que o removedor mancha?", "porque a bateria é removível?",
+    "por que ninguém demandou isso?"]
+WHOLE_WORDS = [
+    "você errou", "Errou de novo!", "isso está errado", "a data ficou errada", "tudo errado", "deu errado",
+    "vieram dois nomes errados", "respondeu erradamente", "não funcionou", "o link não funciona",
+    "não está certo, não funcionava ontem", "não fez o que eu pedi", "não foi isso que pedi",
+    "não era isso", "eu não pedi isso", "não foi o que combinamos", "não é isso que eu quero",
+    "foi enviado?", "foram eles, mas já foi enviada?", "o recado foi mandado mesmo?", "já foi aprovado?",
+    "já enviou?", "ja mandou para a Lia?", "chegou a enviar?", "chegou a enviá-lo?", "enviou mesmo?",
+    "por que apagou minha lista?", "por que não apaguei nada e sumiu?", "por que o envio falhou?",
+    "por que a aprovação demorou?", "por que o cancelamento saiu?", "por que esse agendamento?",
+    "por que essa resposta?", "por que removeu a Lia?", "pq deletou?", "por que reprovaram?",
+    "por que estava enviando?", "por que não foi respondido?", "por que feito assim?", "porque vc sumiu?"]
+
+
+@pytest.mark.parametrize("text", INSIDE_ANOTHER_WORD, ids=ascii)
+def test_a_word_that_only_contains_one_of_the_lexicon_is_another_word(text):
+    assert c.is_system_action_question(text, fold=fold) is False
+
+
+@pytest.mark.parametrize("text", WHOLE_WORDS, ids=ascii)
+def test_a_complaint_and_a_question_in_whole_words_are_read(text):
+    assert c.is_system_action_question(text, fold=fold) is True
+
+
+@pytest.mark.parametrize("stems, endings", [
+    ("envi aprov reprov delet cancel agend",
+     "o a as amos am ei aste ou aram ava avas avamos avam ara aras arei arao aremos aria ariam e es emos em "
+     "asse assem ar ares arem armos ando ado ada ados adas"),
+    ("respond remov",
+     "o e es emos em i este eu eram ia iam erei erao eremos eria eriam a as amos am esse essem er eres erem "
+     "endo ido ida idos idas"),
+    ("apag", "o a am ou aram ava ar ando ado ada uei ue uem uemos"),
+    ("mand", "a e ei ou ar aram ado ada")], ids=["ar", "er", "gu", "mand"])
+def test_every_form_of_a_verb_ties_a_why_to_the_agent(stems, endings):
+    for stem, ending in itertools.product(stems.split(), endings.split()):
+        assert c.is_system_action_question(f"por que {stem}{ending} assim?", fold=fold) is True, stem + ending
+        assert c.is_system_action_question(f"por que {stem}{ending}x assim?", fold=fold) is False
+
+
 def test_a_trace_keeps_only_a_reason_of_the_alphabet():
     assert [c.scope_override_of(raw) for raw in (*ORDER, "the contact's words", None, 3, ["x"])] == [
         *ORDER, "", "", "", ""]

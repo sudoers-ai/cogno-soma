@@ -83,21 +83,29 @@ def role_in_private(role: Any, *, is_group: Any, roles: "Collection[str]") -> bo
     return role.strip().upper() in {name.strip().upper() for name in names(roles)}
 
 
-# The lexicon of `is_system_action_question`: Portuguese, over folded text. Every stem of the first
-# two is anchored at the START of a word, or it would match inside another one ("feit" in "efeito",
-# "mand" in "demanda"). "mand" is closed to the verb's own forms, which leaves "mandato" out.
+# The lexicon of `is_system_action_question`: Portuguese, over folded text. Everything in it is a
+# WHOLE word: a stem left open at either end is found inside another word ("errou" in "encerrou",
+# "errad" in "erradicar", "aprov" in "aproveitar", "ja enviou" in "a loja enviou"). So a verb is its
+# stem and the endings of its conjugation, and a noun is written out.
+_AR = (r"(?:o|as?|am(?:os)?|ei|ou|ava(?:s|m(?:os)?)?|ar(?:a[mo]?|as|ei|em(?:os)?|ia[ms]?|es|mos)?"
+       r"|e[sm]?|emos|asse[ms]?|aste|ando|ad[oa]s?)")
+_ER = (r"(?:o|as?|am(?:os)?|i|e[sm]?|emos|este|eu|ia[ms]?|er(?:a[mo]?|as|ei|em(?:os)?|ia[ms]?|es)?"
+       r"|esse[ms]?|endo|id[oa]s?)")
 _AGENT_REF = re.compile(r"\b(voce|voces|vc|vcs|tu)\b")
 _AGENT_ACTION = re.compile(
-    r"\b(?:envi|mand(?:a|e|ei|ou|ar|aram|ado|ada)\b|aprov|reprov|respond|respost|apag|delet|remov"
-    r"|cancel|agend)|\b(?:fez|fiz|feit[oa]s?)\b")
-# A complaint about what came out is already about what the agent did.
+    rf"\b(?:(?:envi|aprov|reprov|apag|delet|cancel|agend){_AR}|apagu(?:e[ims]?|emos)"
+    rf"|(?:respond|remov){_ER}|mand(?:a|e|ei|ou|ar|aram|ado|ada)|envios|(?:re|a)prova(?:cao|coes)"
+    r"|(?:cancel|agend)amentos?|respost(?:inh)?as?|fez|fiz|feit[oa]s?)\b")
+# A complaint about what came out is already about what the agent did. "nao funcion" has no
+# conditional: folded, "funcionaria" is an employee.
 _COMPLAINT = re.compile(
-    r"nao fez o que|nao foi isso|nao era isso|nao pedi isso|nao foi o que|nao e isso que|"
-    r"errou|errad|nao funcion|deu errad")
+    r"\b(?:nao (?:fez o que|(?:foi|era|pedi) isso|foi o que|e isso que"
+    r"|funcion(?:am?|ou|ava[ms]?|aram?|ando|em?|ar))|errou|errad(?:[oa]s?|inh[oa]s?|amente))\b")
 # A "why" and a question about a state are not, until something ties them to the agent.
 _WHY = re.compile(r"\b(por\s*que|porque|porq|pq)\b")
 _STATUS = re.compile(
-    r"foi enviad|foi mandad|foi aprovad|ja enviou|ja mandou|chegou a envi|enviou mesmo|mandou mesmo")
+    r"\b(?:foi (?:enviad|mandad|aprovad)[oa]s?|ja (?:enviou|mandou)|chegou a enviar?"
+    r"|(?:enviou|mandou) mesmo)\b")
 
 
 def is_system_action_question(text: Any, *, fold: Fold) -> bool:
@@ -105,7 +113,8 @@ def is_system_action_question(text: Any, *, fold: Fold) -> bool:
 
     A complaint ("não fez o que pedi") is enough. A "why", or a question about a state ("foi
     enviado?"), also needs a tie to the agent: the second person, or an action an agent performs. So
-    "por que o céu é azul?" is not one.
+    "por que o céu é azul?" is not one. Only whole words count: "a loja encerrou?" is a question about
+    the shop, and no complaint.
 
     It reads words, not intentions. A complaint about something else, or one written in front of an
     unrelated request, is ``True``: arm :data:`SYSTEM_ACTION` where the stages behind the guard hold a
