@@ -182,8 +182,9 @@ class NameQuestion:
     def append_question(self, ctx: Any, executions: "Optional[Iterable[Any]]", *,
                         wording: DidYouMeanWording) -> int:
         """Append the question to the reply the voice wrote, and stamp :data:`RENDERED_KEY`.
-        Returns how many names it offered: 0 on a turn with no reply, or that holds a call for a
-        yes. Never raises."""
+        The stamp comes first: a question nobody recorded would leave the person's answer to be
+        read as something else. Returns how many names it offered: 0 on a turn with no reply, or
+        that holds a call for a yes. Never raises."""
         try:
             sup, ego = getattr(ctx, "superego_result", None), getattr(ctx, "ego_result", None)
             if sup is None or getattr(ego, "pending_confirmation", None):
@@ -194,9 +195,13 @@ class NameQuestion:
                 return 0
             text, record = got
             reply = str(sup.response or "")
-            if text not in reply:
-                sup.response = f"{reply.rstrip()}\n\n{text}" if reply.strip() else text
             ctx.metadata[RENDERED_KEY] = record
+            try:
+                if text not in reply:
+                    sup.response = f"{reply.rstrip()}\n\n{text}" if reply.strip() else text
+            except Exception:
+                ctx.metadata.pop(RENDERED_KEY, None)
+                raise
             return len(record["options"])
         except Exception as exc:  # noqa: BLE001 - the reply as it was, never a dead turn
             logger.warning("name_question_append_failed error=%s", type(exc).__name__)

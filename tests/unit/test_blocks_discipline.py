@@ -171,6 +171,25 @@ def test_a_reply_it_cannot_write_is_the_reply_as_it_was(caplog):
     assert caplog.messages == ["name_question_append_failed error=AttributeError"]
 
 
+@pytest.mark.parametrize("metadata", [None, "x", (), SimpleNamespace()], ids=["none", "text", "tuple", "object"])
+def test_a_question_that_cannot_be_recorded_is_not_asked(metadata, caplog):
+    """Asked and not recorded, the person's answer would be read as something else."""
+    ctx = kit.turn("Ok.", text="my clover")
+    ctx.metadata = metadata
+    assert _append(ctx) == 0 and ctx.superego_result.response == "Ok."
+    assert caplog.messages == ["name_question_append_failed error=TypeError"]
+
+
+def test_a_question_that_cannot_be_written_is_not_recorded(caplog):
+    class Sealed:
+        response = property(lambda self: "Ok.")
+
+    ctx = kit.turn("Ok.", text="my clover")
+    ctx.superego_result = Sealed()
+    assert _append(ctx) == 0 and ctx.metadata == {}
+    assert caplog.messages == ["name_question_append_failed error=AttributeError"]
+
+
 # ── the state ─────────────────────────────────────────────────────────────────────────────
 
 def test_the_state_carries_the_names_for_one_turn():
