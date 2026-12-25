@@ -1,0 +1,276 @@
+"""A value the judge contested and no read confirms does not leave in the reply."""
+
+from __future__ import annotations
+
+import logging
+import time
+from decimal import Decimal
+from math import factorial
+
+import pytest
+
+from cogno_anima import metakeys as mk
+
+from cogno_soma.reply import withheld as wh
+from tests.unit._reply_fakes import broken, executions, read, reader, turn, write
+
+READS, NO_READS = "Some figures could not be confirmed.", "I had nothing to confirm it with."
+
+
+def spec(**changes):
+    return wh.WithholdingSpec(**{"reader": reader(), "executions": executions,
+                                 "note_after_reads": READS, "note_without_reads": NO_READS,
+                                 "max_chars": 100_000, **changes})
+
+
+def run(ctx, use=None, already_replaced=False, record_net=None):
+    changed = wh.withhold_rejected_claims(ctx, use or spec(), already_replaced=already_replaced,
+                                          record_net=record_net)
+    return changed, ctx.superego_result.response, ctx.metadata.get(wh.EXHAUSTION_RETENTION_KEY)
+
+
+NOTHING = {"outcome": "nothing_withheld", "withheld": 0}
+
+
+def test_the_contested_value_goes_and_the_rest_keeps_its_paragraphs():
+    ctx = turn(read("5/10"), reply="Hello!\n\nThe fee is $ 95. It is on 5/10.",
+               critique="$ 95 is in no result")
+    assert run(ctx) == (True, f"Hello!\n\nIt is on 5/10.\n\n{READS}",
+                        {"outcome": "rejected_claim_withheld", "withheld": 1})
+    assert wh.withheld_this_turn(ctx.metadata)
+
+
+@pytest.mark.parametrize("result,critique", [
+    ("the fee is 95", "$ 95 is wrong"),             # a read holds it
+    ("nothing", "the tone is wrong"),               # the critique cites no value
+    ("nothing", "$ 60 is wrong"),                   # it cites another
+    (" ".join(str(n) for n in range(80, 100)), "$ 95 is wrong"),       # one of many it read
+], ids=["read", "no value", "another value", "one of many"])
+def test_a_reply_nothing_contests_is_left_alone(result, critique):
+    ctx = turn(read(result), reply="The fee is $ 95.", critique=critique)
+    assert run(ctx) == (False, "The fee is $ 95.", NOTHING)
+    assert not wh.withheld_this_turn(ctx.metadata)
+
+
+@pytest.mark.parametrize("call", [write("95"), read("95", ok=False)], ids=["write", "failed"])
+def test_only_a_read_that_worked_confirms(call):
+    changed, reply, _ = run(turn(call, reply="Hi. The fee is $ 95.", critique="$ 95?"))
+    assert changed and reply == "Hi."
+
+
+def test_a_call_that_may_write_confirms_nothing():
+    call = read("95")
+    call.tool_mutating = True
+    assert run(turn(call, reply="Hi. The fee is $ 95.", critique="$ 95?"))[0] is True
+
+
+def test_a_bare_number_of_the_reply_is_the_same_value():
+    assert run(turn(read("x"), reply="Hi. It costs 95.", critique="$ 95?"))[1] == f"Hi.\n\n{READS}"
+
+
+def test_with_no_read_the_rest_goes_out_alone():
+    assert run(turn(reply="Hi. It is $ 95.", critique="$ 95?"))[1] == "Hi."
+
+
+def test_a_date_is_contested_and_confirmed_like_any_value():
+    reply, critique = "Hi. It is on 6/10.", "6/10 is not the day"
+    assert run(turn(read("5/10"), reply=reply, critique=critique))[1:] == (
+        f"Hi.\n\n{READS}", {"outcome": "rejected_claim_withheld", "withheld": 1})
+    assert run(turn(read("6/10/2031"), reply=reply, critique=critique)) == (False, reply, NOTHING)
+
+
+def test_a_reply_with_nothing_left_is_the_note():
+    assert run(turn(reply="It is $ 95.", critique="$ 95?"))[1] == NO_READS
+    assert run(turn(read("x"), reply="It is $ 95.", critique="$ 95?"))[1] == READS
+
+
+# -- totals ------------------------------------------------------------------------------------
+
+LISTED = "They are $ 110, $ 270 and $ 330. Adding up:\n"
+MANY = "110 270 330 " + " ".join(str(n) for n in range(1001, 1016))
+
+
+@pytest.mark.parametrize("result", ["110 270 330", MANY], ids=["few", "many"])
+def test_a_total_of_the_parts_the_reply_lists_stays(result):
+    ctx = turn(read(result), reply=LISTED + "$ 710.", critique="710 is not 110 + 270 + 330")
+    assert run(ctx) == (False, LISTED + "$ 710.", NOTHING)
+
+
+def test_a_total_that_does_not_come_out_goes_with_its_announcement():
+    ctx = turn(read(MANY), reply=LISTED + "$ 720.", critique="720 is not 110 + 270 + 330")
+    assert run(ctx) == (True, f"They are $ 110, $ 270 and $ 330.\n\n{READS}",
+                        {"outcome": "rejected_claim_withheld", "withheld": 1})
+
+
+def test_a_part_no_read_holds_is_not_a_part():
+    ctx = turn(read("50"), reply="A is $ 110 and B is $ 270. Together, $ 380.",
+               critique="110, 270 and 380 are in no result")
+    assert run(ctx)[1:] == (READS, {"outcome": "rejected_claim_withheld", "withheld": 2})
+
+
+def test_a_total_of_what_was_read_stays_with_no_part_listed():
+    ctx = turn(read("12 58 19"), reply="In all, $ 89.", critique="89 is not shown")
+    assert run(ctx)[0] is False
+
+
+def test_an_announcement_of_what_stays_stays_and_a_colon_inside_is_not_one():
+    reply = "The fee is $ 95.\nSee below:\nThe class is on.\nHours: 9 to 5."
+    assert run(turn(reply=reply, critique="$ 95?"))[1] == reply.partition("\n")[2]
+    assert run(turn(reply="It is $ 95.\nAnd then:", critique="$ 95?"))[1] == "And then:"
+    assert wh.is_opening("In all: ") and not wh.is_opening("Hours: 9 to 5.")
+
+
+def test_only_one_announcement_goes():
+    ctx = turn(reply="Well:\nIn all:\n$ 95.", critique="$ 95?")
+    assert run(ctx)[1:] == ("Well:", {"outcome": "rejected_claim_withheld", "withheld": 1})
+
+
+@pytest.mark.parametrize("parts,target,derived", [
+    ([], 5, False), ([5], 5, True), ([2, 3], 5, True), ([2, 3], 6, True), ([2, 3, 4], 24, True),
+    ([2, 3, 4, 5], 120, False),                      # a product of four is not tried
+    ([5, 5], 10, False),                             # one number read twice is one number
+    ([2 ** n for n in range(12)], 3, True), ([2 ** n for n in range(13)], 3, False),
+    (range(1, 14), 91, True), (range(1, 14), 90, False), (range(1, 14), factorial(13), True),
+    ([Decimal("9e999990"), 7, 11], 7, True),         # out of range is no total, and no error
+    ([Decimal("9e999990"), Decimal("9e999991")], Decimal("Infinity"), False),
+], ids=str)
+def test_which_totals_a_bag_of_numbers_gives(parts, target, derived):
+    assert wh._Totals(Decimal(p) for p in parts).derives(Decimal(target)) is derived
+
+
+def test_what_counts_as_a_quantity():
+    keys = [("money", Decimal(3)), ("date", 5, 10, None), ("time", 9, 30), ("unit", "x", "h"),
+            ("pct", Decimal("NaN"))]
+    assert wh._magnitudes(keys) == [Decimal(3), Decimal("9.5")]
+
+
+# -- addresses ---------------------------------------------------------------------------------
+
+def test_an_address_the_critique_cites_and_no_read_holds_goes():
+    critique = "INFO@example.com and http://example.com/a are invented"
+    reply = "Hi. Write to info@example.com. See http://example.com/a. Bye."
+    assert run(turn(reply=reply, critique=critique))[1] == "Hi. Bye."
+    found = read("info@example.com, http://example.com/A")
+    assert run(turn(found, reply=reply, critique=critique))[0] is False
+
+
+@pytest.mark.parametrize("text,found", [
+    ("a.b+c@example.com, (http://example.com/q?r=1).",
+     {"a.b+c@example.com", "http://example.com/q?r=1"}),
+    ("http://ana@example.com/z", {"http://ana@example.com/z"}),
+    ("..ana@example.com..", {"ana@example.com"}), (".ana@example.com", {"ana@example.com"}),
+    ("-_ana@example.com", {"_ana@example.com"}),
+    ("@example.com", set()), ("..@example.com", set()), ("ana@x", set()),
+    ("ana@@example.com bo@example.com", {"bo@example.com"}),
+    ("a@example.com--.@example.com", {"a@example.com", "--.@example.com"}),
+    ("a@example.com@example.com", {"a@example.com"}),
+    ("a@example.c@example.com", {"a@example.c"}),
+    ("http://a http://b c@example.com", {"http://a", "http://b", "c@example.com"}), ("", set()),
+], ids=str)
+def test_the_addresses_of_a_text(text, found):
+    assert wh._addresses(text) == found
+
+
+def test_a_long_run_of_letters_is_read_once():
+    start = time.process_time()
+    assert wh._addresses("a." * 100_000 + " x@") == set()
+    assert time.process_time() - start < 2
+
+
+# -- when it does not act ----------------------------------------------------------------------
+
+@pytest.mark.parametrize("verdict", [{"approved": True}, {"approved": None}, {}, None, "no",
+                                     {"approved": 0}], ids=str)
+def test_only_a_literal_rejection_opens_the_rule(verdict):
+    ctx = turn(reply="It is $ 95.", critique="$ 95?")
+    ctx.metadata[mk.JUDGE_VERDICT] = verdict
+    assert run(ctx) == (False, "It is $ 95.", None)
+
+
+def test_a_reply_another_rule_wrote_is_not_read():
+    ctx = turn(reply="It is $ 95.", critique="$ 95?")
+    assert run(ctx, already_replaced=True) == (False, "It is $ 95.", None)
+    assert run(ctx, already_replaced="false")[0] is True
+
+
+@pytest.mark.parametrize("critique", ["", "  ", None], ids=str)
+def test_a_rejection_with_no_critique_cites_nothing(critique):
+    ctx = turn(reply="It is $ 95.", critique=critique or "")
+    assert run(ctx, spec(executions=broken)) == (False, "It is $ 95.", NOTHING)
+    ctx.metadata[mk.VOICE_CORRECTION] = "$ 95?"
+    assert run(ctx, spec(executions=broken)) == (False, "It is $ 95.", NOTHING)
+
+
+def test_a_turn_with_no_reply_of_its_own_is_not_read():
+    blocked = turn(reply="It is $ 95.", critique="$ 95?")
+    blocked.superego_result.blocked = True
+    empty = turn(reply=" ", critique="$ 95?")
+    none = turn(critique="$ 95?")
+    none.superego_result = None
+    for ctx in (blocked, empty, none, object()):
+        assert wh.withhold_rejected_claims(ctx, spec(), already_replaced=False) is False
+        assert wh.EXHAUSTION_RETENTION_KEY not in getattr(ctx, "metadata", {})
+
+
+# -- when the check cannot be made --------------------------------------------------------------
+
+UNCHECKED = {"outcome": "unchecked_reply_withheld", "withheld": 0}
+
+
+@pytest.mark.parametrize("changes", [{"reader": reader(as_money=broken)}, {"executions": broken},
+                                     {"max_chars": 12}], ids=["reader", "executions", "too long"])
+def test_an_unchecked_reply_is_withheld_whole(changes, caplog):
+    caplog.set_level(logging.DEBUG)
+    ctx = turn(read("7"), reply="Hi. It is $ 95.", critique="95?")
+    changed, reply, stamp = run(ctx, spec(**changes))
+    assert changed and stamp == UNCHECKED and wh.withheld_this_turn(ctx.metadata)
+    assert reply == (NO_READS if "executions" in changes else READS)
+    assert "secret" not in caplog.text and "withheld_check_failed error=" in caplog.text
+    left = turn(read("7"), reply="Hi. It is $ 95.", critique="95?")
+    assert run(left, spec(ship_unchecked=True, **changes)) == (False, "Hi. It is $ 95.", None)
+
+
+def test_the_ceiling_is_on_the_three_texts_together():
+    for ceiling, outcome in ((4 + 11 + 3, "nothing_withheld"), (4 + 11 + 2, UNCHECKED["outcome"])):
+        ctx = turn(read("6/10"), reply="It is $ 95.", critique="95")
+        ctx.metadata[mk.VOICE_CORRECTION] = {"reason": "no."}
+        assert run(ctx, spec(max_chars=ceiling))[2]["outcome"] == outcome
+
+
+@pytest.mark.parametrize("value", [1, "true", None], ids=str)
+def test_only_a_literal_true_ships_it(value):
+    ctx = turn(reply="It is $ 95.", critique="$ 95?")
+    assert run(ctx, spec(executions=broken, ship_unchecked=value))[1] == NO_READS
+
+
+@pytest.mark.parametrize("changes", [{"max_chars": 0}, {"max_chars": float("inf")},
+                                     {"note_after_reads": " "}, {"note_without_reads": None}], ids=str)
+def test_a_spec_that_could_end_in_silence_is_refused(changes):
+    with pytest.raises(ValueError):
+        spec(**changes)
+
+
+def test_the_counter_is_called_and_never_costs_the_reply(caplog):
+    seen = []
+    ctx = turn(reply="Hi. It is $ 95.", critique="$ 95?")
+    run(ctx, record_net=lambda c, name: seen.append((c is ctx, name)))
+    run(turn(reply="It is $ 95.", critique="$ 95?"), spec(executions=broken),
+        record_net=lambda c, name: seen.append(name))
+    assert seen == [(True, "rejected_claim_withheld"), "unchecked_reply_withheld"]
+    assert run(turn(reply="It is $ 95.", critique="$ 95?"), record_net=broken)[1] == NO_READS
+    assert "net_counter_failed error=RuntimeError" in caplog.text and "secret" not in caplog.text
+
+
+@pytest.mark.parametrize("raw,section", [
+    (None, {}), ({"outcome": "x", "withheld": 1}, {}),
+    ({"outcome": "rejected_claim_withheld", "withheld": True},
+     {"outcome": "rejected_claim_withheld", "withheld": 0}),
+    ({"outcome": "nothing_withheld", "withheld": "3"}, {"outcome": "nothing_withheld", "withheld": 0}),
+    ({"outcome": "nothing_withheld", "withheld": -1}, {"outcome": "nothing_withheld", "withheld": 0}),
+    ({"outcome": "nothing_withheld", "withheld": 3, "text": "x"},
+     {"outcome": "nothing_withheld", "withheld": 3}),
+], ids=str)
+def test_the_stored_record_is_coerced(raw, section):
+    assert wh.retention_trace_section(raw) == section
+    assert wh.withheld_this_turn({wh.EXHAUSTION_RETENTION_KEY: raw}) is False
+    assert wh.withheld_this_turn(None) is False

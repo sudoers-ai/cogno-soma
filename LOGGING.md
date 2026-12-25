@@ -148,6 +148,8 @@ line carries a traceback.
 | `cogno_soma.holds.reproposal` | `hold_reproposal_failed` (`error`) | WARNING | settling raised: no line goes out and the mark is taken back; `error` is the CLASS of the exception |
 | `cogno_soma.reply.provenance` | `provenance_failed` (`error`) | WARNING | the record of where the reply's values came from could not be made; the turn carries `failed` instead |
 | `cogno_soma.reply.provenance` | `provenance_declare_failed` (`error`) | WARNING | a declared source could not be read, and grounds nothing on this turn |
+| `cogno_soma.reply.withheld` | `rejected_claim_withheld` (`withheld`) | WARNING | sentences the judge contested and no read confirms were taken out of the reply; `withheld` is how many |
+| `cogno_soma.reply.withheld` | `withheld_check_failed` (`error`) | WARNING | a contested reply could not be checked; the note goes out in its place, unless the application chose to ship it |
 | `cogno_soma.reply.protocols` | `net_counter_failed` (`error`) | WARNING | the application's counter raised after a rule changed the reply; the change stands |
 
 `turn_blocked` is emitted from two places, the PII gate and the scope guard, with the same
