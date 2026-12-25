@@ -13,7 +13,7 @@ from cogno_anima.types import ToolExecution
 from cogno_soma.dialogue.answer_cache import (FAILURE_STEPS, AnswerCache, AnswerHit, AnswerScope,
                                               AnswerStore, InMemoryAnswerStore,
                                               depends_on_the_conversation, has_personal_data,
-                                              safe_to_store, same_question)
+                                              safe_to_store, same_question, speaks_of_a_moment)
 from tests.conftest import FakeNER
 from tests.unit._dialogue import INF, NAN, finished_turn, fold
 
@@ -469,6 +469,25 @@ async def test_a_question_the_ner_found_personal_data_in_leaves_no_answer(risk, 
     ctx.intent = await intent_of(ctx)
     object.__setattr__(ctx.intent, "pii_risk", risk)
     assert await cache().store(ANA, "opening hours", ctx) is stored
+
+
+@pytest.mark.parametrize("text", [
+    "a loja abre HOJE?", "o que tem amanha", "Amanhã abrimos às dez.", "Ontem fechou.", "Tem vaga agora.",
+    "qual é a próxima aula?", "is the shop open today?", "Tomorrow, at ten.", "We are open now", "the next class",
+    "¿la tienda abre mañana?", "Hoy no abrimos.", "ama\u0301nha"], ids=ascii)
+async def test_what_is_true_of_a_day_is_not_said_again_on_another(text):
+    assert speaks_of_a_moment(text) is True
+    held = shelf()
+    assert await cache(held).store(ANA, text, finished_turn()) is False
+    assert await cache(held).store(ANA, "opening hours", finished_turn(text)) is False
+    await held.put(ANA.key, [0.5, 0.5], text=text, response="r")          # by an older release
+    assert await cache(held).lookup(ANA, text) is None
+
+
+@pytest.mark.parametrize("text", ["a loja abre de manhã?", "Abrimos no sábado.", "do you know Anna?", "", None],
+                         ids=ascii)
+def test_what_is_true_of_every_day_does_not_speak_of_a_moment(text):
+    assert speaks_of_a_moment(text) is False
 
 
 async def test_a_message_too_long_to_come_back_is_not_read():

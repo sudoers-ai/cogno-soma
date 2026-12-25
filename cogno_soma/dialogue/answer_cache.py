@@ -36,8 +36,9 @@ refuses a turn that wrote (on ANY attempt of the correction loop, not only on th
 that holds something for confirmation, that was blocked, or that carries one of the host's
 ``forbidden_keys``. It refuses one that called a tool, on any attempt, unless the host lists that tool
 in ``cacheable_tools`` and the call worked: what a tool reads is a balance or somebody's appointments
-until the host says that it is not. And it refuses personal data, in the reply or in the question
-(:func:`has_personal_data`). ``cacheable`` is the host's own policy, required, and it can only refuse
+until the host says that it is not. It refuses personal data, in the reply or in the question
+(:func:`has_personal_data`), and a reply that says "today" or "now" (:func:`speaks_of_a_moment`),
+which is about another day tomorrow; a question that says so is not used either. ``cacheable`` is the host's own policy, required, and it can only refuse
 more.
 
 **What a failure costs.** The embedder or the store being down is a miss, or an answer not stored,
@@ -65,7 +66,7 @@ from cogno_soma.dialogue.checklist import BARE_ACKS
 
 __all__ = ["FAILURE_STEPS", "AnswerCache", "AnswerHit", "AnswerScope", "AnswerStore",
            "InMemoryAnswerStore", "depends_on_the_conversation", "has_personal_data", "safe_to_store",
-           "same_question"]
+           "same_question", "speaks_of_a_moment"]
 
 logger = logging.getLogger(__name__)
 
@@ -391,6 +392,20 @@ def _says_nothing(word: str) -> bool:
     return len(bare) < 2 or bare in _BARE or any(char.isnumeric() for char in word)
 
 
+# "Today" and its like (pt, en, es, without accents).
+_MOMENTS = frozenset(_bare(word) for word in """
+    hoje amanha ontem anteontem agora proximo proxima proximos proximas
+    today tonight tomorrow yesterday now next
+    hoy manana ayer anoche ahora""".split())
+
+
+def speaks_of_a_moment(message: Any) -> bool:
+    """Does the text say "today", "tomorrow", "now", "next" or the like (pt, en, es)? The same words
+    are about another day when the day is another, however young the answer is."""
+    words = _WORD.findall(unicodedata.normalize("NFC", _text(message)).lower())
+    return not _MOMENTS.isdisjoint(map(_bare, words))
+
+
 _DETECTOR = default_detector(extra=US_PATTERNS)
 _BETWEEN_DIGITS = re.compile(r"(?<=\d)[\s./-]+(?=\d)")
 
@@ -434,7 +449,7 @@ def safe_to_store(ctx: PipelineContext, *, forbidden_keys: "Collection[str]",
         return False
     if not _called_only(ctx, required_names(cacheable_tools, "cacheable_tools")):
         return False
-    if (has_personal_data(result.response) or has_personal_data(ctx.user_input)
+    if (speaks_of_a_moment(result.response) or has_personal_data(result.response) or has_personal_data(ctx.user_input)
             or (ctx.intent is not None and ctx.intent.pii_risk != "NONE")):
         return False
     return isinstance(ctx.metadata, Mapping) and not any(
@@ -460,8 +475,8 @@ class AnswerCache:
     to be used at all. One that is no boolean, or was left out, is reported by a WARNING.
     ``awaiting_confirmation`` is whether a proposal waits for the contact's "yes", when the message came
     in or now. ``context_dependent`` is whether this message is an answer to, or about, what came before
-    it. :func:`depends_on_the_conversation` keeps a message out whatever the caller says. So do personal data in the question
-    (:func:`has_personal_data`) and a message of more than 500 characters.
+    it. :func:`depends_on_the_conversation` keeps a message out whatever the caller says, and so do
+    :func:`speaks_of_a_moment`, :func:`has_personal_data` and a length of more than 500 characters.
 
     ``embed`` turns a question into a vector. ``None`` from it means "not available", which is a
     miss that somebody else has already reported.
@@ -576,7 +591,8 @@ class AnswerCache:
         if not isinstance(context_dependent, bool):
             logger.warning("answer_cache_context_unknown")
         return (awaiting_confirmation is False and context_dependent is False
-                and len(_text(text)) <= _LONGEST_QUESTION and not depends_on_the_conversation(text) and not has_personal_data(text))
+                and len(_text(text)) <= _LONGEST_QUESTION and not speaks_of_a_moment(text)
+                and not depends_on_the_conversation(text) and not has_personal_data(text))
 
     def _is_ours(self, hit: AnswerHit, key: str, text: str) -> bool:
         """The store is somebody else's code. What it returns has to be an answer, stored under this
