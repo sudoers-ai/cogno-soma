@@ -6,10 +6,12 @@ something the contact did not confirm."""
 from __future__ import annotations
 
 import random
+from types import SimpleNamespace
 
 import pytest
 
 from cogno_soma.holds import decision as d
+from cogno_soma.holds import reproposal as r
 from tests.unit._holds_kit import call, fold, state
 from tests.unit.test_holds_another_request import NAMED, PLAIN, RULED
 from tests.unit.test_holds_another_request import HELD as KINDS
@@ -101,3 +103,56 @@ class TestANameSaidIsTheHeldOneFromItsFirstWord:
         for word in relatives:
             held = held_for("earn", f"{word.title()} da Ana")
             assert not releases("sim, a Ana", held) and releases(f"sim, a {word}", held), word
+
+
+class TestAYesAfterTwoQuestionsReleasesNothing:
+    """The reply asks something else beside the proposal, and nobody knows which one a "sim" answers."""
+
+    LINE = "Ainda falta confirmar: aviso para Ana Reis. Posso seguir?"
+    OWN = ["Vou avisar a Ana Reis: chego às 9. Posso enviar?", "Posso mandar para a Ana Reis?", "Mando assim para a Ana Reis??",
+           "Vou mandar para a Ana Reis: «{body}» Posso enviar?", "Para a Ana Reis:\n{body}\nPosso enviar?!", "¿Envío el aviso a Ana Reis?"]
+    PLAIN = ["", "A aula custa 90.", "O salão abre às 9, de segunda a sexta.", "Está em https://example.com/a?day=3&room=2",
+             "Entendi. Anotei aqui."]
+    OTHER = ["Quer que eu mande o endereço também?", "Prefere de manhã ou à tarde?", "Você já é aluna？", "Seu nome é Bia❓",
+             "Posso ajudar em algo mais ?", "¿Quieres la dirección?", "Would you like the address?", "Quer o link https://example.com/a?"]
+    YES = ["sim", "ok", "pode", "👍", "sim, pode mandar", "claro, por favor", "sim, manda para a Ana Reis"]
+    HELD = call("tell", person="Ana Reis", body="Oi! Você vem amanhã? E a Bia?")
+
+    def said_yes(self, reply, line, yes, turn=4):
+        """The turn that shows the proposal, and the answer to it: ``(what the contact reads, the state, the verdict)``."""
+        ctx = SimpleNamespace(metadata={r.LINE_KEY: line} if line else {}, stop_reason="completed", needs_handoff=False)
+        after = state(self.HELD)
+        assert r.stamp(after, turn=turn)
+        below = r.settle(ctx, reply, step_reply=reply, voiced=True, new_state=after, handoff_refused=False)
+        assert r.trace_section(ctx.metadata.get(r.TRACE_KEY)) == (
+            {"line": "added" if r.shown(after, turn=turn) else "unmarked"} if line else {})
+        return r.place(reply, below), after, step(yes, self.HELD, reproposed=r.shown(after, turn=turn))
+
+    def cells(self, seed, n, others):
+        rnd = random.Random(seed)
+        for _ in range(n):
+            line = rnd.choice([self.LINE, ""])
+            own = [] if line else [rnd.choice(self.OWN).format(body=self.HELD["arguments"]["body"])]
+            parts = [rnd.choice(self.PLAIN), *own, *rnd.sample(self.OTHER, others)]
+            rnd.shuffle(parts)
+            yield rnd.choice([" ", "\n", "\n\n"]).join(filter(None, parts)), line, rnd.choice(self.YES)
+
+    @pytest.mark.parametrize("others", [1, 2])
+    def test_beside_another_question_the_yes_shows_it_again(self, others):
+        for reply, line, yes in self.cells(21 + others, 700, others):
+            read, after, verdict = self.said_yes(reply, line, yes)
+            assert verdict == d.HOLD_CARRY and read == r.place(reply, line), (reply, yes)
+            assert self.said_yes("", self.LINE, yes, turn=5)[2] == d.HOLD_RELEASE           # and alone it releases
+
+    def test_with_no_other_question_the_yes_releases(self):
+        for reply, line, yes in self.cells(23, 700, 0):
+            assert self.said_yes(reply, line, yes)[2] == d.HOLD_RELEASE, (reply, yes)
+
+    def test_a_question_of_the_held_text_is_not_one_more(self):
+        text = "Para a Ana Reis: Oi!  Você vem\namanhã? E a Bia? Posso enviar?"
+        assert not r.asks_something_else(text, held=[self.HELD], line="")
+        assert r.asks_something_else(text, held=[], line="") and r.asks_something_else(text, held=[self.HELD], line=self.LINE)
+        # Said by the voice, and not as what is held.
+        assert r.asks_something_else("Posso enviar para a Ana? Quer o link?", held=[call("tell", body="Ana?")], line="")
+        assert r.asks_something_else("Oi, você vem amanhã? Posso enviar?", held=[self.HELD], line="")
+        assert not r.asks_something_else(None, held=[5, call("tell", body=5)], line=self.LINE)

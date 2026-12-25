@@ -76,6 +76,17 @@ def has_question_mark(text: str) -> bool:
     return any("QUESTION" in unicodedata.name(ch, "") for ch in set(text))
 
 
+#: The "?" of a link ("https://example.com/a?day=3") asks nothing.
+_LINK_QUERY_RE = re.compile(r"\?(?=[\w.%\-]+=)")
+
+
+def questions_in(text: str) -> int:
+    """How many questions ``text`` asks. Marks with no letter between them are one ("?!", "?? ❓")."""
+    marks = "".join("?" if "QUESTION" in (name := unicodedata.name(ch, "")) and "INVERTED" not in name
+                    else "a" if ch.isalpha() else "" for ch in _LINK_QUERY_RE.sub(" ", text))
+    return len(re.findall(r"\?+", marks))
+
+
 def has_refusal_mark(text: str) -> bool:
     return any(mark in text for mark in NEGATIVE_EMOJI)
 

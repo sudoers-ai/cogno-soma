@@ -14,7 +14,8 @@ The order of a turn that carries a proposal:
    contact is asked once;
 3. whoever delivers calls :func:`settle` when every other rule has run: it returns the line to put
    below the reply (:func:`place`), or, when the reply that goes out is another one, takes the mark
-   back. An unmarked proposal is shown again before it is executed, which is the safe side;
+   back. It takes it back too when the reply asks something ELSE: nobody knows which of the two a "sim"
+   answers. An unmarked proposal is shown again before it is executed, which is the safe side;
 4. a message said outside a turn calls :func:`forget`.
 
 The wording of the line is yours, and nothing here writes it.
@@ -24,15 +25,15 @@ from __future__ import annotations
 
 import logging
 import re
-from typing import Any, Callable, Collection, Mapping, MutableMapping, Optional
+from typing import Any, Callable, Collection, Mapping, MutableMapping, Optional, Sequence
 
-from cogno_soma.holds._reading import is_count
+from cogno_soma.holds._reading import call_parts, held_rows, is_count, questions_in
 from cogno_soma.holds.after_failure import strip_trailing_confirmation_asks
 from cogno_soma.holds.decision import REPROPOSED_TURN_KEY
 from cogno_soma.holds.facts import CallFacts, Fold
 
-__all__ = ["ADDED", "BLOCK", "LINE_KEY", "LINE_OUTCOMES", "REASONS", "SKIPPED", "TRACE_KEY",
-           "delivered", "drop_confirmation_question", "forget", "formed_arguments", "names_something",
+__all__ = ["ADDED", "BLOCK", "LINE_KEY", "LINE_OUTCOMES", "REASONS", "SKIPPED", "TRACE_KEY", "UNMARKED",
+           "asks_something_else", "delivered", "drop_confirmation_question", "forget", "formed_arguments", "names_something",
            "note", "place", "settle", "shown", "shown_again", "stamp", "trace_section"]
 
 logger = logging.getLogger(__name__)
@@ -44,13 +45,15 @@ TRACE_KEY = "_hold_reproposal"
 BLOCK = "hold_reproposal"
 
 ADDED, SKIPPED = "added", "skipped"
+#: The proposal was shown beside another question, so a yes does not release it: show it again alone.
+UNMARKED = "unmarked"
 #: Why a turn that carried a proposal did not show it. Closed.
 REASONS = ("proactive",          # the agent opened the turn
            "persona_request",    # the contact asked for another persona
            "unnamed",            # the line would not name what is held
            "swapped",            # the reply that went out is not the step's
            "handoff")            # the turn ended by handing the conversation to a person
-LINE_OUTCOMES = frozenset({ADDED, *(f"{SKIPPED}:{reason}" for reason in REASONS)})
+LINE_OUTCOMES = frozenset({ADDED, UNMARKED, *(f"{SKIPPED}:{reason}" for reason in REASONS)})
 
 
 # ── the mark ──────────────────────────────────────────────────────────────────────────────────
@@ -163,6 +166,22 @@ def delivered(reply: str, ctx: Any) -> str:
     return place(reply, line if isinstance(line, str) else "")
 
 
+def asks_something_else(reply: str, *, held: "Sequence[Any]", line: str) -> bool:
+    """Is there a question in ``reply`` beside the one about the held proposal?
+
+    With a ``line``, the line asks about the proposal and any question of the reply is another. With none,
+    the reply itself is the proposal, and may ask once. A question inside the text that is held is part of
+    that text, when the reply has it as it is. In doubt there is another: the proposal is then shown again
+    alone, which costs one message."""
+    said = str(reply or "")
+    for call in held:
+        for value in call_parts(call)[1].values():
+            if isinstance(value, str) and questions_in(value):
+                own = r"\s+".join(map(re.escape, value.split()))
+                said = re.sub(rf"(^|[\"'«“‘:>*_\n])(\s*){own}", r"\1\2", said, count=1)
+    return questions_in(said) > (0 if line else 1)
+
+
 def settle(ctx: Any, reply: str, *, step_reply: str, voiced: bool,
            new_state: "MutableMapping[str, Any]", handoff_refused: bool) -> str:
     """At the end of a turn: the line to put below ``reply``, the text that goes out, or ``""``; and
@@ -172,7 +191,11 @@ def settle(ctx: Any, reply: str, *, step_reply: str, voiced: bool,
     (``voiced``), and the turn did not end in a handoff. Otherwise the contact did not read the
     proposal, and the mark is taken back, also on the turn that created the hold. ``handoff_refused``
     says a handoff was asked for and nobody took the conversation: with the step's own reply delivered,
-    that is no handoff. Never raises: in doubt there is no line and no mark."""
+    that is no handoff.
+
+    A reply that asks something else (:func:`asks_something_else`) keeps the line and loses the mark: their
+    next "sim" may be to that question, so it shows the proposal again and does not release it. Never
+    raises: in doubt there is no line and no mark."""
     try:
         meta = getattr(ctx, "metadata", None)
         line = meta.pop(LINE_KEY, "") if isinstance(meta, dict) else ""
@@ -186,12 +209,14 @@ def settle(ctx: Any, reply: str, *, step_reply: str, voiced: bool,
             reason = "handoff"
         else:
             reason = "swapped" if swapped else ""
-        if reason:
+        beside = not reason and asks_something_else(reply, held=held_rows(new_state), line=line)
+        outcome = f"{SKIPPED}:{reason}" if reason else UNMARKED if beside else ADDED
+        if outcome != ADDED:
             new_state.pop(REPROPOSED_TURN_KEY, None)
         if line:
-            note(ctx, line=f"{SKIPPED}:{reason}" if reason else ADDED)
-        if line or reason:
-            logger.info("hold_reproposal outcome=%s", f"{SKIPPED}:{reason}" if reason else ADDED)
+            note(ctx, line=outcome)
+        if line or outcome != ADDED:
+            logger.info("hold_reproposal outcome=%s", outcome)
         return "" if reason else line
     except Exception as exc:      # noqa: BLE001 — see the docstring
         logger.warning("hold_reproposal_failed error=%s", type(exc).__name__)

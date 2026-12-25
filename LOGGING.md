@@ -131,7 +131,7 @@ line carries a traceback.
 | `cogno_soma.holds.after_failure` | `confirm_after_failure_revoice_failed` (`error`) | WARNING | the second voice raised, and the first reply goes out without its question; `error` is the CLASS of the exception |
 | `cogno_soma.holds.reproposal` | `hold_reproposal_question_dropped` | INFO | the voice's own question about the held proposal was cut from the end of a reply that shows the proposal again |
 | `cogno_soma.holds.reproposal` | `hold_reproposal_question_drop_failed` (`error`) | WARNING | that cut raised, and the reply stays as it was; `error` is the CLASS of the exception |
-| `cogno_soma.holds.reproposal` | `hold_reproposal` (`outcome=added\|skipped:swapped\|skipped:handoff`) | INFO | a turn that owed the proposal line, or carried its mark, was settled: the line goes out, or the contact did not read it and the mark was taken back |
+| `cogno_soma.holds.reproposal` | `hold_reproposal` (`outcome=added\|unmarked\|skipped:swapped\|skipped:handoff`) | INFO | a turn that owed the proposal line, or carried its mark, was settled: the line goes out; or it goes out beside another question, with no mark, so that a yes shows it again (`unmarked`); or the contact did not read it and the mark was taken back |
 | `cogno_soma.holds.reproposal` | `hold_reproposal_failed` (`error`) | WARNING | settling raised: no line goes out and the mark is taken back; `error` is the CLASS of the exception |
 
 `turn_blocked` is emitted from two places, the PII gate and the scope guard, with the same

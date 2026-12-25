@@ -738,7 +738,9 @@ The confirmation gate holds a call and the contact is asked. On the next turn:
    `decision.clear_hold(state)` on EVERY exit, the failed ones too. A state that still holds a call
    that ran would run it again.
 3. **On `carry`**, show the proposal again below the reply and mark it: `reproposal.stamp`, then
-   `reproposal.settle` when every other rule has run. "Now" over a scheduled call takes its time off
+   `reproposal.settle` when every other rule has run. When the reply asks something else too ("quer o
+   endereço?"), `settle` keeps the line and takes the mark back: a "sim" after two questions releases
+   nothing, and you show the proposal again, alone. "Now" over a scheduled call takes its time off
    first (`immediacy.reschedule_held_to_now`), from the call or calls it is about. When `immediacy.asks_which_now` is
    `True` there are several it could be: ask which, and change none. "Os dois", "todas" and a list of
    names change each one they say.

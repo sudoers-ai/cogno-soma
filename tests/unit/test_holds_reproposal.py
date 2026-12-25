@@ -189,4 +189,4 @@ def test_the_trace_has_closed_words():
     assert r.trace_section({"line": ["added"], "yes_held_back": True}) == {"yes_held_back": True}
     assert not r.shown_again(NS(metadata={r.TRACE_KEY: {"shown_again": 1}})) and not r.shown_again(NS())
     r.note(NS(metadata=None), line="added")
-    assert r.LINE_OUTCOMES == {"added", *(f"skipped:{x}" for x in r.REASONS)}
+    assert r.LINE_OUTCOMES == {"added", "unmarked", *(f"skipped:{x}" for x in r.REASONS)}
