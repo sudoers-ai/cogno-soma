@@ -15,5 +15,6 @@ module                 the rule
 ``withheld``           a value the judge contested and no read confirms leaves the reply
 ``superseded``         a miss that a later call of the same tool resolved is not voiced
 ``read_failure``       "I could not read it" over reads that all came back leaves the reply
+``pii_send``           a request to send that was stopped for its personal data is recognised
 =====================  ===========================================================================
 """
