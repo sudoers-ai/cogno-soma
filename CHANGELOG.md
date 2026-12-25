@@ -128,6 +128,40 @@
     class of what was found and no text (`LOGGING.md`).
   - What has to find a name takes `search_name=None`. Without one only an exactly equal name counts,
     and nothing is suggested.
+- **`cogno_soma.reply`** — the reply against the facts of its turn: nine rules, each a module imported
+  by its path. Nothing in the pipeline calls one, and an existing host changes nothing. Tool names,
+  sentences, ceilings and the comparison fold are parameters.
+  - `provenance`: `ValueReader`, `ScanLimits`, `stamp_provenance`, `provenance_from_trace` and the
+    `declare_*` functions. Where each value of the reply came from, as kinds and counts. It records and
+    changes nothing. A call that failed is no source, a day or an hour is no source of a price, a tool is named only when it is one of
+    `known_tools`, and a field nobody measured is `None`.
+  - `withheld`: `WithholdingSpec`, `withhold_rejected_claims`. When the judge rejected every attempt, a
+    sentence with a value or a name it contested, and nothing the turn has confirms, leaves the reply:
+    whole, with the list it is in and the sentences that lean on it or refer back to it, and with what a bare
+    "Não!" refused. What was done to the reader's own thing ("Seu corte foi cancelado.") stays. Values are
+    compared however they are written, in Portuguese, English and Spanish, and a number confirms only a
+    number of its kind: the 10 of "5/10" or of "2031-10-06" is no price, and "9 in the morning" is not 21:00. A total is the sum of all its
+    parts. What the contact wrote is no source of a value the judge refused, nor of one a read speaks
+    against, but for their own telephone. A link and a payment key always need a source, whatever the critique
+    cites and whichever sentence speaks of the payment. With no verdict
+    to go by every value is contested;
+    `trust_unjudged=True` leaves such a turn alone. A reply that cannot be checked is replaced by the
+    application's note; `ship_unchecked=True` sends it as it is.
+  - `superseded`: `MissReader`, `scrub_superseded_misses`, `restore_superseded_originals`. A miss that a
+    later call of the same tool resolved is not voiced, when it is all the message asked about, and the
+    record gets its original back.
+  - `source_line`: `SourceLine`, `GuardFacts`, `place`, `line_wanted`. A reply that read ONE document
+    says which, in a line a rule writes. `voiced_turns` gives a second reader the replies without it.
+  - `read_failure`: `drop_false_opening`. "I could not read it" over reads that all came back is dropped.
+  - `pii_send`: `SendTool`, `SendWords`, `pii_send_tool`. A request to send that was stopped for its
+    personal data is recognised, with the tool that would have sent.
+  - `dictated` and `same_text`: `HeldText` and the `restore_*` functions. A held message goes out in the
+    words its author typed, now or before, unless the model's own words around them say something, or
+    the earlier text speaks to somebody else. `confirmed` is required, and only the literal `False` lets a
+    text be put back. Portuguese requests.
+  - `entity_focus`: `focus_from_executions`, `carry_focus`, `entity_block`. Which record of the
+    application the conversation is about.
+  - `protocols`: the shapes the application answers, `CallFacts` and `SearchName` among them.
 
 ### Changed
 

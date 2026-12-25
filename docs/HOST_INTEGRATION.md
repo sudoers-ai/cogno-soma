@@ -817,6 +817,126 @@ Two "sim" at the same moment, with no lock, run the call twice.
 `answers_read` may force the READ it names, never a write. The call a `*_rearm` returns goes to the
 confirmation gate from the start.
 
+### 7.8 `reply` — the reply against the facts of its turn
+
+`cogno_soma.reply` is a package of rules that compare a text somebody will read with what the turn did.
+Call each one where its question can still be answered:
+
+| When | Call | It changes |
+|---|---|---|
+| before the voice reads the turn | `superseded.scrub_superseded_misses` | the text of a resolved miss, until the restore |
+| after the voice | `superseded.restore_superseded_originals`, always | the records, back to the tool's own words |
+| after the voice, before your rules about sends | `read_failure.drop_false_opening`, `withheld.withhold_rejected_claims` | the reply |
+| before a held call is judged, proposed and confirmed | `dictated.restore_in_calls`, `dictated.restore_translated_in_calls`, `same_text.restore_in_calls` | the text argument of the call |
+| when the reply is final | `SourceLine.strip_if_disabled`, then `SourceLine.cite` and `place` | one line of the reply |
+| last | `provenance.stamp_provenance` | nothing: it stamps a record on `ctx.metadata` |
+
+Three things are the same in all of them.
+
+**What belongs to you is a parameter, and has no default when a wrong guess would show.** The union of
+the turn's calls (`executions`), the ceilings, the sentences, `confirmed`, `voiced` and `scope` are
+required. A forgotten one is a `TypeError` on the first call, not a rule that is silently off.
+
+**A switch is a literal.** `enabled=True` turns the source line on, and `"1"` does not. `confirmed=False`
+is the only value that lets a held text be put back, and `None` is not "not yet".
+
+**A turn that cannot be read is left alone, with one exception.** `withhold_rejected_claims` acts on a
+reply the judge already refused, so a reply it cannot check is replaced by your note. Pass
+`ship_unchecked=True` to send it anyway. A turn with no verdict is checked against everything it read,
+and `trust_unjudged=True` leaves it alone.
+
+**What the business declared stands, and what the contact wrote stands only while nobody refused it.** A
+price in the persona's declared values or rules needs no read. A value the judge refused needs one, and
+the contact having said it is not one. With no verdict to go by theirs still loses to a read that has
+another value of that kind, and to the prices you declared, but their own telephone stays where nobody
+speaks of a payment. A link, and in a reply about a payment, whichever sentence says so, an
+e-mail address, a telephone, a document, an account or a random key, needs a read or your own declaration
+every time, whatever the judge cited. Two arguments are a MUST when you adopt the withholding:
+
+- `contact` (and `session`): the contact's own words. They are read when there is no critique to go by.
+- `known_names`: the contact's name, the persona's, the company's. Without them "Hi, Bia!" leaves the
+  reply when the judge's reason has the name in it.
+
+**When the judge does not answer, a reply is withheld value by value.** The values a read or your
+configuration holds stay, the others go, and the person gets the rest and your note. That costs something
+where the values live in the head of the person asking. Measured on 20 legitimate replies to a company's own
+STAFF and 20 to its CLIENTS, a sentence was lost in 5 of the first and in 9 of the second. With a critique to
+go by it was 3 of 200 and 4 of 200. Of 864 correct hours 44 were cut, in sentences
+that say "à noite".
+`trust_unjudged=True` does not avoid it, because a judge that was asked and
+did not answer is not a turn with no verdict. Decide it for your deployment, and count how often your judge
+fails before you do.
+
+**What it lets out by design.** Both of these have a source, and no rule that reads values can tell:
+
+- **Your tools must not return another person's data.** What a read of the turn holds is confirmed, whoever
+  it is about: a price, a day or a name of somebody else in a tool's result can go out. Scope the tool.
+- **The denial of a read.** "There is no class on 5/10" goes out over a read that has a class on 5/10: the day
+  is there, and what the sentence says of it is the judge's to refuse.
+
+**What it is known to miss.**
+
+- With no critique a name is never held back, and neither are "tomorrow", the name of a month or a Portuguese
+  weekday that is also an ordinal ("sexta", and not "sexta-feira").
+- A name that is also a common word ("Rosa") goes out when it opens its sentence in the reply and the critique
+  writes it in small letters, or opens with it too while the turn has the word in small letters. In the middle
+  of a sentence it goes out only where a field of a read has the word among others in small letters
+  (`"color": "rosa escuro"`).
+- A name that is also a word of a date or of a number is never held back, with a title or without one: "Fale com
+  o Sr. Dias" goes out when the critique says that nobody is called that.
+- "7 hours" in a read holds the hour "7h", when your `hour_twins` says they may be one.
+- An address with no scheme, no path and an uncommon ending ("example.pay"), and a payment alias that is a
+  plain word.
+
+**A total is the sum of all its parts.** "$ 80, $ 40 and $ 80" is $ 200. A sum of some of them does not go out as
+the total, and when a total goes, the sums the reply made on the way to it go too. The parts a read holds stay.
+
+**A tool that answers in UTC says another hour.** The hour of a timestamp is compared as it is written.
+Convert it to the contact's clock in the tool's result.
+
+For the record of provenance, `known_tools` is every tool you offer anywhere: another name is counted as
+`"?"`.
+
+A minimal wiring of the withholding:
+
+```python
+import re
+from types import SimpleNamespace
+
+from cogno_anima import metakeys as mk
+from cogno_anima.types import PipelineContext, ToolExecution
+from cogno_soma.reply.provenance import ScanLimits, ValueReader
+from cogno_soma.reply.withheld import WithholdingSpec, withhold_rejected_claims
+
+
+class Money:                                   # your value grammar; this one knows "$ 80"
+    def value_keys(self, text): return [("money", int(n)) for n in re.findall(r"\$ (\d+)", text)]
+    def declared_values(self, text, *, limit=128): return re.findall(r"\$ \d+", text)[:limit]
+    def values_declared(self, reply, declared):
+        return set(self.value_keys(reply)) <= set(self.value_keys(" ".join(declared)))
+
+
+reader = ValueReader(grammar=Money(), clock_time=re.compile(r"\b(\d\d):(\d\d)\b"),
+                     hour_twins=lambda key: [], as_money="$ {}".format, clock_prefixes=("[NOW] ",),
+                     limits=ScanLimits(source=65_536, turn=262_144, reply=16_384))
+spec = WithholdingSpec(reader=reader, executions=lambda ctx: ctx.turn_executions,
+                       note_after_reads="I could not confirm every figure.",
+                       note_without_reads="I had nothing to confirm it with.", max_chars=20_000)
+
+ctx = PipelineContext(user_input="how much is the class?")
+ctx.turn_executions = [ToolExecution(tool="read_classes", result="Friday, room 2", side_effect=False)]
+ctx.superego_result = SimpleNamespace(response="The class is on Friday. It costs $ 95.", blocked=False)
+ctx.metadata[mk.JUDGE_VERDICT] = {"approved": False}
+ctx.metadata[mk.VOICE_CORRECTION] = {"reason": "$ 95 is in no result"}
+
+print(withhold_rejected_claims(ctx, spec, already_replaced=False, contact=ctx.user_input))     # True
+print(ctx.superego_result.response)   # The class is on Friday. / I could not confirm every figure.
+```
+
+**Names.** `same_text` leaves a message alone when it goes back to where the earlier one went. An equal
+id or name, under your fold, is the same place. Pass `search_name` to count a name that comes close as
+the same place too: it can only keep more messages as they are.
+
 ## 8. What stays yours
 
 Persona selection, model-ladder/escalation, RBAC, metering/billing, the real

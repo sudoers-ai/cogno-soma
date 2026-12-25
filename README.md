@@ -206,8 +206,49 @@ any I/O, through the dispatcher you open for it.
 | `cogno_soma.self_reads` | a held write is about to be refused because its fact was not read this turn: read it now, once, and let the gate decide on the read | how to open the turn's own dispatcher, how to narrow it to the contact, and what to read |
 | `cogno_soma.holds` | what a held action does with the next message: release it, keep it open or drop it; and the short answers around it ("now", "the second one", a yes with nothing held) | what your tools declare (`CallFacts`), your name comparison, your clock and your sentences |
 | `cogno_soma.session_ids` | the id of a session is made by the host and never chosen by a request: how each id is made, which tenant one declares, why a request's value was not used | your namespaces, declared once |
+| `cogno_soma.reply.provenance` | where each value of the reply came from, as kinds and counts, live or from a stored trace | the value grammar, the clock and hour patterns, the scan ceilings |
+| `cogno_soma.reply.withheld` | a value, a link or a name the judge contested, and nothing the turn read or you declared confirms, leaves the reply, with the sentences that refer back to it | the two notes, the ceiling, the union of the turn's calls |
+| `cogno_soma.reply.superseded` | a miss that a later call resolved is not voiced | how your tool writes and reads its miss |
+| `cogno_soma.reply.source_line` | a reply that read one document says which | the labels, the title rule, the facts of your guards |
+| `cogno_soma.reply.read_failure` | a false "I could not read it" leaves the head of the reply | what such an opening names |
+| `cogno_soma.reply.pii_send` | a request to send, stopped for its personal data, is recognised | the tools that send, and the words of a send |
+| `cogno_soma.reply.dictated`, `.same_text` | a held message goes out in its author's words | what each tool declares about the text it delivers |
+| `cogno_soma.reply.entity_focus` | which record the conversation is about | the tools that touch one, and the keys of their result |
 
 How to wire each one: `docs/HOST_INTEGRATION.md` §7.
+
+A message that waits for the contact's yes can still be put right. The author typed the text, and the
+model wrote it back with a word changed:
+
+```python
+import difflib
+from types import SimpleNamespace
+
+from cogno_soma.reply.dictated import HeldText, restore_in_calls
+
+
+class Facts:                                  # what each of your tools declares
+    def delivered_text(self, tool): return "message" if tool == "post_note" else ""
+    def third_party(self, tool): return tool == "post_note"
+    def recipient_name(self, tool): return ""
+
+
+def word_diff(a, b):
+    matcher = difflib.SequenceMatcher(a=a, b=b, autojunk=False)
+    return matcher.ratio(), [op for op in matcher.get_opcodes() if op[0] != "equal"]
+
+
+rules = HeldText(facts=Facts(), host_composed=(), word_diff=word_diff, urls_in=lambda text: [],
+                 fold=lambda text, **steps: (text or "").casefold().strip())
+said = "Manda no grupo este recado:\nO forno abre na sexta às nove, tragam as peças secas."
+held = SimpleNamespace(tool="post_note", arguments={
+    "message": "O forno abrirá na sexta às nove, tragam as peças secas."})
+
+print(restore_in_calls([held], said, rules=rules, confirmed=False, sender_label=""))   # ['post_note']
+print(held.arguments["message"])        # O forno abre na sexta às nove, tragam as peças secas.
+```
+
+`confirmed` has no default. After the yes, the text the contact read is the text that goes out.
 
 ### The blocks of the context
 
