@@ -75,6 +75,7 @@ fields. It has one row.
 - `cogno_soma.contact_state`
 - `cogno_soma.errors`
 - `cogno_soma.hooks`
+- `cogno_soma.judge_shadow`
 - `cogno_soma.opening`
 - `cogno_soma.repeated_question`
 - `cogno_soma.session`

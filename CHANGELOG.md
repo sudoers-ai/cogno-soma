@@ -30,6 +30,9 @@
   - `cogno_soma.repeated_question`: `drop_repeated_question`, `tidy_after_cut`,
     `QUESTION_SEGMENT`. The question of the previous reply, asked again in this one, is dropped.
     The tokenizer and the stop words are required parameters.
+  - `cogno_soma.judge_shadow`: `shadow_fields`, `would_skip`, `judge_sampled`, `turn_sample_key`,
+    `JUDGE_SAMPLE_RATE`. What skipping the synchronous judge on a clean read would have done,
+    from the turn's own ledger. It records and changes nothing.
 
 ## 0.1.7 — 2026-12-22 — one more executor pass for a rejected conversational turn
 

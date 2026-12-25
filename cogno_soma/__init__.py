@@ -8,8 +8,8 @@ dispatcher and the persona's prompt strings; soma never touches a DB, an MCP
 client, billing or a persona store.
 
 Beside the orchestrator live the RULES AROUND A TURN, pure modules a host imports
-by path when it wants one and the pipeline never calls: ``contact_state`` and
-``repeated_question``.
+by path when it wants one and the pipeline never calls: ``contact_state``,
+``repeated_question`` and ``judge_shadow``.
 """
 
 from cogno_soma.config import TurnConfig

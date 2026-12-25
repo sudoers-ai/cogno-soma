@@ -201,6 +201,7 @@ a parameter. None of them reads the environment, a store or a clock.
 |---|---|---|
 | `cogno_soma.contact_state` | the contact's emotional neutral, a moving average per contact, so the voice reads a turn as a delta against that contact's own normal | where the state is kept; `alpha`, if not 0.2 |
 | `cogno_soma.repeated_question` | a question the agent already asked in its previous reply is dropped from this one | the tokenizer and the stop words your deployment ranks text with |
+| `cogno_soma.judge_shadow` | what a "do not judge a clean read before replying" policy would have done to this turn, recorded beside it; the judge runs as before | the function that names the session as your store does |
 
 How to wire each one: `docs/HOST_INTEGRATION.md` §7.
 

@@ -559,6 +559,27 @@ if dropped and shorter:
 - When you ship the shorter text, `replace_last_reply(new_state, reply, shorter)` keeps the
   transcript to what the contact read.
 
+### 7.3 `judge_shadow` — measuring a policy before turning it on
+
+Could a turn that only read, and read cleanly, be answered without waiting for the judge? Two
+booleans beside the stored turn say how often, and which of those turns would have been judged
+afterwards:
+
+```python
+from cogno_soma.judge_shadow import shadow_fields, turn_sample_key
+
+key = turn_sample_key(scope, session_id, stored_turn, session_uuid=my_session_uuid)
+record.update(shadow_fields(ctx.metadata.get(mk.JUDGE_ATTEMPTS), key))
+```
+
+- `would_skip` is `True` when attempt 1 was judged by the `readonly` branch, `False` for any other
+  branch, and ABSENT when the ledger names none.
+- `sampled` rides only beside `would_skip=True`. It is a digest of the stored coordinate
+  (`JUDGE_SAMPLE_RATE`, 20%; `rate=` for another), so an auditor gets it again from the row.
+- `session_uuid` has to leave a stored id alone, so the live id and the row's build the same key.
+- Pass `None` for the key while the turn's number is not final: `sampled` is then left out.
+- Nothing here changes the turn. The judge runs exactly as before.
+
 ## 8. What stays yours
 
 Persona selection, model-ladder/escalation, RBAC, metering/billing, the real
