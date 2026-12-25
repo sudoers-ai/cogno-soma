@@ -7,7 +7,10 @@ from typing import Any, Callable, Iterable, Optional, Protocol, Sequence, runtim
 __all__ = ["CallFacts", "ClockReading", "ClockSpans", "FOUND", "Fold", "IN_DOUBT", "NOT_FOUND",
            "NameResult", "SearchName", "Tokenizer"]
 
-#: A text folded for comparison: case and accents out. ``cogno_engram.textfold.fold`` is one.
+#: A text folded for comparison: case AND accents out. ``cogno_engram.textfold.fold`` is one, and
+#: ``str.lower`` is not: with the accents left in, "não" is another word than "nao" and "terceira" may
+#: not be the ordinal you listed. :mod:`cogno_soma.holds.immediacy` takes the accents out again before
+#: it looks for a refusal, so there a fold that keeps them hides none.
 Fold = Callable[[str], str]
 
 #: The words AND the numbers of a text, folded the way your deployment compares names. It has to

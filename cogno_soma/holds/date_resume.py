@@ -12,6 +12,10 @@ contact answers with a date and nothing else, and what was to be scheduled is on
 
 The record lives one turn, because a session state is written anew by each of them. A live hold wins:
 the short message is then the answer to it.
+
+It has NO clock: it keeps no time, and :func:`resumed_request` runs it however long ago the question
+was. If a session of yours can be answered days later, leave the state out when it is older than your
+bound (:func:`cogno_soma.holds.clock.inside`).
 """
 
 from __future__ import annotations

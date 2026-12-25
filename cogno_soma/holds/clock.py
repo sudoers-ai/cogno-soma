@@ -1,4 +1,9 @@
-"""How long a stored question may still be answered."""
+"""How long a stored question may still be answered.
+
+:mod:`~cogno_soma.holds.choice` and :mod:`~cogno_soma.holds.nothing_held` read their records inside it.
+A held action, a request a transfer took and a date that was asked for have no clock of their own
+(:mod:`~cogno_soma.holds.decision`, :mod:`~cogno_soma.holds.carry`,
+:mod:`~cogno_soma.holds.date_resume`): ask :func:`inside` with the time you saved the session at."""
 
 from __future__ import annotations
 

@@ -10,7 +10,10 @@ behind: it was about to ask for what the contact had already said.
   one answering, no hold is live, the contact opened the turn, and the message is a closed yes. A
   "sim, e me diz o saldo" is a request of its own, and wins.
 
-The record lives one turn, because a session state is written anew by each of them.
+The record lives one turn, because a session state is written anew by each of them. It has NO clock:
+it keeps no time, and :func:`carried_request` runs it however long ago that turn was. If a session of
+yours can be answered days later, leave the state out when it is older than your bound
+(:func:`cogno_soma.holds.clock.inside`).
 """
 
 from __future__ import annotations

@@ -154,3 +154,9 @@ def test_a_hold_is_read_wide():
     ids=["ok", "truthy", "text", "lower", "upper-text", "number", "none"])
 def test_the_trace_of_a_transfer(raw, section):
     assert t.carried_trace_section(raw) == section
+
+
+def test_neither_record_has_a_clock_and_both_say_so():
+    assert set(record([ex()])) == {"text", "span"}
+    assert set(t.carried_record("TUTOR", "marca a prova")) == {"persona", "request"}
+    assert "It has NO clock" in r.__doc__ and "It has NO clock" in t.__doc__
