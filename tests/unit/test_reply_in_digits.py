@@ -100,7 +100,7 @@ def test_what_a_clock_and_a_machine_write(text, digits):
     ('{"hour": 24, "month": 12, "year": 2031, "minute": 59}', '{"; , "; , "; , "; }'),
     ('{"hour": 25, "month": 13, "year": 95, "minute": 60}', '{"hour": 25, "month": 13, "year": 95, "minute": 60}'),
     ('{"price_per_hour": 120, "window_days": 7, "roomId": 4}', '{"price_per_hour": 120, "window_; , "room; }'),
-    ("room 10 and 12 seats", ";  and ; "), ("room 9.5", "room 9.5"), ("95\nroom 3", "95\n; "), ("10 a 12h 95", "; ;  95"),
+    ("room 10 and 12 seats", ";  and ; "), ("turma: 7/7 95", "turma: ;  95"), ("turma 14:30 95", "turma ;  95"), ("room 9.5", "room 9.5"), ("95\nroom 3", "95\n; "), ("10 a 12h 95", "; ;  95"),
     ("25 a 12h", "25 a ; "), ("3 lots of 60", "3 lots of 60"), ("110 270.50 1.200,00", "110 270.50 1.200,00"),
     ("at 10 in the room, at 10 dollars", ";  in the room, at 10 dollars"), ("12345-6789 95", ";  95"), ("", ""),
 ], ids=str)

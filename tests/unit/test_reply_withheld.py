@@ -467,7 +467,7 @@ class TestWhatTheOldRuleTookOutIsNotLeftIn:
     @pytest.mark.parametrize("found,reply,critique", [
         ("x", "O valor é\n95.", "95 is in no result"), ("x", "The price is\n95.\nBring clay.", "95?"),       # no list number
         ("x", "Leve:\n1. argila\n95. é o valor", "95?"), ("15h", "A aula é às 3:00.", "3:00?"), ("14:30", "It is at 2h30.", "2:30?"),
-        ("opens at 20h", "São 8.", "8 is in no result"), ("closes at 14:00", "Total: 2", "2?")])
+        ("opens at 20h", "São 8.", "8 is in no result"), ("closes at 14:00", "Total: 2", "2?"), ("fecha às 24:00", "Abre ao meio-dia.", "12:00?")])
     def test_it_goes(self, found, reply, critique):
         changed, left, _ = run(turn(read(found), reply=f"Oi, Bia!\n\n{reply}", critique=critique))
         assert changed and not any(char.isdigit() for char in left)

@@ -98,7 +98,7 @@ _URL = re.compile(
     r"(?:com|org|net|edu|gov|io|app|dev|info|biz|shop|store|xyz|example|test|br|pt|mx|ar|uk)(?![\w@-]|\.\w)"
     rf"(?:[/?#]{_IN_A_LINK}*)?|(?:me|co|ai|es|us|de|it|to|ly|gl|gg|tv|eu|fr|site|link|page|online|live|club|art|studio)"
     rf"/{_IN_A_LINK}+)", re.IGNORECASE)
-_SCHEME = re.compile(r"(?:https?://)?(?:www\.)?")
+_SCHEME = re.compile(r"^(?:https?://)?(?:www\.)?")
 _LOCAL_PART = re.compile(r"[\w.+-]")
 _DOMAIN = re.compile(r"[\w-]+\.[\w.-]+\b")
 
@@ -263,7 +263,7 @@ def _boundary(text: str, i: int) -> bool:
 def _one_address(written: str) -> str:
     """One address however it is written: no scheme, no "www.", no mark at its end."""
     folded = written.lower().replace("&amp;", "&").rstrip(".,;:!?…*_~/")
-    return _SCHEME.sub("", folded, count=1)
+    return _SCHEME.sub("", folded)
 
 
 def _host(address: str) -> str:
