@@ -35,7 +35,8 @@ from cogno_anima import metakeys as mk
 
 from cogno_soma.blocks import inventory
 from cogno_soma.blocks._block import Block
-from cogno_soma.blocks._text import cut, guarded, guarded_in_line, one_line, positive
+from cogno_soma.blocks._text import (cut, guarded, guarded_above, guarded_in_line, one_line,
+                                      positive)
 
 #: ``(value, limit) -> text``: the form the host gives a NAME that stays in line in a prompt.
 NameForm = Callable[[Any, int], str]
@@ -95,7 +96,12 @@ def data_name(value: Any, limit: int, *, unguarded: bool = False) -> str:
 def entry(tag: str, value: str, *, unguarded: bool = False) -> str:
     """One entry of the data carrier: its ``[tag]`` on a line of its own, then the value, through
     the prompt guard. The tag is a constant of the block that makes the entry, never a person's
-    text."""
+    text.
+
+    The value keeps its lines, for a message that has several, so a line of it can be written like
+    the tag of another entry, and no guard reserves the tags of a host. A value that somebody else
+    wrote and that has no use for its lines is the caller's to close first: :func:`data_name` does,
+    and so does every block of this package."""
     return guarded(f"[{tag}]\n{value}", unguarded) if value else ""
 
 
@@ -174,12 +180,15 @@ def prepend(metadata: "MutableMapping[str, Any]", key: str, block: str, *, slug:
 
     ``slug`` names the block and has no default, and ``slugs`` is the closed alphabet it is drawn
     from. ``sep`` is what joins the block to the text that was already there. The block goes
-    through the prompt guard here too: a host may have made it by hand."""
+    through the prompt guard here too, since a host may have made it by hand, and it is read with
+    that text below it: a block that ends in ``<`` cannot become a tag of the one it lands on. A
+    host that joins two texts by itself has that border to look at."""
     if not block:
         return
-    block = guarded(str(block), unguarded)
     prev = metadata.get(key, "")
-    metadata[key] = f"{block}{sep}{prev}" if prev else block
+    below = f"{sep}{prev}" if prev else ""
+    block = guarded_above(str(block), below, unguarded)
+    metadata[key] = block + below
     inventory.record(metadata, slug, block, key=key, joined=len(sep) if prev else 0, slugs=slugs)
 
 

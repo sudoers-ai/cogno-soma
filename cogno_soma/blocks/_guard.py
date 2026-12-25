@@ -131,19 +131,23 @@ def _marks(text: str, skeleton: str, at: "list[int]") -> "Iterator[tuple[int, st
                     yield at[match.start("close")], ")"
 
 
-def defang(text: str) -> str:
+def defang(text: str, below: str = "") -> str:
     """``text`` with no reserved header at the start of a line, no fence tag and no marker, neither
-    as written nor by its look. The words stay readable."""
+    as written nor by its look. The words stay readable.
+
+    ``below`` is what will come right after ``text``: it is read and not changed, so that ``text``
+    does not open what ``below`` would finish."""
     text = defang_structure(text)
     if text.isascii() and not any(c in text for c in "#<["):
         return text
+    whole = text + below
     skeleton: "list[str]" = []
     at: "list[int]" = []
-    for i, char in enumerate(text):
+    for i, char in enumerate(whole):
         for plain in _seen_as(char):
             skeleton.append(plain)
             at.append(i)
-    marks = dict(_marks(text, "".join(skeleton), at))
+    marks = {i: mark for i, mark in _marks(whole, "".join(skeleton), at) if i < len(text)}
     if not marks:
         return text
     out, done = [], 0

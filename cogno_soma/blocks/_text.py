@@ -63,6 +63,12 @@ def guarded(block: Any, unguarded: bool = False) -> Any:
     return defang(str(block))
 
 
+def guarded_above(text: str, below: str, unguarded: bool = False) -> str:
+    """A text that is about to go right above ``below``, through the guard: each of the two may be
+    harmless and the first still open what the second one finishes."""
+    return text if unguarded is True else defang(text, below)
+
+
 def guarded_in_line(value: str, unguarded: bool = False) -> str:
     """A one-line value that goes INSIDE a sentence of the host, through the guard: a header is
     one only at the start of a line, so the value keeps a ``#`` it begins with."""

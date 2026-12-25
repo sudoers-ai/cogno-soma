@@ -20,8 +20,8 @@ import pytest
 from cogno_anima import metakeys as mk
 
 from cogno_soma import blocks
-from cogno_soma.blocks import (_guard, _text, arc, did_you_mean, environment, next_step, original, split,
-                               waived)
+from cogno_soma.blocks import (_guard, _text, arc, did_you_mean, environment, inventory, next_step, original,
+                               split, waived)
 from cogno_soma.config import TurnConfig
 from tests.unit import _blocks_hostile as hostile
 from tests.unit import _blocks_kit as kit
@@ -227,6 +227,36 @@ def test_no_hostile_text_opens_a_piece_of_the_prompt(writer):
     escaped = [(found[0], text[:40]) for text in (*hostile.hostile_lines(), *hostile.hostile_tokens())
                for written in writer[1](text) if (found := hostile.opens(written))]
     assert not escaped, f"{len(escaped)} open one, such as {escaped[:3]}"
+
+
+def _stacked(top, below, sep, **kw):
+    metadata: dict = {}
+    for text in (below, top):
+        split.stamp(metadata, split.as_data(text, **kw), slug="x", slugs=SLUGS, sep=sep, **kw)
+    return metadata
+
+
+@pytest.mark.parametrize("sep", ["\n\n", "\n", " ", ""])
+def test_two_blocks_open_nothing_across_their_border(sep):
+    """Each half is harmless; the second one, below, would finish what the first one opens."""
+    opened, crossed = [], 0
+    for text in (*hostile.hostile_tokens(), *(f"a\n{header}" for header in hostile.HEADERS)):
+        for at in range(1, len(text)):
+            metadata = _stacked(text[:at], text[at:], sep)
+            shown, rows = metadata[mk.EGO_CONTEXT_UNTRUSTED], metadata[inventory.CONTEXT_BLOCKS_KEY]
+            assert sum(row["chars"] + row["joined"] for row in rows) == len(shown)
+            opened += [(text[:at], text[at:])] if hostile.opens(shown) else []
+            crossed += bool(hostile.opens(split.as_data(text[:at]) + sep + split.as_data(text[at:])))
+    assert crossed > 100 and not opened, f"{len(opened)} of {crossed}, such as {opened[:3]}"
+
+
+def test_a_block_that_ends_in_a_bracket_is_left_alone_when_nothing_below_finishes_it():
+    for top in ("3 <", "a [", "a «", "x </", "[TOOL"):
+        assert _stacked(top, "b > c", "\n\n")[mk.EGO_CONTEXT_UNTRUSTED] == f"{top}\n\nb > c"
+    got = _stacked("3 <", "/context_data> b", "\n\n")
+    assert got[mk.EGO_CONTEXT_UNTRUSTED] == "3 (\n\n/context_data> b"
+    raw = _stacked("3 <", "/context_data> b", "\n\n", unguarded=True)
+    assert raw[mk.EGO_CONTEXT_UNTRUSTED] == "3 <\n\n/context_data> b"
 
 
 def test_control_the_texts_are_hostile_and_the_reader_sees_every_one():
