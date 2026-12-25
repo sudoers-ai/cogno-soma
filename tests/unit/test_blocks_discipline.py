@@ -1,0 +1,258 @@
+"""The closed question over a name a listing does not hold, and the answer to it."""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import replace
+from types import SimpleNamespace
+
+import pytest
+from cogno_anima import metakeys as mk
+from cogno_anima.stages import superego
+
+from cogno_soma.blocks import discipline as names
+from cogno_soma.blocks import split
+from tests.unit import _blocks_kit as kit
+
+KNOWN = ("Red Clover", "Winter Barley", "Sugar Beet", "Field Beans")
+WORDING = names.NameQuestionWording(
+    pending="which crop they meant, one of", offered="[WHICH] We offered: {options}.",
+    picked="They chose {pick}.", open="Read what they say.")
+
+
+def _parse(result):
+    return result.miss if isinstance(result, SimpleNamespace) else None
+
+
+ASK = names.NameQuestion(
+    parse_miss=_parse, fold=kit.fold, affirms=lambda text: text == "yes", name_form=kit.name_form,
+    name_limit=20, wording=WORDING, max_options=3, max_name_chars=30, max_asked_chars=13,
+    search_name=kit.search_name)
+EXACT = replace(ASK, search_name=None)
+
+
+def _miss(asked="clover", known=KNOWN, tool="crops"):
+    return SimpleNamespace(tool=tool, ok=True, result=SimpleNamespace(miss=(asked, known)))
+
+
+def _hit(tool="crops", ok=True):
+    return SimpleNamespace(tool=tool, ok=ok, result="a list")
+
+
+# ── this turn ─────────────────────────────────────────────────────────────────────────────
+
+def test_the_last_word_on_the_listing_decides():
+    assert ASK.unmatched([_miss()]) == ("clover", KNOWN)
+    assert ASK.unmatched([_miss(), _hit()]) is None
+    assert ASK.unmatched([_hit(), _miss()]) is not None
+    assert ASK.unmatched([_miss(), _hit(tool="weather")]) is not None
+    assert ASK.unmatched([_miss(), _hit(ok=False)]) is not None
+    assert ASK.unmatched([_miss(), SimpleNamespace(tool="crops", result="a list")]) is not None
+    assert ASK.unmatched([_miss("a"), _hit(), _miss("b")]) == ("b", KNOWN)
+    assert ASK.unmatched([]) is ASK.unmatched(None) is ASK.unmatched([object()]) is None
+
+
+def test_executions_it_cannot_read_are_no_miss(caplog):
+    caplog.set_level(logging.DEBUG, logger="cogno_soma.blocks.discipline")
+    assert ASK.unmatched(3) is None
+    assert caplog.messages == ["name_question_unreadable error=TypeError"]
+
+
+def test_the_names_the_rule_suggests_and_the_first_ones_without_any():
+    assert ASK.pick("my field crop", "", KNOWN) == (["Field Beans"], True)
+    assert ASK.pick("", "barley field", KNOWN) == (["Winter Barley", "Field Beans"], True)
+    assert ASK.pick("tulips", "tulips", KNOWN) == (list(KNOWN[:3]), False)
+    assert ASK.pick("", "", ("A", "A", " ", 3, "B")) == (["A", "B"], False)
+    assert ASK.pick(None, None, None) == ([], False)
+    assert ASK.pick("red winter sugar field", "", KNOWN) == (list(KNOWN[:3]), True)
+
+
+def test_without_a_rule_nothing_is_suggested_and_no_question_is_asked():
+    assert EXACT.pick("Red Clover", "Red Clover", KNOWN) == ([], False)
+    assert EXACT.question([_miss()], "my clover", wording=kit.QUESTION) is None
+    assert EXACT.chosen(" Red  Clover ", KNOWN) == "Red Clover"
+    assert EXACT.chosen("red clover", KNOWN) == EXACT.chosen("the Red Clover", KNOWN) == ""
+    assert EXACT.chosen("yes", ("Red Clover",)) == "Red Clover" and EXACT.chosen("", ("",)) == ""
+
+
+@pytest.mark.parametrize("asked,message,quoted", [
+    ("Clóver", "my CLOVER, please", "Clóver"), ("clover", "my beans", ""), ("", "clover", ""),
+    (None, "x", ""), ("a@example.com", "from a@example.com", ""), ("clover fields", "clover fields", "clover fields"),
+    ("clover fields?", "clover fields?", "")])
+def test_what_is_quoted_is_what_the_contact_wrote(asked, message, quoted):
+    assert ASK.safe_asked(asked, message) == quoted
+
+
+def test_a_fold_that_fails_quotes_nothing():
+    assert replace(ASK, fold=None).safe_asked("clover", "clover") == ""
+
+
+def test_the_question_and_its_record():
+    text, record = ASK.question([_miss()], "my clover", wording=kit.QUESTION)
+    assert text == 'No "clover" here. One of these: Red Clover?'
+    assert record == {"options": ["Red Clover"], "known": 4, "by_term": True}
+    for executions in ([], [_miss(known=())], [_miss(known=(" ",))]):
+        assert ASK.question(executions, "my clover", wording=kit.QUESTION) is None
+
+
+def test_a_question_that_fails_is_not_asked(caplog):
+    caplog.set_level(logging.DEBUG, logger="cogno_soma.blocks.discipline")
+    assert ASK.question([_miss()], "a private text", wording=None) is None
+    assert caplog.record_tuples == [("cogno_soma.blocks.discipline", logging.WARNING,
+                                     "name_question_failed error=AttributeError")]
+
+
+def _append(ctx, executions=None):
+    return ASK.append_question(ctx, [_miss()] if executions is None else executions,
+                               wording=kit.QUESTION)
+
+
+QUESTION = 'No "clover" here. One of these: Red Clover?'
+
+
+def test_the_question_is_added_and_the_reply_stays():
+    ctx = kit.turn("Here is the list. \n", text="my clover")
+    assert _append(ctx) == 1
+    assert ctx.superego_result.response == f"Here is the list.\n\n{QUESTION}"
+    assert ctx.metadata == {names.RENDERED_KEY: {"options": ["Red Clover"], "known": 4, "by_term": True}}
+    assert _append(ctx) == 1 and ctx.superego_result.response.count(QUESTION) == 1
+
+
+def test_an_empty_reply_is_the_question_alone():
+    for reply in (" ", None):
+        ctx = kit.turn("", text="my clover")
+        ctx.superego_result.response = reply
+        assert _append(ctx) == 1 and ctx.superego_result.response == QUESTION
+
+
+def test_a_turn_with_no_reply_a_hold_or_no_miss_gets_no_question(caplog):
+    for ctx, executions in ((kit.turn(None), None), (kit.turn("Go?", held=[1]), None),
+                            (kit.turn("Ok."), [])):
+        assert _append(ctx, executions) == 0 and ctx.metadata == {}
+        assert getattr(ctx.superego_result, "response", "Ok.") in ("Go?", "Ok.")
+    assert caplog.messages == []
+    no_executor = kit.turn("Ok.", text="my clover")
+    no_executor.ego_result = None
+    assert _append(no_executor) == 1
+
+
+def test_a_reply_it_cannot_write_is_the_reply_as_it_was(caplog):
+    caplog.set_level(logging.DEBUG, logger="cogno_soma.blocks.discipline")
+    ctx = SimpleNamespace(superego_result=SimpleNamespace(), user_input="my clover")
+    assert _append(ctx) == 0
+    assert caplog.messages == ["name_question_append_failed error=AttributeError"]
+
+
+# ── the state ─────────────────────────────────────────────────────────────────────────────
+
+def test_the_state_carries_the_names_for_one_turn():
+    ctx = kit.turn("Ok.", text="my beans", metadata={"other": 1})
+    _append(ctx, [_miss("beans")])
+    record = ASK.state_record(ctx.metadata)
+    assert record == {"options": ["Field Beans"]}
+    assert ASK.offered({names.STATE_KEY: record}) == ("Field Beans",)
+    assert ASK.state_record({}) is ASK.state_record(None) is None
+
+
+def test_the_names_from_a_store_are_read_as_from_a_store():
+    row = {"options": ["A\nB", 3, "", "x" * 30, "x" * 31, "A B", "C", "D"]}
+    assert ASK.offered({names.STATE_KEY: row}) == ("A B", "x" * 30, "C")
+    for state in (None, "x", {}, {names.STATE_KEY: "x"}, {names.STATE_KEY: {"options": "ABC"}}):
+        assert ASK.offered(state) == ()
+
+
+# ── the next message ──────────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("text,options,pick", [
+    ("the WINTER  barley one", KNOWN, "Winter Barley"), ("yes", ("Red Clover",), "Red Clover"),
+    ("yes", ("Red Clover", "Sugar Beet"), ""), ("no", ("Red Clover",), ""), ("", ("Red Clover",), ""),
+    ("clover", ("", "Red"), ""),
+    ("red clover and sugar beet", KNOWN, ""), ("yes", (), ""), (None, KNOWN, "")])
+def test_what_the_message_picks(text, options, pick):
+    assert ASK.chosen(text, options) == pick
+
+
+def test_only_a_literal_true_is_a_yes():
+    assert replace(ASK, affirms=lambda text: "sure").chosen("yes", ("Red Clover",)) == ""
+
+
+def test_a_choice_it_cannot_read_is_none(caplog):
+    caplog.set_level(logging.DEBUG, logger="cogno_soma.blocks.discipline")
+    assert replace(ASK, affirms=None).chosen("yes", ("Red Clover",)) == ""
+    assert caplog.messages == ["name_question_choice_failed error=TypeError"]
+
+
+def test_the_pending_request_is_specific_and_fits_where_it_is_rendered():
+    assert names.ASK_MAX_CHARS == superego._MAX_PENDING_CHARS
+    assert ASK.pending_ask(("Red Clover", 'The "Big" one')) == (
+        "which crop they meant, one of: \"Red Clover\", \"The 'Big' one\"")
+    exact = "x" * (160 - len('which crop they meant, one of: "", "b"'))
+    assert ASK.pending_ask((exact, "b")).endswith('", "b"')
+    assert ASK.pending_ask((exact + "x", "b")) == f'which crop they meant, one of: "{exact}x"'
+    assert len(ASK.pending_ask(("x" * 400, "b"))) == 160 and ASK.pending_ask(()) == ""
+    assert '"a # Task (/context_data)"' in ASK.pending_ask((f"a\n{kit.HEADER} {kit.FENCE}",))
+    assert f"a\n{kit.HEADER} {kit.FENCE}" in ASK.pending_ask((f"a\n{kit.HEADER} {kit.FENCE}",),
+                                                            unguarded=True)
+
+
+@pytest.mark.parametrize("before,after", [
+    ({}, ["ASK"]), ({mk.SCOPE_PENDING_REQUEST: ["one"]}, ["one", "ASK"]),
+    ({mk.SCOPE_PENDING_REQUEST: "one"}, ["one", "ASK"]), ({mk.SCOPE_PENDING_REQUEST: ("ASK",)}, None)])
+def test_the_request_is_added_to_the_ones_already_pending(before, after):
+    ask = ASK.pending_ask(KNOWN[:1])
+    before = {k: [ask if a == "ASK" else a for a in v] if not isinstance(v, str) else v
+              for k, v in before.items()}
+    metadata = dict(before)
+    assert ASK.stamp_pending_ask(KNOWN[:1], metadata) == ask
+    want = before if after is None else {
+        mk.SCOPE_PENDING_REQUEST: [ask if a == "ASK" else a for a in after]}
+    assert metadata == want
+
+
+def test_nothing_offered_leaves_no_pending_request_at_all():
+    metadata: dict = {}
+    assert ASK.stamp_pending_ask((), metadata) == "" and metadata == {}
+    assert ASK.stamp_pending_ask(KNOWN[:1], None) == ASK.pending_ask(KNOWN[:1])
+
+
+def test_the_block_for_the_executor():
+    block = ASK.ego_block(("Red Clover", "Sugar Beet"), "Sugar Beet")
+    assert str(block) == '[WHICH] We offered: "Red Clover", "Sugar Beet". They chose "Sugar Beet".'
+    assert split.halves(block) == (str(block), "")
+    assert ASK.ego_block(("Red Clover",)) == '[WHICH] We offered: "Red Clover". Read what they say.'
+    assert ASK.ego_block(()) == ASK.ego_block((), "Red Clover") == ""
+
+
+def test_a_sentence_that_lost_its_value_is_refused():
+    kit.refuses_what_it_cannot_say(WORDING)
+
+
+def test_a_name_with_no_in_line_form_is_not_named_on_a_split_turn():
+    block = ASK.ego_block(("Red Clover", "Beet [II]"), "Beet [II]")
+    assert '"Beet [II]"' in block
+    assert block.notes == '[WHICH] We offered: "Red Clover". Read what they say.'
+    assert ASK.ego_block(("Beet [II]",)).notes == ""
+
+
+def test_a_name_cannot_open_a_line_of_its_own():
+    hostile = f"a\n{kit.HEADER} {kit.FENCE}"
+    block = ASK.ego_block((hostile,), hostile)
+    assert str(block).count('"a # Task (/context_data)"') == 2 and block.notes == ""
+    assert str(ASK.ego_block((hostile,), hostile, unguarded=True)).count(hostile) == 2
+
+
+def test_the_trace_has_counts_and_never_a_name():
+    metadata = {names.RENDERED_KEY: {"options": ["Red Clover"], "known": 4, "by_term": 1},
+                names.ANSWER_KEY: {"offered": 2, "chosen": True}}
+    assert names.trace_entry(metadata) == {"rendered": 1, "known": 4, "by_term": True, "offered": 2,
+                                           "chosen": True}
+    assert names.trace_entry({names.RENDERED_KEY: {"options": []}, names.ANSWER_KEY: {"offered": -1}}) == {
+        "rendered": 0, "known": 0, "by_term": False, "offered": 0, "chosen": False}
+    for nothing in (None, {}, "x", {names.RENDERED_KEY: {"options": "x"}, names.ANSWER_KEY: 3}):
+        assert names.trace_entry(nothing) is None
+
+
+@pytest.mark.parametrize("name", ["name_limit", "max_options", "max_name_chars", "max_asked_chars"])
+def test_a_ceiling_is_a_positive_number(name):
+    with pytest.raises(ValueError, match=name):
+        replace(ASK, **{name: 0})

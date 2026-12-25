@@ -3,7 +3,7 @@
 This library follows the Cogno house rule: **libraries emit, the host configures.**
 
 - These modules log: `cogno_soma.pipeline`, `cogno_soma.nets`, `cogno_soma.degradations` and, in
-  `cogno_soma.blocks`, the modules `inventory` and `original`. Each takes its
+  `cogno_soma.blocks`, the modules `inventory`, `original` and `discipline`. Each takes its
   logger from `logging.getLogger(__name__)` and emits lazy `key=value` messages. The library
   installs **no** handlers/formatters and never calls `basicConfig`.
 - The host attaches its handler and sets the level per package, e.g.
@@ -22,6 +22,8 @@ This library follows the Cogno house rule: **libraries emit, the host configures
   - `cogno_soma.nets`: `net_undeclared`, `net_record_failed`, `net_carry_failed`,
     `suppression_undeclared`, `suppression_record_failed`, `suppression_carry_failed`.
   - `cogno_soma.degradations`: `degradation_undeclared`, `degradation_record_failed`.
+  - `cogno_soma.blocks.discipline`: `name_question_failed`, `name_question_append_failed`. The
+    question was not asked and the reply is the one the voice wrote.
 - **INFO** — one line, and it is rare: `scope_block_lifted`. The scope guard refused
   the turn and the turn went on anyway, which a host wants to count.
 - **DEBUG** — everything else, in four families:
@@ -33,7 +35,8 @@ This library follows the Cogno house rule: **libraries emit, the host configures
     `attempt_prompt_failed`, `ego_pass_record_failed`;
   - a block of the context, or its record, that could not be made and was left out:
     `context_block_unrecorded`, `context_block_record_failed`, `context_digests_failed`,
-    `context_section_failed`, `original_block_failed`.
+    `context_section_failed`, `original_block_failed`, `name_question_unreadable`,
+    `name_question_choice_failed`.
 
 An ordinary turn logs nothing: no gate fired, nobody stopped it, the judge that was asked
 approved at once, and the reply did not end the turn as a clarification.
@@ -72,6 +75,10 @@ line carries a traceback.
 | `cogno_soma.blocks.inventory` | `context_digests_failed` (`error`) | DEBUG | the held calls could not be read; the turn has no digest |
 | `cogno_soma.blocks.inventory` | `context_section_failed` (`error`) | DEBUG | the trace section of the context could not be built; the trace goes without it |
 | `cogno_soma.blocks.original` | `original_block_failed` (`error`) | DEBUG | the templates on offer could not be read; the turn has no such block |
+| `cogno_soma.blocks.discipline` | `name_question_unreadable` (`error`) | DEBUG | the executions of the turn could not be read; no question is asked |
+| `cogno_soma.blocks.discipline` | `name_question_failed` (`error`) | WARNING | the question could not be built; none is asked |
+| `cogno_soma.blocks.discipline` | `name_question_append_failed` (`error`) | WARNING | the question could not be added to the reply |
+| `cogno_soma.blocks.discipline` | `name_question_choice_failed` (`error`) | DEBUG | the contact's pick could not be read; none is taken |
 
 `turn_blocked` is emitted from two places, the PII gate and the scope guard, with the same
 fields. It has one row.
@@ -87,6 +94,7 @@ line carries").
 - `cogno_soma.blocks._names`
 - `cogno_soma.blocks._text`
 - `cogno_soma.blocks.arc`
+- `cogno_soma.blocks.did_you_mean`
 - `cogno_soma.blocks.environment`
 - `cogno_soma.blocks.next_step`
 - `cogno_soma.blocks.split`

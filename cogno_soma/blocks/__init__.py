@@ -8,7 +8,9 @@ Each module is imported by its path, and nothing in the pipeline calls it:
 * ``environment``: who, when, with whom and by which channel, the same block for every prompt;
 * ``arc``: an order of moves, its checker and its running state;
 * ``next_step``: what a specialist's summary offers the persona that receives it;
-* ``original``: the contact's own message, for a value that must be copied from it.
+* ``original``: the contact's own message, for a value that must be copied from it;
+* ``did_you_mean`` and ``discipline``: the closed question over a refusal, and over a name a
+  listing does not hold.
 
 What holds for all of them:
 
