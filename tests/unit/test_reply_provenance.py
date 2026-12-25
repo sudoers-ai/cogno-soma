@@ -13,12 +13,13 @@ from tests.unit._reply_fakes import (Unreadable, broken, executions, read, reade
                                      write)
 
 READER = reader()
+TOOLS = ("lookup", "book", "x")
 
 
 def record(reply, ctx=None, contact="", state=None, use=READER, context_text=None):
     ctx = ctx or turn()
     pv.stamp_provenance(ctx, reply, contact=contact, reader=use, executions=executions,
-                        context_text=context_text or (lambda m: m.get(mk.EGO_CONTEXT, "")),
+                        known_tools=TOOLS, context_text=context_text or (lambda m: m.get(mk.EGO_CONTEXT, "")),
                         runner_state=state)
     return ctx.metadata[pv.PROVENANCE_KEY]
 
@@ -43,7 +44,7 @@ def test_an_invented_value_is_unsourced_by_its_kind():
 
 def test_a_reply_with_no_value_says_zero_and_an_unstamped_turn_says_nothing():
     assert record("Good morning!")["values"] == 0
-    assert pv.provenance_section(turn()) is None
+    assert pv.provenance_section(turn(), known_tools=TOOLS) is None
 
 
 @pytest.mark.parametrize("key,value,source", [
@@ -135,9 +136,28 @@ def test_a_clock_line_inside_other_text_is_not_the_clock():
     assert record("It is 14:30.", ctx)["unsourced"] == ["time"]
 
 
-def test_a_tool_name_a_model_invented_is_not_recorded():
-    rec = record("$ 80", turn(read("80", tool="call Ana now")))
-    assert rec["tools"] == {"?": 1}
+@pytest.mark.parametrize("name", ["call Ana now", "ana.lemos", "Lookup", "look", "", None, 3])
+def test_a_tool_name_that_is_not_one_of_ours_is_not_recorded(name):
+    call = read("80")
+    call.__dict__["tool"] = name
+    assert record("$ 80", turn(call))["tools"] == {"?": 1}
+
+
+@pytest.mark.parametrize("known", ["lookup", (), ["call Ana now"]], ids=str)
+def test_which_names_may_be_recorded_is_a_set_of_names(known):
+    for name in ("lookup", "call Ana now"):
+        source = READER.source_from_text("tool", "80", name=name, machine=True)
+        assert pv.provenance("$ 80", [source], reader=READER, known_tools=known)["tools"] == {"?": 1}
+
+
+@pytest.mark.parametrize("ok", [False, None, "yes", 1], ids=str)
+@pytest.mark.parametrize("call", [read, write])
+def test_a_call_that_did_not_succeed_grounds_nothing(call, ok):
+    refused = call("14:30 is taken", text="14:30")
+    refused.__dict__["ok"] = ok
+    ctx = turn(refused, read("$ 80"))
+    rec = record("You are booked at 14:30, $ 80.", ctx)
+    assert rec["unsourced"] == ["time"] and sources(rec) == {"tool": 1} and rec["tools"] == {"lookup": 1}
 
 
 # -- the ceilings -----------------------------------------------------------------------------
@@ -216,37 +236,37 @@ def test_a_failure_is_recorded_and_its_text_goes_nowhere(caplog):
     caplog.set_level(logging.DEBUG)
     ctx = turn()
     assert record("$ 80", ctx, context_text=broken) == {"v": 1, "failed": True}
-    assert pv.provenance_section(ctx) == {"v": 1, "failed": True}
+    assert pv.provenance_section(ctx, known_tools=TOOLS) == {"v": 1, "failed": True}
     pv.declare_product_knowledge(ctx.metadata, "x", reader=Unreadable())
     assert pv.PRODUCT_KNOWLEDGE_KEY not in ctx.metadata
     assert [r.getMessage() for r in caplog.records] == [
         "provenance_failed error=RuntimeError", "provenance_declare_failed error=RuntimeError"]
     pv.stamp_provenance(object(), "x", contact="", reader=READER, executions=executions,
-                        context_text=broken)                          # no metadata: nothing to do
+                        known_tools=TOOLS, context_text=broken)                          # no metadata: nothing to do
 
 
 def test_the_stored_record_is_coerced_to_its_alphabet():
     ctx = turn(**{pv.PROVENANCE_KEY: {
         "values": True, "sourced": -1, "unsourced": ["money", "Ana", 3, "unit:h"],
-        "undecidable": "money", "sources": {"tool": 2, "x": 3}, "tools": {"a b": 1, "ok": "2"},
+        "undecidable": "money", "sources": {"tool": 2, "x": 3}, "tools": {"a b": 1, "Ana": 2, "x": "2"},
         "multi_source": 1, "in_context": None, "scanned_bytes": 9, "capped": 1}})
-    assert pv.provenance_section(ctx) == {
+    assert pv.provenance_section(ctx, known_tools=TOOLS) == {
         "v": 1, "values": 0, "sourced": 0, "unsourced": ["money", "unit:h"], "undecidable": [],
-        "sources": {**{c: 0 for c in pv.SOURCE_CLASSES}, "tool": 2}, "tools": {"?": 1, "ok": 0},
+        "sources": {**{c: 0 for c in pv.SOURCE_CLASSES}, "tool": 2}, "tools": {"?": 3, "x": 0},
         "multi_source": 1, "in_context": None, "scanned_bytes": 9, "capped": False}
 
 
 # -- a stored turn ----------------------------------------------------------------------------
 
 def replay(reply, trace, **known):
-    return pv.provenance_from_trace(reply, trace, reader=READER, **known)
+    return pv.provenance_from_trace(reply, trace, reader=READER, known_tools=TOOLS, **known)
 
 
 @pytest.mark.parametrize("trace", [
-    {"ego": {"tools": [{"tool": "lookup", "result": "80", "truncated": False}]}},
-    {"ego": {"discarded_tools": [{"tool": "lookup", "result": "80", "truncated": False}]}},
-    {"consult": {"tools": [{"tool": "lookup", "result": "80", "truncated": False}]}},
-    {"judge": {"ledger": [{"tools": [{"tool": "lookup", "result": "80", "truncated": False}]}]}},
+    {"ego": {"tools": [{"tool": "lookup", "result": "80", "ok": True, "truncated": False}]}},
+    {"ego": {"discarded_tools": [{"tool": "lookup", "result": "80", "ok": True, "truncated": False}]}},
+    {"consult": {"tools": [{"tool": "lookup", "result": "80", "ok": True, "truncated": False}]}},
+    {"judge": {"ledger": [{"tools": [{"tool": "lookup", "result": "80", "ok": True, "truncated": False}]}]}},
     {"ego": {"tools": [{"tool": "lookup", "args": {"text": "$ 80"}, "ok": True,
                         "side_effect": True, "truncated": False}]}},
 ], ids=["ego", "discarded", "consult", "ledger", "arguments"])
@@ -263,9 +283,19 @@ def test_the_arguments_of_a_ledger_row_are_not_read():
     assert replay("$ 80", {"ego": {"tools": [read_row]}})["unsourced"] == ["money"]
 
 
+@pytest.mark.parametrize("ok,field,kind", [
+    (False, "unsourced", ["money"]), (None, "undecidable", ["money"]), ("yes", "undecidable", ["money"]),
+    (True, "unsourced", [])], ids=str)
+@pytest.mark.parametrize("where", ["tools", "discarded_tools"])
+def test_a_row_of_a_trace_grounds_a_value_when_it_says_it_succeeded(ok, field, kind, where):
+    row = {"tool": "x", "result": "$ 80", "args": {"t": "$ 80"}, "ok": ok, "side_effect": True, "truncated": False}
+    assert replay("$ 80", {"ego": {where: [row]}})[field] == kind
+    assert replay("$ 80", {"judge": {"ledger": [{"tools": [row]}]}})[field] == kind
+
+
 @pytest.mark.parametrize("cut", [True, None, 0], ids=str)
 def test_a_row_that_does_not_say_it_is_whole_counts_as_cut(cut):
-    trace = {"ego": {"tools": [{"tool": "x", "result": "7", "truncated": cut}]}}
+    trace = {"ego": {"tools": [{"tool": "x", "result": "7", "ok": True, "truncated": cut}]}}
     assert replay("$ 80", trace)["undecidable"] == ["money"]
 
 

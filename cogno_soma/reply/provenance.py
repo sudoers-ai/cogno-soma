@@ -14,9 +14,10 @@ are one hour.
 
 **The sources**, in PRECEDENCE order (:data:`SOURCE_CLASSES`):
 
-* ``tool``: the result of every call this turn made, and the ARGUMENTS of a write that was done
-  (the text of a message the turn sent grounds the reply that reports it). The arguments of a read
-  are what the model asked, not what the world answered, and they are not a source.
+* ``tool``: the result of every call of this turn that SUCCEEDED, and the ARGUMENTS of a write that
+  was done (the text of a message the turn sent grounds the reply that reports it). A call that
+  failed grounds nothing: "14:30 is taken" does not say the class is at 14:30. The arguments of a
+  read are what the model asked, not what the world answered, and they are not a source.
 * ``persona_config``: the values declared for this persona (``mk.PERSONA_DECLARED_VALUES``).
 * ``product_config``: the product text injected this turn (:func:`declare_product_knowledge`) and
   the persona's rules (``mk.PERSONA_RULES``). Not the persona's prompt: a prompt holds EXAMPLES,
@@ -37,7 +38,9 @@ nowhere beside a source that was cut, by a scan ceiling or by the trace. A reply
 ``values: 0``; an ABSENT record means the check did not run, and ``failed`` that it broke.
 
 :func:`stamp_provenance` runs on the live turn and :func:`provenance_from_trace` on a stored one.
-The record holds kinds, counts and tool names, never a value.
+The record holds kinds, counts and tool names, never a value. A tool is named only when it is one of
+``known_tools``, the tools the application offers: a model can call a tool that does not exist, and
+what it wrote for a name may be somebody's. Any other is counted under ``"?"``.
 """
 
 from __future__ import annotations
@@ -47,7 +50,7 @@ import logging
 import re
 import sys
 from dataclasses import dataclass, field
-from typing import Any, Callable, Iterable, Mapping, Optional, Protocol, Sequence, Tuple
+from typing import Any, Callable, Collection, Iterable, Mapping, Optional, Protocol, Sequence, Tuple
 
 from cogno_anima import metakeys as mk
 
@@ -101,7 +104,7 @@ BARE_NUMBER = re.compile(
     r"|(?<![\d.,$€\-−])(?<!\$ )(?<!€ )\d(?:[\d.,]*\d)?"          # unsigned
     r"|(?<=[\w.,/\-−][-−])\d(?:[\d.,]*\d)?")                      # after a hyphen: unsigned
 
-# A tool name that may be recorded. Anything else (a name a model invented) is recorded as "?".
+# The shape of a tool name that may be recorded, on top of being a known one.
 _TOOL_NAME = re.compile(r"^[A-Za-z0-9_.:-]{1,64}$")
 
 
@@ -310,16 +313,19 @@ def _kind(key: ValueKey) -> str:
     return kind if kind in KINDS else "?"
 
 
-def _tool_label(name: Any) -> str:
-    label = str(name or "")
-    return label if _TOOL_NAME.match(label) else "?"
+def _tool_label(name: Any, known_tools: "Collection[str]") -> str:
+    """The name, when it is one of the known ones. One string is not a set of names."""
+    known = not isinstance(known_tools, str) and isinstance(name, str) and name in known_tools
+    return name if known and _TOOL_NAME.match(name) else "?"
 
 
 def provenance(reply: str, sources: "Sequence[Source]", *, reader: ValueReader,
+               known_tools: "Collection[str]",
                context: Optional[str] = None, clock_known: bool = True,
                scan: Optional[Scan] = None) -> "dict[str, Any]":
     """The provenance record of ``reply`` against ``sources``. Pure.
 
+    ``known_tools`` are the names a record may hold: the tools the application offers.
     ``context`` is the injected context, for the ``in_context`` tag; ``None`` when it is not known,
     and the tag is then ``None`` and not 0. ``clock_known=False`` (a stored turn) makes a clock time
     found nowhere ``undecidable``. ``scan`` is the budget the sources were built in: the context is
@@ -352,7 +358,7 @@ def provenance(reply: str, sources: "Sequence[Source]", *, reader: ValueReader,
             sourced += 1
             per_class[hits[0]] += 1
             if hits[0] == _TOOL:
-                name = next(_tool_label(s.name) for s in by_class[_TOOL]
+                name = next(_tool_label(s.name, known_tools) for s in by_class[_TOOL]
                             if reader.holds(s, literal, key))
                 per_tool[name] = per_tool.get(name, 0) + 1
             if len(hits) > 1:
@@ -463,27 +469,31 @@ def live_sources(ctx: Any, *, contact: str, reader: ValueReader, executions: Exe
 
     The scan order is not the precedence. The small sources (:func:`declared_texts`) go first and
     the tool results last, so a flood of tool output spends the budget on itself and never on the
-    configuration or on the contact's own words."""
+    configuration or on the contact's own words. A call whose ``ok`` is not ``True`` is no source."""
     scan = scan if scan is not None else reader.scan()
     out = [reader.source_from_text(cls, text, machine=machine, scan=scan) for cls, text, machine
            in declared_texts(ctx, contact=contact, reader=reader, session=session)]
     for call in executions(ctx):
+        if getattr(call, "ok", False) is not True:
+            continue
         name = str(getattr(call, "tool", "") or "")
         out.append(reader.source_from_text(_TOOL, str(getattr(call, "result", "") or ""),
                                            name=name, machine=True, scan=scan))
-        if bool(getattr(call, "ok", False)) and getattr(call, "side_effect", False) is True:
+        if getattr(call, "side_effect", False) is True:
             out.append(reader.source_from_text(_TOOL, _args_text(getattr(call, "arguments", None)),
                                                name=name, machine=True, scan=scan))
     return out
 
 
 def stamp_provenance(ctx: Any, reply: str, *, contact: str, reader: ValueReader,
-                     executions: Executions, context_text: "Callable[[Mapping[str, Any]], str]",
+                     executions: Executions, known_tools: "Collection[str]",
+                     context_text: "Callable[[Mapping[str, Any]], str]",
                      runner_state: Any = None) -> None:
     """Leave on ``ctx.metadata`` the record of the reply the contact is about to read. A failure
     never reaches the turn: the record is then ``{"v": 1, "failed": True}``.
 
     ``contact`` is what the contact wrote this turn, ``""`` when the agent opened it.
+    ``known_tools`` are the names of the tools the application offers.
     ``context_text`` answers with ALL the context the turn was given, on every carrier.
     ``runner_state`` is the session as the turn FOUND it, for the contact's earlier words."""
     meta = getattr(ctx, "metadata", None)
@@ -494,8 +504,8 @@ def stamp_provenance(ctx: Any, reply: str, *, contact: str, reader: ValueReader,
         sources = live_sources(ctx, contact=str(contact or ""), reader=reader,
                                executions=executions, session=session_contact_lines(runner_state),
                                scan=scan)
-        record = provenance(str(reply or ""), sources, reader=reader, context=context_text(meta),
-                            scan=scan)
+        record = provenance(str(reply or ""), sources, reader=reader, known_tools=known_tools,
+                            context=context_text(meta), scan=scan)
     except Exception as exc:  # noqa: BLE001 - a measurement never breaks the turn
         logger.warning("provenance_failed error=%s", type(exc).__name__)
         record = {"v": VERSION, "failed": True}
@@ -520,7 +530,17 @@ def _kinds(value: Any) -> "list[str]":
             if isinstance(k, str) and k in _KIND_NAMES]
 
 
-def provenance_section(ctx: Any) -> "Optional[dict[str, Any]]":
+def _named(tools: "Mapping[Any, Any]", known_tools: "Collection[str]") -> "dict[str, int]":
+    """The count of each known tool, and the sum of all the others under ``"?"``."""
+    out: "dict[str, int]" = {}
+    for name, count in tools.items():
+        label = _tool_label(name, known_tools)
+        out[label] = out.get(label, 0) + _count(count)
+    return out
+
+
+def provenance_section(ctx: Any, *,
+                       known_tools: "Collection[str]") -> "Optional[dict[str, Any]]":
     """The record as it may be stored: every field coerced to its closed alphabet. ``None`` when
     the check did not run on this turn."""
     raw = _mapping(getattr(ctx, "metadata", None)).get(PROVENANCE_KEY)
@@ -535,7 +555,7 @@ def provenance_section(ctx: Any) -> "Optional[dict[str, Any]]":
             "unsourced": _kinds(raw.get("unsourced")),
             "undecidable": _kinds(raw.get("undecidable")),
             "sources": {c: _count(classes.get(c)) for c in SOURCE_CLASSES},
-            "tools": {_tool_label(k): _count(v) for k, v in _mapping(raw.get("tools")).items()},
+            "tools": _named(_mapping(raw.get("tools")), known_tools),
             "multi_source": _count(raw.get("multi_source")),
             "in_context": _count(tagged) if tagged is not None else None,
             "scanned_bytes": _count(raw.get("scanned_bytes")),
@@ -554,22 +574,30 @@ def _trace_sources(trace: "Mapping[str, Any]", reader: ValueReader,
     """Every tool row of a stored trace: ``ego.tools``, ``ego.discarded_tools``,
     ``consult.tools`` and ``judge.ledger[*].tools``.
 
-    A row whose ``truncated`` is not a boolean counts as cut. The ledger's arguments are a string
+    A row that says it failed is no source. One that does not say whether it did may have held any
+    value, and it holds none here: it counts as a source that was cut, and so does a row whose
+    ``truncated`` is not a boolean. The ledger's arguments are a string
     cut with no mark, so they are not read: the same call is in the other blocks."""
     whole = [*_rows(trace.get("ego"), "tools"), *_rows(trace.get("ego"), "discarded_tools"),
              *_rows(trace.get("consult"), "tools")]
     ledger = [row for attempt in _rows(trace.get("judge"), "ledger")
               for row in _rows(attempt, "tools")]
     for row, has_arguments in [*((r, True) for r in whole), *((r, False) for r in ledger)]:
+        if row.get("ok") is False:
+            continue
         name = str(row.get("tool") or "")
+        if row.get("ok") is not True:
+            yield Source(_TOOL, frozenset(), name=name, truncated=True)
+            continue
         yield reader.source_from_text(_TOOL, str(row.get("result") or ""), name=name, machine=True,
                                       truncated=row.get("truncated") is not False, scan=scan)
-        if has_arguments and bool(row.get("ok")) and row.get("side_effect") is True:
+        if has_arguments and row.get("side_effect") is True:
             yield reader.source_from_text(_TOOL, _args_text(row.get("args")), name=name,
                                           machine=True, scan=scan)
 
 
 def provenance_from_trace(reply: str, trace: "Mapping[str, Any]", *, reader: ValueReader,
+                          known_tools: "Collection[str]",
                           user_input: str = "", declared_values: "Sequence[str]" = (),
                           product_config: "Sequence[str]" = (),
                           session_inputs: "Sequence[str]" = (),
@@ -602,4 +630,5 @@ def provenance_from_trace(reply: str, trace: "Mapping[str, Any]", *, reader: Val
         sources.append(reader.source_from_text(_CLOCK, today, machine=False, scan=scan))
     add(_OPENING_DIRECTIVE, opening_directive, machine=False)
     sources.extend(_trace_sources(stored, reader, scan))
-    return provenance(reply, sources, reader=reader, context=None, clock_known=False, scan=scan)
+    return provenance(reply, sources, reader=reader, known_tools=known_tools, context=None,
+                      clock_known=False, scan=scan)
