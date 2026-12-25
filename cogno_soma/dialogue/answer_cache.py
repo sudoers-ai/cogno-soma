@@ -28,11 +28,14 @@ Case, accents, spaces and most punctuation say nothing. A number, a name, a "not
 place of an "after" is another word, and the answer to it is another answer, however close the two
 vectors are: the vector can only refuse. So a paraphrase runs the turn.
 
-**What is stored.** Only a turn that did nothing. :func:`safe_to_store` refuses a turn that wrote
-(on ANY attempt of the correction loop, not only on the one that survived), that holds something for
-confirmation, that was blocked, or that carries one of the host's ``forbidden_keys``. ``cacheable``
-is the host's own policy, required, and it can only refuse more. An answer that was true for a moment
-(a balance, today's appointments) is the policy's to refuse.
+**What is stored.** Only a turn that did nothing and says nothing of a person. :func:`safe_to_store`
+refuses a turn that wrote (on ANY attempt of the correction loop, not only on the one that survived),
+that holds something for confirmation, that was blocked, or that carries one of the host's
+``forbidden_keys``. It refuses one that called a tool, on any attempt, unless the host lists that tool
+in ``cacheable_tools`` and the call worked: what a tool reads is a balance or somebody's appointments
+until the host says that it is not. And it refuses personal data, in the reply or in the question
+(:func:`has_personal_data`). ``cacheable`` is the host's own policy, required, and it can only refuse
+more.
 
 **What a failure costs.** The embedder or the store being down is a miss, or an answer not stored,
 never the contact's turn. A line names the step and the class of the exception, never the question,
@@ -50,6 +53,7 @@ from dataclasses import dataclass, fields
 from typing import (Any, Awaitable, Callable, Collection, Mapping, Optional, Protocol, Sequence,
                     runtime_checkable)
 
+from cogno_anima.security.detector import US_PATTERNS, default_detector
 from cogno_anima.types import PipelineContext, committed_this_turn
 
 from cogno_soma.dialogue._reading import (positive_int, positive_seconds, required_names, seconds,
@@ -57,7 +61,8 @@ from cogno_soma.dialogue._reading import (positive_int, positive_seconds, requir
 from cogno_soma.dialogue.checklist import BARE_ACKS
 
 __all__ = ["FAILURE_STEPS", "AnswerCache", "AnswerHit", "AnswerScope", "AnswerStore",
-           "InMemoryAnswerStore", "depends_on_the_conversation", "safe_to_store", "same_question"]
+           "InMemoryAnswerStore", "depends_on_the_conversation", "has_personal_data", "safe_to_store",
+           "same_question"]
 
 logger = logging.getLogger(__name__)
 
@@ -66,6 +71,7 @@ FAILURE_STEPS: "tuple[str, ...]" = ("lookup_embed", "lookup_store", "store_embed
                                     "policy", "clock")
 
 _ROUNDING = 1e-6      # how far above 1 the arithmetic takes the cosine of two equal vectors
+_LONGEST_QUESTION = 500      # characters: nobody types more than that twice, and every rule here reads it
 
 
 #: What the absence of an id looks like once somebody has written it into a text.
@@ -382,13 +388,38 @@ def _says_nothing(word: str) -> bool:
     return len(bare) < 2 or bare in _BARE or any(char.isnumeric() for char in word)
 
 
-def safe_to_store(ctx: PipelineContext, *, forbidden_keys: "Collection[str]") -> bool:
+_DETECTOR = default_detector(extra=US_PATTERNS)
+_BETWEEN_DIGITS = re.compile(r"(?<=\d)[\s./-]+(?=\d)")
+
+
+def has_personal_data(message: Any) -> bool:
+    """Does ``cogno_anima``'s own detector find anything in this text, whatever its risk? A document,
+    a card, a phone, an e-mail, a postal code, a password.
+
+    A number with the shape of a document counts when its check digit is wrong, because one digit
+    typed wrong does not make it nobody's, and so does a document written with other separators
+    ("529 982 247 25"). The phone of the shop is a phone. A name is not looked for, and neither is
+    the document of a country the detector does not know: that is the host's policy to refuse."""
+    written = _text(message)
+    return bool(_DETECTOR.detect(written) or _DETECTOR.checksum_rejected(written)
+                or _DETECTOR.detect(_BETWEEN_DIGITS.sub("", written)))
+
+
+def safe_to_store(ctx: PipelineContext, *, forbidden_keys: "Collection[str]",
+                  cacheable_tools: "Collection[str]" = ()) -> bool:
     """May the reply of this finished turn be said again without running it? What every host needs;
     its own policy comes on top.
 
     ``forbidden_keys`` are the metadata keys with which the host marks a turn whose reply is true
     only once: a message it says it sent, a promise, a question the next turn has to answer. Any of
-    them present and truthy refuses the turn, and so does a context whose metadata is no mapping."""
+    them present and truthy refuses the turn, and so does a context whose metadata is no mapping.
+
+    ``cacheable_tools`` are the tools whose result is the same for whoever asks and until the
+    knowledge changes: a price list, the opening hours. A turn that called any other one is refused,
+    and so is one in which a listed one failed. By default none is listed.
+
+    The question is read in ``ctx.user_input``, and its risk in ``ctx.intent`` when the NER ran: any
+    risk above ``NONE`` refuses."""
     result = ctx.superego_result
     if result is None or not _text(result.response).strip() or result.blocked is not False:
         return False
@@ -398,8 +429,25 @@ def safe_to_store(ctx: PipelineContext, *, forbidden_keys: "Collection[str]") ->
     # asks for a "yes" that releases nothing.
     if ctx.ego_result is not None and ctx.ego_result.pending_confirmation:
         return False
+    if not _called_only(ctx, required_names(cacheable_tools, "cacheable_tools")):
+        return False
+    if (has_personal_data(result.response) or has_personal_data(ctx.user_input)
+            or (ctx.intent is not None and ctx.intent.pii_risk != "NONE")):
+        return False
     return isinstance(ctx.metadata, Mapping) and not any(
         ctx.metadata.get(key) for key in required_names(forbidden_keys, "forbidden_keys"))
+
+
+def _called_only(ctx: PipelineContext, listed: "frozenset[str]") -> bool:
+    """Was every call of this turn, on any attempt and by a second agent too, to a listed tool, and
+    did it work? Calls that cannot be read were to some other."""
+    try:
+        calls = list(ctx.turn_executions)
+        for result in (ctx.ego_result, ctx.consult_result):
+            calls += result.tools_executed if result is not None else []
+        return all(call.tool in listed and call.ok is True for call in calls)
+    except Exception:      # noqa: BLE001 - a record that cannot be read allows nothing
+        return False
 
 
 class AnswerCache:
@@ -410,7 +458,8 @@ class AnswerCache:
     the cache to be used at all, and one that is no boolean, or was left out, is reported by a WARNING.
     ``context_dependent`` is the caller's word that this message is an answer to, or about, what came
     before it; anything but the literal ``False`` keeps it out, and so does
-    :func:`depends_on_the_conversation`.
+    :func:`depends_on_the_conversation`. So do personal data in the question
+    (:func:`has_personal_data`) and a message of more than 500 characters.
 
     ``embed`` turns a question into a vector. ``None`` from it means "not available", which is a
     miss that somebody else has already reported.
@@ -422,8 +471,8 @@ class AnswerCache:
     seconds (``time.time``). An answer that comes from later than now has no age and is not served.
     ``ValueError`` for an age that is no finite number above zero.
 
-    ``cacheable`` is the host's policy over the finished turn, on top of :func:`safe_to_store`. Only
-    the literal ``True`` stores.
+    ``cacheable`` is the host's policy over the finished turn, on top of :func:`safe_to_store`, which
+    gets ``forbidden_keys`` and ``cacheable_tools``. Only the literal ``True`` stores.
 
     ``on_failure(step, exception)`` takes over the record of a failure, with a step of
     :data:`FAILURE_STEPS`. Without it, a WARNING says the step and the class of the exception."""
@@ -432,6 +481,7 @@ class AnswerCache:
                  embed: "Callable[[str], Awaitable[Optional[Sequence[float]]]]", threshold: float,
                  max_age_s: float, clock: "Callable[[], float]",
                  cacheable: "Callable[[PipelineContext], bool]", forbidden_keys: "Collection[str]",
+                 cacheable_tools: "Collection[str]" = (),
                  on_failure: "Optional[Callable[[str, Exception], None]]" = None) -> None:
         if (isinstance(threshold, bool) or not isinstance(threshold, (int, float))
                 or not 0 < threshold <= 1):
@@ -440,6 +490,7 @@ class AnswerCache:
         self._max_age, self._clock = positive_seconds(max_age_s, "max_age_s"), clock
         self._cacheable = cacheable
         self._forbidden = required_names(forbidden_keys, "forbidden_keys")
+        self._tools = required_names(cacheable_tools, "cacheable_tools")
         self._on_failure = on_failure
 
     async def lookup(self, scope: AnswerScope, text: str, *, awaiting_confirmation: Any = None,
@@ -498,7 +549,8 @@ class AnswerCache:
         that was allowed, and not after the embedder: what changes meanwhile was not looked at."""
         try:
             result = ctx.superego_result
-            if (result is not None and safe_to_store(ctx, forbidden_keys=self._forbidden)
+            if (result is not None
+                    and safe_to_store(ctx, forbidden_keys=self._forbidden, cacheable_tools=self._tools)
                     and self._cacheable(ctx) is True):
                 return result.response
         except Exception as exc:      # noqa: BLE001 - a policy that failed did not allow anything
@@ -516,11 +568,11 @@ class AnswerCache:
 
     @staticmethod
     def _stands_alone(text: Any, awaiting_confirmation: Any, context_dependent: Any) -> bool:
-        """Is this a message on its own, in a conversation where nothing waits for a "yes"?"""
+        """Is this a message on its own, about nobody, where nothing waits for a "yes"?"""
         if not isinstance(awaiting_confirmation, bool):
             logger.warning("answer_cache_hold_unknown")
         return (awaiting_confirmation is False and context_dependent is False
-                and not depends_on_the_conversation(text))
+                and len(_text(text)) <= _LONGEST_QUESTION and not depends_on_the_conversation(text) and not has_personal_data(text))
 
     def _is_ours(self, hit: AnswerHit, key: str, text: str) -> bool:
         """The store is somebody else's code. What it returns has to be an answer, stored under this

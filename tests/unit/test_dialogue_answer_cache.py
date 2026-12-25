@@ -12,8 +12,9 @@ import pytest
 from cogno_anima.types import ToolExecution
 from cogno_soma.dialogue.answer_cache import (FAILURE_STEPS, AnswerCache, AnswerHit, AnswerScope,
                                               AnswerStore, InMemoryAnswerStore,
-                                              depends_on_the_conversation, safe_to_store,
-                                              same_question)
+                                              depends_on_the_conversation, has_personal_data,
+                                              safe_to_store, same_question)
+from tests.conftest import FakeNER
 from tests.unit._dialogue import INF, NAN, finished_turn, fold
 
 PARTS = ("tenant_id", "persona_id", "role", "contact_id", "room", "knowledge_version")
@@ -26,6 +27,8 @@ def scope(*parts):
 ANA = scope("acme", "shop", "guest", "ana", "private", "v7")
 VECTORS = {"when do you open": [1.0, 0.0], "when, do you open": [0.99, 0.05], "do you deliver": [0.0, 1.0]}
 WRITE = ToolExecution(tool="book", ok=True, side_effect=True, args={}, result="ok")
+PRICES = ToolExecution(tool="price_list", ok=True, args={}, result="50")
+AGENDA = ToolExecution(tool="my_lessons", ok=True, args={}, result="Tuesday at ten")
 
 
 async def embed(text):
@@ -153,6 +156,10 @@ async def test_a_store_that_returns_another_answer_is_not_believed(change, reaso
 
 
 # ── for how long ───────────────────────────────────────────────────────────────────────────
+
+async def intent_of(ctx):
+    return (await FakeNER().process(ctx, None)).intent
+
 
 class Clock:
     def __init__(self, now=NOW):
@@ -375,6 +382,95 @@ def test_one_of_the_forbidden_keys_is_enough_and_a_host_may_have_none():
     assert safe_to_store(promised, forbidden_keys=()) is True
 
 
+def ran(*calls, by="the executor"):
+    ctx = finished_turn(executions=calls if by == "the executor" else ())
+    if by == "an earlier attempt":
+        ctx.turn_executions = list(calls)
+    if by == "a second agent":
+        ctx.consult_result = finished_turn(executions=calls).ego_result
+    return ctx
+
+
+FAILED = PRICES.model_copy(update={"ok": False})
+
+
+@pytest.mark.parametrize("by", ["the executor", "an earlier attempt", "a second agent"])
+async def test_a_turn_that_called_a_tool_is_stored_only_when_the_host_listed_it_and_it_worked(by):
+    for calls, listed, stored in (
+            ((), (), True), ((PRICES,), (), False), ((PRICES,), ("price_list",), True),
+            ((PRICES, PRICES), ("price_list", "hours"), True), ((AGENDA,), ("price_list",), False),
+            ((PRICES, AGENDA), ("price_list",), False), ((AGENDA, PRICES), ("price_list",), False),
+            ((FAILED,), ("price_list",), False), ((PRICES, FAILED), ("price_list",), False),
+            ((WRITE,), ("book",), False)):
+        ctx = ran(*calls, by=by)
+        assert safe_to_store(ctx, forbidden_keys=(), cacheable_tools=listed) is stored, (calls, listed)
+        assert await cache(cacheable_tools=listed).store(ANA, "opening hours", ctx) is stored
+        assert await cache().store(ANA, "opening hours", ctx) is (stored and not calls)
+
+
+@pytest.mark.parametrize("carrier", ["turn_executions", "ego_result", "consult_result"])
+def test_calls_that_cannot_be_read_allow_nothing(carrier):
+    ctx = finished_turn()
+    object.__setattr__(ctx, carrier, 7)
+    if carrier == "ego_result":          # what the rest of the rule reads of it is there
+        object.__setattr__(ctx, carrier, type("Ego", (), {"pending_confirmation": []})())
+    assert safe_to_store(ctx, forbidden_keys=(), cacheable_tools=("price_list",)) is False
+
+
+# Invented numbers. The documents have the check digits of a document, unless it is said that not.
+PERSONAL = ["529.982.247-25", "52998224725", "529 982 247 25", "529.982.247/25", "529.982.247-26",
+            "11.222.333/0001-81", "219-09-9999", "ana@example.com", "(11) 97000-1111", "+55 11 97000-1111",
+            "97000-1111", "11970001111", "01310-100", "4111 1111 1111 1111", "senha: girassol",
+            "123e4567-e89b-42d3-a456-426614174000"]
+NOBODYS = ["The shop opens at nine.", "R$ 1.500,00 em 12 vezes", "de 10/12/2030 a 15/12/2030, das 10h às 12h",
+           "sala 204, 3 alunos", "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11", "", None, "a loja da Ana"]
+
+
+@pytest.mark.parametrize("value", PERSONAL)
+async def test_personal_data_is_not_stored_in_the_reply_nor_in_the_question(value):
+    assert has_personal_data(value) is has_personal_data(f"(o número é {value}, viu?)") is True
+    held = shelf()
+    assert await cache(held).store(ANA, "opening hours", finished_turn(f"It is {value}.")) is False
+    question = f"qual a matrícula de {value}"
+    assert await cache(held).store(ANA, question, finished_turn()) is False
+    typed = finished_turn()
+    typed.user_input = question
+    assert await cache(held).store(ANA, "opening hours", typed) is False
+    assert await held.lookup(ANA.key, [0.5, 0.5], text="opening hours", threshold=0.1) is None
+    await held.put(ANA.key, [0.5, 0.5], text=question, response="r")          # by an older release
+    assert await cache(held).lookup(ANA, question) is None
+
+
+@pytest.mark.parametrize("value", NOBODYS, ids=repr)
+async def test_a_number_that_is_nobodys_is_no_personal_data(value):
+    assert has_personal_data(value) is False
+    assert await cache().store(ANA, "opening hours", finished_turn(value or "Nine.")) is True
+
+
+@pytest.mark.parametrize("risk, stored", [("NONE", True), ("LOW", False), ("MEDIUM", False), ("HIGH", False),
+                                          ("CRITICAL", False), ("", False), (None, False)], ids=repr)
+async def test_a_question_the_ner_found_personal_data_in_leaves_no_answer(risk, stored):
+    ctx = finished_turn()
+    ctx.intent = await intent_of(ctx)
+    object.__setattr__(ctx.intent, "pii_risk", risk)
+    assert await cache().store(ANA, "opening hours", ctx) is stored
+
+
+async def test_a_message_too_long_to_come_back_is_not_read():
+    seen = []
+
+    async def told(text):
+        seen.append(text)
+        return [1.0]
+
+    mine, longest = cache(embed=told), "vaso " * 100
+    assert await mine.store(ANA, longest, finished_turn()) is True
+    assert await mine.lookup(ANA, longest) is not None
+    assert await mine.store(ANA, longest + "s", finished_turn()) is False
+    assert await mine.lookup(ANA, longest + "s") is await mine.lookup(ANA, "a." * 100_000) is None
+    assert seen == [longest] * 2
+
+
 @pytest.mark.parametrize("answer", [False, None, 1, "yes"], ids=repr)
 async def test_only_the_literal_true_of_the_policy_stores(answer):
     assert await cache(cacheable=lambda ctx: answer).store(ANA, "Opening hours", finished_turn()) is False
@@ -594,6 +690,9 @@ def test_a_threshold_that_is_no_cosine_is_refused(threshold):
 def test_the_other_limits_are_refused_too():
     with pytest.raises(ValueError, match="forbidden_keys"):
         cache(forbidden_keys="sent")
+    for tools in ("price_list", None, [3]):
+        with pytest.raises(ValueError, match="cacheable_tools"):
+            cache(cacheable_tools=tools)
     with pytest.raises(ValueError, match="max_per_scope"):
         InMemoryAnswerStore(max_per_scope=0, max_scopes=None)
     with pytest.raises(ValueError, match="max_scopes"):
