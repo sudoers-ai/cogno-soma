@@ -20,8 +20,8 @@ request as often as it answers an old one). Every word of the message has to be 
   goes ahead with that kind of call, and an object that is the held one.
 
 **A word of a yes may belong to another request.** "Confirma com a Ana" and "a Ana confirma" have
-somebody else confirm, and "manda para a Ana" is a yes only to a send or a charge that goes to her. None
-of them releases (:mod:`cogno_soma.holds._clause`).
+somebody else confirm, "manda para a Ana" is a yes only to a send or a charge that goes to her, and "manda
+por email" is another way. None of them releases (:mod:`cogno_soma.holds._clause`).
 
 One word outside those and the call is carried. So is a message with a question mark, with a mark of
 doubt (:data:`DOUBT_EMOJI`), with a number the held call does not have, or with a letter the lexicons
@@ -181,7 +181,9 @@ class HoldRules:
     tool in neither is released by a yes that names no action, and by no action verb.
 
     ``send_imperatives`` ("envie", "manda") and ``message_nouns`` ("mensagem", "aviso") are the forms
-    your agent's own proposals use for sending; they are read only when ONE message is held.
+    your agent's own proposals use for sending; they are read only when ONE message is held. The name of a
+    channel ("email") is a noun only if every one of your sends goes by it: "manda o email" over a send
+    that goes another way asks for a change.
 
     ``object_args`` maps a tool to the argument that names what its call is for, and wins over
     ``facts.recipient_name``. A tool in neither is named by its only text argument. With two of them
@@ -360,7 +362,8 @@ def is_bare_affirmative(text: str) -> bool:
 
     Every word is an affirmative or a word that comes with one, there are at most
     :data:`BARE_MAX_WORDS`, and at least one IS an affirmative. One go-ahead verb may close the
-    message after "pode". Any number refuses: it is a value, and the held call has its own."""
+    message after "pode". Any number refuses: it is a value, and the held call has its own. So does a
+    yes tied to something else ("ok por agora": :mod:`cogno_soma.holds._clause`)."""
     raw = str(text or "")
     if has_number(raw):
         return False
@@ -368,7 +371,7 @@ def is_bare_affirmative(text: str) -> bool:
     go_ahead = (words[-1] if len(words) >= 2 and words[-2] in _GO_AHEAD_BEFORE
                 and words[-1] in _GO_AHEAD_VERBS else "")
     if not only_closed_words(raw, AFFIRMATIVE_WORDS | YES_COMPANIONS | {go_ahead},
-                             max_words=BARE_MAX_WORDS):
+                             max_words=BARE_MAX_WORDS) or cl.ties_another_thing(raw):
         return False
     return (any(w in AFFIRMATIVE_WORDS for w in words)
             or any(e in raw for e in AFFIRMATIVE_EMOJI))
@@ -586,6 +589,8 @@ def _restates(raw: str, held: "Sequence[Any]", rules: HoldRules, *, values: bool
         return False
     kinds = {rules.kind_of(tool) for tool, _args in calls}
     sends, delivers = len(calls) == 1 and kinds == {SEND}, _all_deliver(held, rules)
+    if cl.ties_another_thing(raw):
+        return False
     name = _name_of(held[0], rules) if len(calls) == 1 else []
     names = {w for w in name if w.isalpha()} - rules._never_a_name
     said = _said_short(raw, name, names, rules)

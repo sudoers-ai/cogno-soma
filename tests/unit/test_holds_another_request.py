@@ -77,8 +77,21 @@ def test_a_destination_in_another_language_asks(text):
     assert set(released(text)) <= set(DELIVERS)
 
 
+# ── another channel, a reason, a while ────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("text", [
+    *(f"{lead} por {what}" for lead in ("manda", "sim, pode mandar", "ok", "envie a mensagem", "manda para a Ana")
+      for what in ("email", "mensagem", "aviso", "isso", "agora", "certo", "WhatsApp")),
+    "sim, por", "por confirmar, ok", "send it by email", "yes, by email", "ok via email", "sí, por email", "manda via email"])
+def test_por_is_only_that_of_por_favor(text):
+    assert released(text) == [] and not d.is_bare_affirmative(text)
+    assert not any(d.restates_the_hold(text, [held], rules=RULED) for held in HELD.values())
+    assert released("manda, por favor") == released("por favor, pode mandar") == list(HELD)
+    assert released("manda o email, por favor") == ["tell"]
+
+
 def test_two_held_calls():
     both = [HELD["tell"], HELD["earn"]]
     assert step("sim, pode mandar", both) == step("ok", both) == d.HOLD_RELEASE
-    for text in ("sim, manda para a Ana", "sim, pode mandar essa", "ok, a Ana confirma"):
+    for text in ("sim, manda para a Ana", "sim, pode mandar essa", "ok, a Ana confirma", "manda por email"):
         assert step(text, both) == d.HOLD_CARRY, text

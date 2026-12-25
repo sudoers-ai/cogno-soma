@@ -1,14 +1,23 @@
 """Whether the words of a yes are the yes, or part of another request. Internal.
 
-Every word of "a Ana confirma" and of "manda para a Ana" (over a removal) is one a yes may have, and
-neither is a yes to what is held. The lists of :mod:`cogno_soma.holds._reading` say which WORDS there are;
-:func:`asks_another_thing` reads the PART each one plays (:data:`GO` to :data:`BESIDE`): who does the verb,
-and what its object is. It answers ``True`` when the sentence is another request, or may be one. The
-contact is then asked."""
+Every word of "confirma com a Ana", "a Ana confirma", "manda para a Ana" (over a removal) and "manda por
+email" is one a yes may have, and none of the four is a yes to what is held. The lists of
+:mod:`cogno_soma.holds._reading` say which WORDS there are; this module says what each one is tied to:
+
+* :func:`ties_another_thing` reads the words as they were typed, one beside the other. It needs nothing
+  that is held.
+* :func:`asks_another_thing` reads the PART each word plays (:data:`GO` to :data:`BESIDE`): who does the
+  verb, and what its object is.
+
+Both answer ``True`` when the sentence is another request, or may be one. The contact is then asked."""
 
 from __future__ import annotations
 
+import re
+import unicodedata
 from typing import Sequence
+
+from cogno_soma.holds._reading import plain
 
 #: The part of a word in the sentence. A verb is one of the first six.
 GO = "go"                  # "pode"
@@ -28,6 +37,16 @@ AGREEING_WORDS = frozenset({"confirmo", "aceito", "autorizo", "combinado", "fech
 MOVING_WORDS = frozenset({"confirmado", "confirmada", "autorizado", "aceita", "aceitar", "autoriza", "fechou",
                           "bora", "vamos", "prossiga", "prossegue", "siga", "seguir", "prosseguir",
                           "continuar", "fazer"})
+
+_PAIR_RE = re.compile(r"(?<![^\W_])([^\W_]+)(?=[^\w]*([^\W_]*))")
+
+
+def ties_another_thing(text: str) -> bool:
+    """Is a word of a yes tied, in ``text``, to one that makes it say something else? "Por" is, before
+    anything but "favor": a channel, a reason, a while ("por email", "por agora")."""
+    low = unicodedata.normalize("NFC", text.lower())
+    typed = [(plain(a), plain(b)) for a, b in _PAIR_RE.findall(low)]
+    return any(word == "por" and after != "favor" for word, after in typed)
 
 
 def asks_another_thing(parts: "Sequence[str]", *, delivers: bool, to_somebody: bool) -> bool:

@@ -21,7 +21,7 @@ YES = """sim confirmo confirma confirmar confirmado confirmada pode isso claro o
     positivo correto ta tá beleza blz aceito aceitar combinado fechou fechado perfeito certo bora vamos manda
     uhum aham aceita confirme prossiga prossegue siga autorizo autoriza autorizado""".split()
 YES_EMOJI = ["👍", "✅", "🆗", "👌", "🙏", "✔️", "☑️"]
-COMPANIONS = "por favor obrigado obrigada então entao e é mesmo já ja ser agora".split()
+COMPANIONS = "favor obrigado obrigada então entao e é mesmo já ja ser agora".split()
 DETERMINERS = "a o as os de do da essa esse esta este".split()
 DIRECTIONS = "para pra pro ao aos".split()
 NO = """não nao recusar recuso recusa recuse cancelar cancela cancelo nega negar negativo jamais desmarcar
@@ -46,7 +46,7 @@ def step(text, held=POST_NOW):
 
 def test_every_word_of_the_lists_is_here():
     assert r.AFFIRMATIVE_WORDS == set(YES) and list(d.AFFIRMATIVE_EMOJI) == YES_EMOJI
-    assert r.YES_COMPANIONS == set(COMPANIONS)
+    assert r.YES_COMPANIONS == {"por", *COMPANIONS} and step("sim, por") == d.HOLD_CARRY
     assert r.DIRECTIONS == set(DIRECTIONS) and r.OBJECT_LINKS == {*DIRECTIONS, *DETERMINERS}
     assert r.NEGATIVE_WORDS == set(NO) and list(r.NEGATIVE_EMOJI) == NO_EMOJI and list(r.DOUBT_EMOJI) == DOUBT_EMOJI
     assert d.NEGATION_ADVERBS == {"não", "nao", "nunca", "jamais"}

@@ -110,6 +110,7 @@ def test_the_words_for_what_is_held_are_the_hosts():
     assert moved("claro, a mensagem agora", nouns=nouns)
     for text in ("para a mensagem agora", "sim, para agora", "agora, pra mensagem"):
         assert not moved(text, nouns=nouns), text
+    assert moved("manda agora, por favor", nouns=nouns) and not moved("manda agora por mensagem", nouns=nouns)
     assert moved("manda agora para a Sala Azul", nouns=nouns) and not moved("manda agora o preço", nouns=nouns)
 
 

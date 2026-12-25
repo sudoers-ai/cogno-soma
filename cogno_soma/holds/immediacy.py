@@ -153,8 +153,10 @@ def _words_of_names(names: "Iterable[Any]", fold: Fold) -> "set[str]":
 def _only_the_order(low: str, names: "Collection[str]", nouns: "Collection[str]" = ()) -> bool:
     """Is every word of ``low`` one of a yes, of the order, of ``names`` or of ``nouns``? "Para" points
     at a name, and "pra" also at the now-word: "para agora" and "para a mensagem" may be the order to
-    stop."""
+    stop. "Por" is only that of "por favor": "agora por e-mail" is another channel."""
     said = _WORD_RE.findall(_GREETING_RE.sub(" ", low))
+    if any(w == "por" and after != "favor" for w, after in zip(said, [*said[1:], ""])):
+        return False
     direct = [w for w, after in zip(said, [*said[1:], ""])
               if not (w in ("pra", "pro") and _NOW_RE.match(after))]
     known = {_NAME_MARK, *names}
