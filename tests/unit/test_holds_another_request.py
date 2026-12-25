@@ -90,8 +90,34 @@ def test_por_is_only_that_of_por_favor(text):
     assert released("manda o email, por favor") == ["tell"]
 
 
+# ── thanks, and in a while ────────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("text", ["obrigada 🙏", "🙏 obrigado", "Obrigada! 🙏🏽", "obrigado 👍", "por favor, obrigada 🙏", "thank you 🙏",
+                                  "thanks 👍", "gracias 🙏", "muito obrigada 🙏", "valeu 🙏"])
+def test_a_thank_you_is_not_a_yes(text):
+    assert released(text) == [] and not d.is_bare_affirmative(text)
+    assert released("ok, obrigada 🙏") == released("🙏") == released("sim, obrigado") == list(HELD)
+
+
+@pytest.mark.parametrize("text", [
+    *(f"{lead}{later}" for lead in ("", "ok, ", "sim, ", "claro, ") for later in (
+        "já já", "ja ja", "já-já", "já, já", "JÁ JÁ", "ja\u0301 ja\u0301", "jajá", "daqui a pouco", "mais tarde", "depois",
+        "in a bit", "in a while", "later", "ahorita", "en un rato", "luego", "já já mando", "já já confirmo",
+        "já confirmo", "ja\u0301 confirmo", "já aceito", "já autorizo", "já vamos", "já combinado")),
+    "já já manda", "manda a mensagem já já", "já, pode mandar, já", "sim, manda para a Ana já já"])
+def test_in_a_while_is_not_now(text):
+    assert released(text) == [] and not d.is_bare_affirmative(text)
+    assert not any(d.restates_the_hold(text, [held], rules=RULED) for held in HELD.values())
+    assert released("sim, já") == released("já pode mandar") == released("já manda") == list(HELD)
+
+
+@pytest.mark.parametrize("mark", ["\U0001fae4", "😐", "😶", "🙃", "🧐", "😵‍💫", "🔜", "\U0001fae3", "🙂‍↔️"], ids=ascii)
+def test_a_face_that_hesitates_is_no_yes(mark):
+    assert released(f"sim {mark}") == released(f"{mark} ok") == released(f"manda para a Ana {mark}") == []
+
+
 def test_two_held_calls():
     both = [HELD["tell"], HELD["earn"]]
     assert step("sim, pode mandar", both) == step("ok", both) == d.HOLD_RELEASE
-    for text in ("sim, manda para a Ana", "sim, pode mandar essa", "ok, a Ana confirma", "manda por email"):
+    for text in ("sim, manda para a Ana", "sim, pode mandar essa", "ok, a Ana confirma", "ok, já já", "manda por email"):
         assert step(text, both) == d.HOLD_CARRY, text

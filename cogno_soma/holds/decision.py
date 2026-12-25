@@ -20,8 +20,8 @@ request as often as it answers an old one). Every word of the message has to be 
   goes ahead with that kind of call, and an object that is the held one.
 
 **A word of a yes may belong to another request.** "Confirma com a Ana" and "a Ana confirma" have
-somebody else confirm, "manda para a Ana" is a yes only to a send or a charge that goes to her, and "manda
-por email" is another way. None of them releases (:mod:`cogno_soma.holds._clause`).
+somebody else confirm, "manda para a Ana" is a yes only to a send or a charge that goes to her, "manda por
+email" is another way and "ok, já já" is later. None of them releases (:mod:`cogno_soma.holds._clause`).
 
 One word outside those and the call is carried. So is a message with a question mark, with a mark of
 doubt (:data:`DOUBT_EMOJI`), with a number the held call does not have, or with a letter the lexicons
@@ -97,6 +97,7 @@ WHOLE_YES_PHRASES = frozenset({"sí", "si", "yes", "yes go ahead", "sí adelante
 #: set and never "any infinitive": "pode esquecer", "pode esperar" and "pode deixar" have the same
 #: form and mean no. They are generic, so they go ahead with whatever is held.
 _GO_AHEAD_BEFORE = frozenset({"pode"})
+_THANKS = frozenset({"obrigado", "obrigada"})
 _GO_AHEAD_VERBS = frozenset({"mandar", "enviar", "seguir", "prosseguir", "continuar", "confirmar",
                              "fazer"})
 
@@ -363,7 +364,8 @@ def is_bare_affirmative(text: str) -> bool:
     Every word is an affirmative or a word that comes with one, there are at most
     :data:`BARE_MAX_WORDS`, and at least one IS an affirmative. One go-ahead verb may close the
     message after "pode". Any number refuses: it is a value, and the held call has its own. So does a
-    yes tied to something else ("ok por agora": :mod:`cogno_soma.holds._clause`)."""
+    thank-you with no word of a yes in it, whatever its emoji ("obrigada 🙏"), and a yes that is put off
+    or tied to something else ("ok, já já", "ok por agora": :mod:`cogno_soma.holds._clause`)."""
     raw = str(text or "")
     if has_number(raw):
         return False
@@ -374,7 +376,7 @@ def is_bare_affirmative(text: str) -> bool:
                              max_words=BARE_MAX_WORDS) or cl.ties_another_thing(raw):
         return False
     return (any(w in AFFIRMATIVE_WORDS for w in words)
-            or any(e in raw for e in AFFIRMATIVE_EMOJI))
+            or any(e in raw for e in AFFIRMATIVE_EMOJI) and not _THANKS.intersection(words))
 
 
 # ── the hour ──────────────────────────────────────────────────────────────────────────────────

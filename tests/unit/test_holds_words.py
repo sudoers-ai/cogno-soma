@@ -27,7 +27,8 @@ DIRECTIONS = "para pra pro ao aos".split()
 NO = """não nao recusar recuso recusa recuse cancelar cancela cancelo nega negar negativo jamais desmarcar
     desmarca pare parem esquece esqueça esqueca desisto""".split()
 NO_EMOJI = [*"👎❌🚫⛔🛑✋🙅✖✗✘✕☒×🖕🆖⏹🚷📵🈲", "\u20e0", "\U0001faf7", "\U0001faf8"]
-DOUBT_EMOJI = [*"🤔🤨🤷🤦😕🙁☹😟😬🙄😒😠😡🤬😤🤚🖐❎⏸⏳⌛⏰⏱⏲🔟‽", *(chr(c) for c in range(0x1F550, 0x1F568))]
+DOUBT_EMOJI = [*"🤔🤨🤷🤦😕🙁☹😟😬🙄😒😠😡🤬😤🤚🖐❎⏸⏳⌛⏰⏱⏲🔟‽🔜😐😑😶🙃🧐😵", "\U0001fae3", "\U0001fae4",
+               "\U0001fae5", "\u200d\u2194", *(chr(c) for c in range(0x1F550, 0x1F568))]
 GO_AHEAD = "mandar enviar seguir prosseguir continuar confirmar fazer".split()
 NEVER_A_NAME = """no nem sem se mas porém talvez acho quase exceto menos espera espere peraí aguarda aguarde
     segura calma deixa deixe cancele desmarque antes depois ainda outro outra outros outras errado errada troca

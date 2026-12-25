@@ -1,7 +1,7 @@
 """Whether the words of a yes are the yes, or part of another request. Internal.
 
-Every word of "confirma com a Ana", "a Ana confirma", "manda para a Ana" (over a removal) and "manda por
-email" is one a yes may have, and none of the four is a yes to what is held. The lists of
+Every word of "confirma com a Ana", "a Ana confirma", "manda para a Ana" (over a removal), "manda por
+email" and "ok, já já" is one a yes may have, and none of the five is a yes to what is held. The lists of
 :mod:`cogno_soma.holds._reading` say which WORDS there are; this module says what each one is tied to:
 
 * :func:`ties_another_thing` reads the words as they were typed, one beside the other. It needs nothing
@@ -17,7 +17,7 @@ import re
 import unicodedata
 from typing import Sequence
 
-from cogno_soma.holds._reading import plain
+from cogno_soma.holds._reading import AFFIRMATIVE_WORDS, plain
 
 #: The part of a word in the sentence. A verb is one of the first six.
 GO = "go"                  # "pode"
@@ -38,15 +38,29 @@ MOVING_WORDS = frozenset({"confirmado", "confirmada", "autorizado", "aceita", "a
                           "bora", "vamos", "prossiga", "prossegue", "siga", "seguir", "prosseguir",
                           "continuar", "fazer"})
 
-_PAIR_RE = re.compile(r"(?<![^\W_])([^\W_]+)(?=[^\w]*([^\W_]*))")
+_PAIR_RE = re.compile(r"(?<![^\W_])([^\W_]+)(?=([^\w]*)([^\W_]*))")
+_FOLDED_YES = frozenset(map(plain, AFFIRMATIVE_WORDS))
+#: "Já pode" and "já manda" give the word now; "já confirmo" says it comes in a while.
+_AFTER_ALREADY = frozenset({"pode", "manda", "sim"})
 
 
 def ties_another_thing(text: str) -> bool:
-    """Is a word of a yes tied, in ``text``, to one that makes it say something else? "Por" is, before
-    anything but "favor": a channel, a reason, a while ("por email", "por agora")."""
+    """Is a word of a yes tied, in ``text``, to one that makes it say something else?
+
+    * "por" before anything but "favor": a channel, a reason, a while ("por email", "por agora");
+    * "já" twice, or before a word that promises: "já já", "já confirmo"."""
     low = unicodedata.normalize("NFC", text.lower())
-    typed = [(plain(a), plain(b)) for a, b in _PAIR_RE.findall(low)]
-    return any(word == "por" and after != "favor" for word, after in typed)
+    typed = [(plain(a), gap, plain(b)) for a, gap, b in _PAIR_RE.findall(low)]
+    if sum(word == "ja" for word, _gap, _after in typed) > 1:
+        return True
+    for word, gap, after in typed:
+        if word == "por" and after != "favor":
+            return True
+        if gap.strip() or not after:
+            continue
+        if word == "ja" and after in _FOLDED_YES - _AFTER_ALREADY:
+            return True
+    return False
 
 
 def asks_another_thing(parts: "Sequence[str]", *, delivers: bool, to_somebody: bool) -> bool:

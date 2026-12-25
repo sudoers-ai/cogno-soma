@@ -270,7 +270,7 @@ def test_no_yes_releases_beside_a_mark_that_refuses_or_doubts():
                 assert not d.only_closed_words(text, {"sim", "yes"}) and not d.says_yes_somewhere(text)
                 assert d.has_affirmative(text) is (expected == d.HOLD_CARRY)
                 seen += 1
-    assert seen == 8 * 3 * (len(d.NEGATIVE_EMOJI) + len(d.DOUBT_EMOJI) + len(DOUBTS)) and len(d.DOUBT_EMOJI) == 50
+    assert seen == 8 * 3 * (len(d.NEGATIVE_EMOJI) + len(d.DOUBT_EMOJI) + len(DOUBTS)) and len(d.DOUBT_EMOJI) == 61
 
 
 @pytest.mark.parametrize("mark", ["👍🏽", "✅", "🙏", "😊", "😂", "❤️", "🎉", "!", "…", ":)", ";-)", "~"], ids=ascii)

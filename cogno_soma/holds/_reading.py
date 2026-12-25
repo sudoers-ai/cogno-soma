@@ -43,7 +43,10 @@ NEGATIVE_EMOJI = ("👎", "❌", "🚫", "⛔", "🛑", "✋", "🙅", "✖", "�
 #: Marks that say neither yes nor no: a doubt, a wait, another time, a face that is not one of yes. A
 #: message with one of them is no yes, and is no refusal either.
 DOUBT_EMOJI = ("🤔", "🤨", "🤷", "🤦", "😕", "🙁", "☹", "😟", "😬", "🙄", "😒", "😠", "😡", "🤬", "😤", "🤚",
-               "🖐", "❎", "⏸", "⏳", "⌛", "⏰", "⏱", "⏲", "🔟", "‽",
+               "🖐", "❎", "⏸", "⏳", "⌛", "⏰", "⏱", "⏲", "🔟", "‽", "🔜",
+               "😐", "😑", "😶", "🙃", "🧐", "😵",
+               "\U0001fae3", "\U0001fae4", "\U0001fae5",       # peeking, a crooked mouth, fading away
+               "\u200d\u2194",                                 # the face that shakes its head
                *map(chr, range(0x1F550, 0x1F568)))        # the clock faces
 #: The same said with characters: ":(", ":/", and a text struck out ("~sim~").
 _DOUBT_RE = re.compile(r"[:=;]['’\-]?[(/\\|]|~[^~\n\w]*\w[^~\n]*~")
