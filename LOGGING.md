@@ -40,10 +40,8 @@ This library follows the Cogno house rule: **libraries emit, the host configures
     `extra_pass_granted`;
   - bookkeeping that FAILED and was survived: `stage_stamp_failed`,
     `attempt_prompt_failed`, `ego_pass_record_failed`;
-  - a block of the context, or its record, that could not be made and was left out:
-    `context_block_unrecorded`, `context_block_record_failed`, `context_digests_failed`,
-    `context_section_failed`, `original_block_failed`, `name_question_unreadable`,
-    `name_question_choice_failed`, `link_ask_unreadable`.
+  - a record of the previous turn that could not be read, and counts as nothing:
+    `pending_ask_unread`, `previous_exchange_unread`.
 
 An ordinary turn logs nothing: no gate fired, nobody stopped it, the judge that was asked
 approved at once, and the reply did not end the turn as a clarification.
@@ -83,6 +81,8 @@ line carries a traceback.
 | `cogno_soma.dialogue.answer_cache` | `answer_cache_scope_refused` | WARNING | a lookup or a store with a tenant, a persona or an audience missing; nothing was read or written |
 | `cogno_soma.dialogue.answer_cache` | `answer_cache_hit_refused` (`reason=scope\|similarity\|empty`) | WARNING | the store returned an answer of another scope, less close than was asked, or with no text; the turn runs |
 | `cogno_soma.dialogue.consult` | `consult_undecided` (`error`) | WARNING | the host's decision of whom to consult raised; nobody is consulted |
+| `cogno_soma.dialogue.pending` | `pending_ask_unread` (`error`) | DEBUG | the turn's tool records could not be read; nothing is carried to the next turn |
+| `cogno_soma.dialogue.pending` | `previous_exchange_unread` (`error`) | DEBUG | the previous exchange could not be read; the message is no continuation |
 
 `turn_blocked` is emitted from two places, the PII gate and the scope guard, with the same
 fields. It has one row.

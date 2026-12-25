@@ -9,6 +9,7 @@ as a parameter:
 * ``satisfaction`` — when to ask "did this help?", and how to read the answer.
 * ``answer_cache`` — a repeated question answered from a stored reply.
 * ``consult`` — whether this turn asks a second agent before it answers.
+* ``pending`` — what the scope guard is told about the previous turn.
 
 None of them reads the environment, a clock or a store, except ``answer_cache`` through the store and
 the embedder it is handed.
