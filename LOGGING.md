@@ -140,6 +140,12 @@ line carries").
 - `cogno_soma.dialogue.domains`
 - `cogno_soma.dialogue.visit`
 - `cogno_soma.errors`
+- `cogno_soma.holds`
+- `cogno_soma.holds._reading`
+- `cogno_soma.holds.clock`
+- `cogno_soma.holds.decision`
+- `cogno_soma.holds.facts`
+- `cogno_soma.holds.immediacy`
 - `cogno_soma.hooks`
 - `cogno_soma.judge_shadow`
 - `cogno_soma.opening`

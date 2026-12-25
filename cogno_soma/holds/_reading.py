@@ -1,0 +1,141 @@
+"""How this package reads a short message, a held row and a stored instant. Internal."""
+
+from __future__ import annotations
+
+import math
+import re
+import unicodedata
+from typing import Any, Collection, Mapping, Optional, Sequence, TypeGuard
+
+from cogno_soma.holds.facts import FOUND, IN_DOUBT, NOT_FOUND, SearchName, Tokenizer
+
+#: The letters the lexicons of this package are written in. A letter outside it is read by none of
+#: them, so a message that has one says something nobody here understood.
+WORD_RE = re.compile(r"[a-zà-ÿ]+")
+#: A word of any script, as a person typed it.
+TYPED_WORD_RE = re.compile(r"[^\W_]+")
+TOOL_NAME_RE = re.compile(r"[a-z][a-z0-9_]{0,63}")
+PERSONA_ID_RE = re.compile(r"[A-Z][A-Z0-9_]{0,63}")
+NAME_MAX_CHARS = 120
+
+
+def words_of(text: str) -> "list[str]":
+    """The lower-cased words of ``text``, in the alphabet of the lexicons."""
+    return WORD_RE.findall(text.lower())
+
+
+def refusal_words(text: str) -> "set[str]":
+    """The words a refusal is looked for in: as typed, and with every accent composed. A keyboard
+    that sends "não" as "n", "a", a loose tilde and "o" still says no."""
+    return {*words_of(text), *words_of(unicodedata.normalize("NFC", text))}
+
+
+def has_question_mark(text: str) -> bool:
+    """Is there a question mark in ``text``, in any script or as an emoji?"""
+    return any("QUESTION" in unicodedata.name(ch, "") for ch in set(text))
+
+
+def has_number(text: str) -> bool:
+    """Is there a digit in ``text``, or any other character that stands for a number ("½", "③")?"""
+    return any(ch.isnumeric() for ch in set(text))
+
+
+def has_unread_letter(text: str) -> bool:
+    """Is there a letter the lexicons cannot read? ``WORD_RE`` skips it in silence, and "ok" followed
+    by a sentence in another script would be left as a bare "ok"."""
+    return any(ch.isalpha() and not WORD_RE.fullmatch(ch) for ch in set(text.lower()))
+
+
+def raw_parts(call: Any) -> "tuple[Any, Any]":
+    """The tool and the arguments of a held call, a stored row or the executor's own object, as they
+    are there."""
+    if isinstance(call, Mapping):
+        return call.get("tool"), call.get("arguments")
+    return getattr(call, "tool", None), getattr(call, "arguments", None)
+
+
+def call_parts(call: Any) -> "tuple[str, dict[str, Any]]":
+    """:func:`raw_parts` as a text and a dict, both empty when they are something else."""
+    tool, args = raw_parts(call)
+    return str(tool or ""), (dict(args) if isinstance(args, Mapping) else {})
+
+
+def held_rows(state: "Mapping[str, Any]") -> "list[Any]":
+    """The held calls of a session state. What is not a list holds nothing."""
+    held = state.get("held")
+    return list(held) if isinstance(held, (list, tuple)) else []
+
+
+def is_count(value: Any) -> "TypeGuard[int]":
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
+def instant(value: Any) -> "Optional[float]":
+    """``value`` as a point in time, or ``None``. NaN and infinity are not one."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    try:
+        number = float(value)
+    except OverflowError:
+        return None
+    return number if math.isfinite(number) else None
+
+
+def persona_of(value: Any, exempt: "Collection[str]") -> str:
+    """The persona id in its stored form, or ``""`` when it is unreadable or ``exempt``."""
+    pid = str(value or "").strip().upper()
+    return pid if PERSONA_ID_RE.fullmatch(pid) and pid not in exempt else ""
+
+
+def one_line(text: str) -> str:
+    return " ".join(text.split())
+
+
+def split(text: str, tokens: Tokenizer) -> "list[str]":
+    """The words ``tokens`` gives. A tokenizer that returns a text is broken: read letter by letter,
+    any message would be made of known words."""
+    words = tokens(text)
+    if isinstance(words, str):
+        raise TypeError("the tokenizer returned a text, not its words")
+    return list(words)
+
+
+def typed_words(raw: str, tokens: Tokenizer) -> "list[str]":
+    """The words of ``raw`` as ``tokens`` reads each of them, in order."""
+    return [w for w in (" ".join(split(m, tokens)) for m in TYPED_WORD_RE.findall(raw)) if w]
+
+
+def _loose(label: str) -> str:
+    return "".join(ch for ch in unicodedata.normalize("NFKD", one_line(label).casefold())
+                   if not unicodedata.combining(ch))
+
+
+def found_by_name(said: str, entries: "Sequence[tuple[str, str]]", *, query: str,
+                  search_name: "Optional[SearchName]") -> "tuple[str, str]":
+    """``(FOUND, id)``, ``(IN_DOUBT, "")`` or ``(NOT_FOUND, "")``.
+
+    With no ``search_name`` only the entry whose label is exactly what was ``said`` is found, and not
+    when another one differs from it by case or accents alone. Raises what ``search_name`` raises."""
+    if search_name is None:
+        same = [i for i, label in entries if one_line(label) == one_line(said)]
+        alike = [i for i, label in entries if _loose(label) == _loose(said)]
+        return (FOUND, same[0]) if same and len(alike) == 1 else (NOT_FOUND, "")
+    result = search_name(query, list(entries), said=said)
+    if result.outcome == NOT_FOUND:
+        return NOT_FOUND, ""
+    picked = getattr(result.chosen, "id", None)
+    if result.outcome == FOUND and picked in [i for i, _label in entries]:
+        return FOUND, str(picked)
+    return IN_DOUBT, ""
+
+
+def closed_names(raw: Any, *, max_names: int, min_names: int = 2) -> "list[str]":
+    """A list of names the contact was shown: one line each, bounded, distinct, ``min_names`` to
+    ``max_names`` of them, or ``[]``. A list with one bad row is no list: it is not the one they saw."""
+    out: "list[str]" = []
+    for item in raw if isinstance(raw, (list, tuple)) else ():
+        flat = one_line(item) if isinstance(item, str) else ""
+        if not flat or len(flat) > NAME_MAX_CHARS or flat in out or len(out) >= max_names:
+            return []
+        out.append(flat)
+    return out if len(out) >= max(min_names, 1) else []

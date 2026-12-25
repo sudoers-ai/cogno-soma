@@ -1,0 +1,686 @@
+"""What a turn does with the action an earlier turn left held.
+
+The confirmation gate held a call, the contact was asked, and now there is a message. It releases
+the call, keeps it open or drops it:
+
+* :data:`HOLD_RELEASE`: the message is the yes to THIS call. Execute it.
+* :data:`HOLD_CARRY`: the message is about something else. The proposal stays open, so the contact
+  may ask a side question and still say yes afterwards.
+* :data:`HOLD_DROP`: the proposal is dead. It was refused, answered with another value, or is too
+  old. :func:`hold_drop_reason` says which.
+
+**What a yes is.** A word of the lexicon somewhere in a sentence is not one ("manda" opens a new
+request as often as it answers an old one). Every word of the message has to be accounted for:
+
+* a bare yes (:func:`is_bare_affirmative`): only affirmatives and the words that come with them, at
+  most :data:`BARE_MAX_WORDS`;
+* or a whole message of a closed set (:data:`WHOLE_YES_PHRASES`), for the English and Spanish forms
+  that are other words in Portuguese;
+* or a yes that names what is held (:func:`restates_the_hold`): an affirmative first, a verb that
+  goes ahead with that kind of call, and an object that is the held one.
+
+One word outside those and the call is carried. So is a message with a question mark, with a number
+the held call does not have, or with a letter the lexicons cannot read.
+
+**What releases, by construction.** The one path to :data:`HOLD_RELEASE` asks for every host fact as
+a literal boolean (``fresh`` and ``reproposed`` ``True``, the others ``False``), for held rows that
+can be read, and for the yes above. An unknown fact, a rule that raises and an unreadable row all
+carry: nothing is executed and the contact is asked again.
+
+The lexicons are Portuguese, with the English and Spanish answers people give in a Portuguese
+conversation. They are language data and stay in it.
+
+No clock, no store, no environment: how old a hold may get is the caller's, and comes in as
+``fresh``.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from functools import cached_property
+from typing import Any, Callable, Collection, Mapping, Optional, Sequence
+
+from cogno_anima import metakeys as mk
+
+from cogno_soma.holds._reading import (TYPED_WORD_RE, call_parts, has_number, has_question_mark,
+                                       has_unread_letter, held_rows, is_count, raw_parts,
+                                       refusal_words, split, words_of)
+from cogno_soma.holds.facts import CallFacts, ClockReading, ClockSpans, Fold, Tokenizer
+from cogno_soma.holds.immediacy import overrides_the_schedule
+
+__all__ = [
+    "ACTION_VERBS", "AFFIRMATIVE_EMOJI", "AFFIRMATIVE_WORDS", "BARE_MAX_WORDS", "CANCEL", "CHARGE",
+    "DROP_COUNTER_HOUR", "DROP_COUNTER_NUMBER", "DROP_NEGATIVE", "DROP_NO_HOLD", "DROP_STALE",
+    "HELD_TURNS_KEY", "HELD_UNDELIVERED_KEY", "HOLD_CARRY", "HOLD_DROP", "HOLD_DROP_REASONS",
+    "HOLD_RELEASE", "HoldRules", "KINDS", "MAX_READ_CHARS", "NEGATION_ADVERBS", "NEGATIVE_EMOJI",
+    "NEGATIVE_WORDS", "RECORD", "REMOVE", "REPROPOSED_TURN_KEY", "RESTATED_MAX_WORDS", "SEND",
+    "WHOLE_NO_PHRASES", "WHOLE_YES_PHRASES", "clear_hold", "clock_hours", "confirm_stamp",
+    "decide_hold", "has_affirmative", "held_tool_names", "hold_drop_reason", "hold_refused",
+    "is_bare_affirmative", "is_decision", "is_negative", "is_whole_message", "live_hold",
+    "names_another_number", "names_another_time", "only_closed_words", "restates_the_hold",
+    "says_yes_somewhere", "says_yes_to", "whole_message_words", "without_the_clock"]
+
+# ── the lexicons ──────────────────────────────────────────────────────────────────────────────
+
+#: Words that say yes to a question. Broad, because people confirm casually, and safe to be broad
+#: because a word of it is a yes only when it is ALL the message says. Requests are left out on
+#: purpose ("quero", "agende", "por favor"): they would commit the old call over a new wish.
+AFFIRMATIVE_WORDS = frozenset({
+    "sim", "confirmo", "confirma", "confirmar", "confirmado", "confirmada", "pode", "isso", "claro",
+    "ok", "okay", "yes", "exato", "certeza", "positivo", "correto", "ta", "tá", "beleza", "blz",
+    "aceito", "aceitar", "combinado", "fechou", "fechado", "perfeito", "certo", "bora", "vamos",
+    "manda", "uhum", "aham", "aceita", "confirme", "prossiga", "prossegue", "siga", "autorizo",
+    "autoriza", "autorizado"})
+#: An emoji sent alone confirms too.
+AFFIRMATIVE_EMOJI = ("👍", "✅", "🆗", "👌", "🙏", "✔️", "☑️")
+#: Words that refuse. ANY of them, anywhere in the message, refuses.
+NEGATIVE_WORDS = frozenset({
+    "não", "nao", "recusar", "recuso", "recusa", "cancelar", "cancela", "cancelo", "nega", "negar",
+    "negativo", "jamais", "desmarcar", "desmarca"})
+NEGATIVE_EMOJI = ("👎", "❌", "🚫")
+#: The adverbs that turn a sentence round ("ok, mas não quero"). The verbs of
+#: :data:`NEGATIVE_WORDS` are not here: "sim, pode cancelar" says yes to a held cancellation.
+NEGATION_ADVERBS = frozenset({"não", "nao", "nunca", "jamais"})
+
+#: The English and Spanish answers, as a WHOLE message only. "no" is also the Portuguese "em + o"
+#: ("pode marcar no sábado") and "si" a pronoun ("guarde para si"), so neither can be a word of the
+#: lexicons above. A form outside the sets ("no, don't send it") is carried: nothing goes out.
+WHOLE_NO_PHRASES = frozenset({"no", "no gracias", "no thanks"})
+WHOLE_YES_PHRASES = frozenset({"sí", "si", "yes", "yes go ahead", "sí adelante", "si adelante"})
+
+#: The words a yes comes with, and that are not one by themselves.
+_YES_COMPANIONS = frozenset({"por", "favor", "obrigado", "obrigada", "então", "entao", "e", "é",
+                             "mesmo", "já", "ja", "ser", "agora"})
+#: "pode <verb>" with nothing after it: the go-ahead that names no object. The verbs are a closed
+#: set and never "any infinitive": "pode esquecer", "pode esperar" and "pode deixar" have the same
+#: form and mean no. They are generic, so they go ahead with whatever is held.
+_GO_AHEAD_BEFORE = frozenset({"pode", "podes", "podem"})
+_GO_AHEAD_VERBS = frozenset({"mandar", "enviar", "seguir", "prosseguir", "continuar", "confirmar",
+                             "fazer"})
+#: What ties an object to its verb, folded ("à" is "a"). DEFINITE determiners only: "manda UMA
+#: mensagem" opens another message, "manda A mensagem" is the one that is waiting.
+_OBJECT_LINKS = frozenset({"a", "o", "as", "os", "ao", "aos", "para", "pra", "pro", "de", "do", "da",
+                           "com", "essa", "esse", "esta", "este"})
+
+#: How many words a bare yes may have.
+BARE_MAX_WORDS = 4
+#: How many words a yes that restates the held object may have. The closed words are the guard;
+#: this bounds a message long enough to be something else.
+RESTATED_MAX_WORDS = 12
+#: How much of a message, and of one held argument, is read for a time of day. A longer message is
+#: never a yes.
+MAX_READ_CHARS = 4096
+
+# ── the kinds of held call ────────────────────────────────────────────────────────────────────
+
+SEND, RECORD, REMOVE, CANCEL, CHARGE = "send", "record", "remove", "cancel", "charge"
+KINDS = frozenset({SEND, RECORD, REMOVE, CANCEL, CHARGE})
+
+#: The verbs that NAME an action, and the kind of held call each one goes ahead with. None of them
+#: is a yes by the text alone: "pode gerar", said over a held message, is about something else.
+ACTION_VERBS: "Mapping[str, str]" = {
+    "registrar": RECORD, "lançar": RECORD, "apagar": REMOVE, "cancelar": CANCEL, "desmarcar": CANCEL,
+    "gerar": CHARGE}
+
+# ── the answers, and the keys of the session state ────────────────────────────────────────────
+
+HOLD_RELEASE = "release"
+HOLD_CARRY = "carry"
+HOLD_DROP = "drop"
+
+DROP_NO_HOLD = "no_hold"                # nothing was held
+DROP_STALE = "stale"                    # past the caller's clock, or past ``max_turns``
+DROP_NEGATIVE = "negative"              # the contact refused it
+DROP_COUNTER_HOUR = "counter_hour"      # an answer with a time the held call does not have
+DROP_COUNTER_NUMBER = "counter_number"  # a yes with a value no held argument has
+#: Closed, one per branch that drops.
+HOLD_DROP_REASONS = frozenset({DROP_NO_HOLD, DROP_STALE, DROP_NEGATIVE, DROP_COUNTER_HOUR,
+                               DROP_COUNTER_NUMBER})
+
+#: State: how many turns the hold has survived. Absent is zero.
+HELD_TURNS_KEY = "held_turns"
+#: State: the number of the turn whose reply last showed the proposal
+#: (:mod:`cogno_soma.holds.reproposal`).
+REPROPOSED_TURN_KEY = "held_reproposed_turn"
+#: State: the reply that carried the proposal never reached the contact. Whoever delivers writes it;
+#: read it as ``reproposed=False``.
+HELD_UNDELIVERED_KEY = "held_undelivered"
+
+
+@dataclass(frozen=True)
+class HoldRules:
+    """What one deployment declares, once, for every reading of a held call.
+
+    ``facts`` and ``clock_spans`` are described in :mod:`cogno_soma.holds.facts`. ``tokens`` splits a
+    text into the words names are compared by; ``fold`` folds a text for comparison.
+
+    ``max_turns`` is how many turns a proposal nobody answered may stay open. It has no default: a
+    hold with no end is committed one day by an "ok" that belongs to another conversation.
+
+    ``tool_kinds`` names the kind (:data:`KINDS`) of the tools that :data:`ACTION_VERBS` are for. A
+    tool that sends a text to a person is :data:`SEND` by its own declaration and is not listed. A
+    tool in neither is released by a yes that names no action, and by no action verb.
+
+    ``send_imperatives`` ("envie", "manda") and ``message_nouns`` ("mensagem", "aviso") are the forms
+    your agent's own proposals use for sending; they are read only when ONE message is held."""
+
+    facts: CallFacts
+    clock_spans: ClockSpans
+    tokens: Tokenizer
+    fold: Fold
+    max_turns: int
+    tool_kinds: "Mapping[str, str]"
+    send_imperatives: "Collection[str]"
+    message_nouns: "Collection[str]"
+
+    def __post_init__(self) -> None:
+        if not is_count(self.max_turns):
+            raise ValueError("max_turns must be a whole number of turns, zero or more")
+        if not set(self.tool_kinds.values()) <= KINDS:
+            raise ValueError("tool_kinds names a kind that is not one of KINDS")
+        if isinstance(self.send_imperatives, str) or isinstance(self.message_nouns, str):
+            raise ValueError("send_imperatives and message_nouns are collections of words")
+
+    def folded(self, words: "Collection[str]") -> "frozenset[str]":
+        return frozenset(t for w in words for t in split(w, self.tokens))
+
+    @cached_property
+    def _yes(self) -> "frozenset[str]":
+        return self.folded(AFFIRMATIVE_WORDS)
+
+    @cached_property
+    def _filler(self) -> "frozenset[str]":
+        return self.folded(_YES_COMPANIONS) | _OBJECT_LINKS
+
+    @cached_property
+    def _imperatives(self) -> "frozenset[str]":
+        return self.folded(self.send_imperatives)
+
+    @cached_property
+    def _nouns(self) -> "frozenset[str]":
+        return self.folded(self.message_nouns)
+
+    @cached_property
+    def _go_before(self) -> "frozenset[str]":
+        return self.folded(_GO_AHEAD_BEFORE)
+
+    @cached_property
+    def _go_verbs(self) -> "frozenset[str]":
+        return self.folded(_GO_AHEAD_VERBS)
+
+    @cached_property
+    def _action_verbs(self) -> "dict[str, str]":
+        return {t: kind for verb, kind in ACTION_VERBS.items() for t in split(verb, self.tokens)}
+
+    def kind_of(self, tool: str) -> str:
+        """The kind of a held tool: what it declares, else ``tool_kinds``, else ``""``."""
+        return SEND if self.facts.delivered_text(tool) else self.tool_kinds.get(tool, "")
+
+
+# ── reading a message ─────────────────────────────────────────────────────────────────────────
+
+_ASCII_QUESTION = "?"
+_DIGIT_RE = re.compile(r"\d")
+#: A number as a person types it and as an argument carries it: digits joined by the separators of a
+#: date, an amount or a version. Compared whole; "27/11" is not "27-11".
+_NUMBER_RE = re.compile(r"\d+(?:[./:,\-]\d+)*")
+#: A sign or a separator glued to the front of a number: "-50" and ".5" are not 50 and 5.
+_SIGNED_RE = re.compile(r"(?<!\w)[-\u2212+.,]\d")
+
+
+def whole_message_words(text: str) -> "Optional[str]":
+    """The words of ``text``, lower-cased and joined by one space, punctuation out, or ``None``
+    when it cannot be read as one whole answer: it asks, it has a number, or it has a letter the
+    lexicons do not read. Never raises."""
+    raw = str(text or "")
+    if has_question_mark(raw) or has_number(raw) or has_unread_letter(raw):
+        return None
+    return " ".join(words_of(raw))
+
+
+def is_whole_message(text: str, phrases: "Collection[str]") -> bool:
+    """Is ``text`` exactly one of ``phrases``, case and punctuation ignored?"""
+    return whole_message_words(text) in phrases
+
+
+def _is_whole_refusal(text: str) -> bool:
+    # Wider than :func:`is_whole_message` on purpose: beside a "no", a letter or a mark nobody can
+    # read is no reason to keep the proposal open.
+    return (_ASCII_QUESTION not in text and not _DIGIT_RE.search(text)
+            and " ".join(words_of(text)) in WHOLE_NO_PHRASES)
+
+
+def has_affirmative(text: str) -> bool:
+    """Is SOME word of ``text`` an affirmative, with no negation adverb in it? It says nothing about
+    the rest of the message, so it is never a confirmation by itself."""
+    raw = str(text or "")
+    if is_whole_message(raw, WHOLE_YES_PHRASES):
+        return True
+    if refusal_words(raw) & NEGATION_ADVERBS:
+        return False
+    return any(e in raw for e in AFFIRMATIVE_EMOJI) or bool(set(words_of(raw)) & AFFIRMATIVE_WORDS)
+
+
+def is_negative(text: str) -> bool:
+    """Is there a refusal in ``text``: a word of :data:`NEGATIVE_WORDS`, an emoji of
+    :data:`NEGATIVE_EMOJI`, or a whole message of :data:`WHOLE_NO_PHRASES`?"""
+    raw = str(text or "")
+    return (any(e in raw for e in NEGATIVE_EMOJI) or _is_whole_refusal(raw)
+            or bool(refusal_words(raw) & NEGATIVE_WORDS))
+
+
+def is_decision(text: str) -> bool:
+    """Is there a yes or a no in ``text``? For routing a reply to the executor, never for a release."""
+    return has_affirmative(text) or is_negative(text)
+
+
+def says_yes_somewhere(text: str) -> bool:
+    """:func:`has_affirmative`, and no question mark. The PRECONDITION of a reader that closes the
+    message with a word list of its own. Never a confirmation."""
+    return has_affirmative(text) and not has_question_mark(str(text or ""))
+
+
+def only_closed_words(text: str, lexicon: "Collection[str]", *,
+                      also: "Optional[Callable[[str], bool]]" = None, max_words: int = 0) -> bool:
+    """Is every word of ``text`` in ``lexicon``, or accepted by ``also``, and is nothing else in it?
+
+    ``False`` for a message that asks, that has a negation adverb, that has a letter the lexicons do
+    not read, or that has more than ``max_words`` words (zero: no bound on the count). A message with
+    no word at all is closed when it has an affirmative emoji. Numbers are the caller's to refuse. An
+    ``also`` that raises refuses."""
+    raw = str(text or "")
+    if has_question_mark(raw) or has_unread_letter(raw) or refusal_words(raw) & NEGATION_ADVERBS:
+        return False
+    words = words_of(raw)
+    if not words:
+        return any(e in raw for e in AFFIRMATIVE_EMOJI)
+    if max_words and len(words) > max_words:
+        return False
+    try:
+        return all(w in lexicon or (also is not None and bool(also(w))) for w in words)
+    except Exception:      # noqa: BLE001 — a word nobody could read is not a closed one
+        return False
+
+
+def is_bare_affirmative(text: str) -> bool:
+    """A yes and NOTHING else: "sim", "ok, obrigado", "pode mandar", "sim, por favor", an emoji.
+
+    Every word is an affirmative or a word that comes with one, there are at most
+    :data:`BARE_MAX_WORDS`, and at least one IS an affirmative. One go-ahead verb may close the
+    message after "pode". Any number refuses: it is a value, and the held call has its own."""
+    raw = str(text or "")
+    if has_number(raw):
+        return False
+    words = words_of(raw)
+    go_ahead = (words[-1] if len(words) >= 2 and words[-2] in _GO_AHEAD_BEFORE
+                and words[-1] in _GO_AHEAD_VERBS else "")
+    if not only_closed_words(raw, AFFIRMATIVE_WORDS | _YES_COMPANIONS | {go_ahead},
+                             max_words=BARE_MAX_WORDS):
+        return False
+    return (any(w in AFFIRMATIVE_WORDS for w in words)
+            or any(e in raw for e in AFFIRMATIVE_EMOJI))
+
+
+# ── the hour ──────────────────────────────────────────────────────────────────────────────────
+
+#: A time as people write it: "14:00", "14h", "14h30", "às 10". Narrow on purpose: a bare number is a
+#: price, a quantity or an age.
+_CLOCK_RE = re.compile(r"\b(\d{1,2})\s*(?:[:h]\s*\d{2}\b|h\b)|\b(?:às|as)\s+(\d{1,2})\b")
+#: The framing of a time: the preposition before it and the part of the day after it.
+_CLOCK_PREPOSITION_RE = re.compile(r"\b(?:às|as|das|dàs|até|ate|pelas|pras|at|around|ao|à)\s*$")
+_CLOCK_PERIOD_RE = re.compile(r"\s*(?:d[ae]\s+(?:tarde|noite|manhã|manha|madrugada)"
+                              r"|(?:of|in)\s+the\s+(?:afternoon|evening|night|morning))\b")
+#: The minute said after a whole hour: "às 3 e meia", "às 15 30". Closed.
+_SPOKEN_MINUTES = {"meia": 30, "quinze": 15, "dez": 10, "vinte": 20, "quarenta e cinco": 45,
+                   "15": 15, "30": 30}
+_SPOKEN_MINUTE_RE = re.compile(r"\s+(?:e\s+(quarenta\s+e\s+cinco|meia|quinze|dez|vinte|15|30)"
+                               r"|([0-5]\d))\b(?![:/.,]\d)")
+
+
+def clock_hours(text: str) -> "set[int]":
+    """The hours written in ``text``, as numbers and without the minutes."""
+    return {int(a or b) for a, b in _CLOCK_RE.findall(str(text or "").lower())}
+
+
+def _readings(t: ClockReading, minute: int) -> "frozenset[tuple[int, int]]":
+    if t.ambiguous:
+        return frozenset({(t.hour, minute), ((t.hour + 12) % 24, minute)})
+    return frozenset({(t.hour, minute)})
+
+
+def _spoken_minute(low: str, end: int, t: ClockReading) -> "tuple[int, int]":
+    """``(the minute of ``t``, where its text ends)``, with the spoken minute that follows it. Only a
+    whole hour takes one."""
+    m = _SPOKEN_MINUTE_RE.match(low, end) if t.minute == 0 else None
+    if m is None:
+        return t.minute, end
+    said = m.group(1)
+    return (_SPOKEN_MINUTES[" ".join(said.split())] if said else int(m.group(2))), m.end()
+
+
+def without_the_clock(text: str, *, clock_spans: ClockSpans) -> str:
+    """``text``, lower-cased, with every time of day blanked out, its preposition and its part of
+    the day with it: "sim, às 3 da tarde" leaves only the yes.
+
+    A text longer than :data:`MAX_READ_CHARS` comes back with its times in: it is no short answer."""
+    raw = str(text or "")
+    low = raw.lower()
+    if len(raw) > MAX_READ_CHARS or len(low) != len(raw):
+        return low
+    chars = list(low)
+    for start, end, t in clock_spans(raw):
+        before = _CLOCK_PREPOSITION_RE.search(low, 0, start)
+        end = _spoken_minute(low, end, t)[1]
+        after = _CLOCK_PERIOD_RE.match(low, end)
+        first, last = before.start() if before else start, after.end() if after else end
+        chars[first:last] = " " * (last - first)
+    return "".join(chars)
+
+
+def names_another_time(text: str, held: "Sequence[Any]", *, clock_spans: ClockSpans) -> bool:
+    """Does the message name a time of day the held call does not have?
+
+    "pode ser às 10" has an affirmative in it, and over a held 14:00 it asks for another hour. The
+    comparison is against the held arguments, so "sim, às 14h" still confirms by restating. Hour AND
+    minute: "15h30" is not a held 15:00.
+
+    The 12-hour ambiguity counts on the contact's side only: "às 3" confirms a held 15:00, and a "2h"
+    written inside a held text is never read as 14:00. A time the reader of ``clock_spans`` misses
+    is still looked for by its hour (:func:`clock_hours`).
+
+    A day named by a word ("pode ser amanhã") is not a time. It is no word of a yes either, so it
+    carries."""
+    raw = str(text or "")[:MAX_READ_CHARS]
+    low = raw.lower() if len(raw.lower()) == len(raw) else raw
+    said = {_readings(t, _spoken_minute(low, end, t)[0]) for _start, end, t in clock_spans(raw)}
+    leftover = clock_hours(without_the_clock(raw, clock_spans=clock_spans))
+    proposed = {(t.hour, t.minute) for call in held or () for value in call_parts(call)[1].values()
+                for _start, _end, t in clock_spans(str(value)[:MAX_READ_CHARS])}
+    return (any(not readings & proposed for readings in said)
+            or bool(leftover - {hour for hour, _minute in proposed}))
+
+
+# ── the other numbers ─────────────────────────────────────────────────────────────────────────
+
+def _held_numbers(held: "Sequence[Any]") -> "set[str]":
+    """Every number written in the arguments of the held calls."""
+    return {n for call in held or () for value in call_parts(call)[1].values()
+            for n in _NUMBER_RE.findall(str(value))}
+
+
+def _without_the_held_numbers(text: str, held: "Sequence[Any]") -> str:
+    """``text`` without its numbers when EVERY one of them is, whole and exactly, a number of the
+    held call. If one is not, none is taken out: a value restated in another spelling is a second
+    question, never a release."""
+    said = set(_NUMBER_RE.findall(text))
+    if _SIGNED_RE.search(text) or not said <= _held_numbers(held):
+        return text
+    return _NUMBER_RE.sub(" ", text)
+
+
+def _digit_groups(numbers: "Collection[str]") -> "set[int]":
+    """The values written in number tokens: "27/11" is {27, 11} and "09/07" is {9, 7}."""
+    out: "set[int]" = set()
+    for number in numbers:
+        for run in re.findall(r"\d+", number):
+            try:
+                out.add(int(run))
+            except ValueError:      # thousands of digits: not a value anybody compares
+                continue
+    return out
+
+
+def names_another_number(text: str, held: "Sequence[Any]") -> bool:
+    """Does the message ANSWER the proposal with a value the held call does not have?
+
+    "ok 27/11" over a held 12/11 asks for another date, and a proposal left open would be sent with
+    the old one by the next "sim". Three conditions: one of the digit groups is in no held argument;
+    the message has no "?"; and it opens with an affirmative or has no word at all. A message that
+    opens with anything else is about something else.
+
+    Another spelling of a value the hold has ("09/07" for ``2026-07-09``) is not this. Hand the text
+    in with its times already out (:func:`without_the_clock`): the hour has its own rule."""
+    raw = str(text or "")
+    said = _NUMBER_RE.findall(raw)
+    if _ASCII_QUESTION in raw:
+        return False
+    words = words_of(raw)
+    if words and words[0] not in AFFIRMATIVE_WORDS:
+        return False
+    return bool(_digit_groups(said) - _digit_groups(_held_numbers(held)))
+
+
+# ── the yes to what is held ───────────────────────────────────────────────────────────────────
+
+def _vocabulary(tool: str, args: "Mapping[str, Any]", rules: HoldRules) -> "frozenset[str]":
+    """The words that ARE the held object: the nouns of a message when the tool sends one, and the
+    words of its arguments. NEVER those of the text it delivers: a message that rearranges the held
+    text's own words can mean something else."""
+    text_arg = rules.facts.delivered_text(tool)
+    out: "set[str]" = set(rules._nouns) if text_arg else set()
+    for name, value in args.items():
+        if name == text_arg or value is None or isinstance(value, (Mapping, list, tuple, set, bool)):
+            continue
+        out.update(split(str(value), rules.tokens))
+    return frozenset(out)
+
+
+def restates_the_hold(text: str, held: "Sequence[Any]", *, rules: HoldRules) -> bool:
+    """A yes that NAMES what is held: "sim, pode mandar a mensagem ao <the held recipient>".
+
+    An affirmative first (or the imperative of sending, over one held message), and every other word
+    a word of a yes, a verb that goes ahead with what is held, a link, or a word of the held object.
+    At least one is a verb or an object: without it this is the bare yes. An action verb after "pode"
+    has to be of the kind of EVERY held call. The object, and the imperative, exist only with ONE
+    call held.
+
+    The numbers of the held call are taken out by the caller (:func:`says_yes_to`); one still in the
+    message refuses. Never raises: what cannot be read is not restated."""
+    try:
+        raw = str(text or "")
+        if (has_question_mark(raw) or has_number(raw) or refusal_words(raw) & NEGATION_ADVERBS
+                or not all(split(w, rules.tokens) for w in TYPED_WORD_RE.findall(raw))):
+            return False
+        words = split(raw, rules.tokens)
+        calls = [call_parts(c) for c in held or ()]
+        if (not calls or not all(tool for tool, _args in calls) or not words
+                or len(words) > RESTATED_MAX_WORDS):
+            return False
+        kinds = {rules.kind_of(tool) for tool, _args in calls}
+        one = calls[0] if len(calls) == 1 else None
+        imperatives = rules._imperatives if one is not None and kinds == {SEND} else frozenset()
+        vocabulary = _vocabulary(*one, rules) if one is not None else frozenset()
+        if words[0] not in rules._yes and words[0] not in imperatives:
+            return False
+        named = False
+        for before, word in zip(["", *words], words):
+            after_go = before in rules._go_before
+            if after_go and word in rules._action_verbs:
+                if kinds != {rules._action_verbs[word]}:
+                    return False                    # "pode gerar" over a held message
+                named = True
+            elif (after_go and word in rules._go_verbs) or word in imperatives:
+                named = True
+            elif word in rules._yes or word in rules._filler:
+                continue
+            elif word in vocabulary:
+                named = True
+            else:
+                return False                        # a word the held call does not have
+        return named
+    except Exception:      # noqa: BLE001 — see the docstring
+        return False
+
+
+def says_yes_to(text: str, held: "Sequence[Any]", *, rules: HoldRules) -> bool:
+    """Is ``text`` THE yes to what is held? With nothing held, only the bare forms can be.
+
+    The numbers of the held call are read out first, whole and exact ("ok 12/11" over a held 12/11).
+    What is left has to be a bare yes, a whole message of :data:`WHOLE_YES_PHRASES`, or a yes that
+    names what is held. Take the times out before asking (:func:`without_the_clock`), after
+    :func:`names_another_time` said there is no other. Never raises."""
+    try:
+        said = _without_the_held_numbers(str(text or ""), held)
+        return (is_bare_affirmative(said) or is_whole_message(said, WHOLE_YES_PHRASES)
+                or restates_the_hold(said, held, rules=rules))
+    except Exception:      # noqa: BLE001 — what cannot be read is not a yes
+        return False
+
+
+def _goes_ahead_with_the_refusal_verb(text: str, held: "Sequence[Any]", rules: HoldRules) -> bool:
+    """Is this message, which HAS a refusal word, the go-ahead to what is held? "sim, pode cancelar"
+    with a cancellation held is.
+
+    Only when every refusal word is an action verb right after "pode", no refusal emoji is there, no
+    other time is named, and the whole is the yes to what is held. Anything else is the refusal."""
+    try:
+        if any(e in text for e in NEGATIVE_EMOJI):
+            return False
+        words = words_of(text)
+        if not all(before in _GO_AHEAD_BEFORE and word in ACTION_VERBS
+                   for before, word in zip(["", *words], words) if word in NEGATIVE_WORDS):
+            return False
+        return (not names_another_time(text, held, clock_spans=rules.clock_spans)
+                and says_yes_to(without_the_clock(text, clock_spans=rules.clock_spans), held,
+                                rules=rules))
+    except Exception:      # noqa: BLE001 — an unreadable message with a refusal word refuses
+        return False
+
+
+# ── the decision ──────────────────────────────────────────────────────────────────────────────
+
+def _holds_something(state: "Mapping[str, Any]") -> bool:
+    return state.get("awaiting_confirmation") is True and bool(held_rows(state))
+
+
+def live_hold(state: "Optional[Mapping[str, Any]]", *, fresh: bool, max_turns: int) -> bool:
+    """Is there a proposal this turn could still answer? ``fresh`` is your clock's word, and only
+    ``True`` is it. A turn count that cannot be read is past the bound."""
+    if not isinstance(state, Mapping) or not _holds_something(state) or fresh is not True:
+        return False
+    turns = state.get(HELD_TURNS_KEY)
+    return turns is None or (is_count(turns) and turns <= max_turns)
+
+
+def _readable(held: "Sequence[Any]") -> bool:
+    """Has every held row a tool, and arguments that are a mapping or absent?"""
+    return all(isinstance(tool, str) and tool.strip() and (args is None or isinstance(args, Mapping))
+               for tool, args in map(raw_parts, held))
+
+
+def _step(state: "Optional[Mapping[str, Any]]", text: str, *, rules: HoldRules, fresh: bool,
+          proactive: bool, asks_persona: bool, other_target: bool,
+          reproposed: bool) -> "tuple[str, str]":
+    """THE decision, once: ``(verdict, reason)``. The order of the rules is written here and nowhere
+    else, so a reason can never describe a branch the verdict did not take."""
+    if not isinstance(state, Mapping) or not _holds_something(state):
+        return HOLD_DROP, DROP_NO_HOLD
+    if not live_hold(state, fresh=fresh, max_turns=rules.max_turns):
+        return HOLD_DROP, DROP_STALE
+    # On a turn the agent opened the text is the application's own: it answers nothing. A request for
+    # another persona is not an answer either, however many affirmatives it has.
+    if proactive or asks_persona:
+        return HOLD_CARRY, ""
+    said, held = text if isinstance(text, str) else "", held_rows(state)
+    if is_negative(said) and not _goes_ahead_with_the_refusal_verb(said, held, rules):
+        return HOLD_DROP, DROP_NEGATIVE
+    try:
+        return _answer(said, held, rules, releasable=(
+            proactive is False and asks_persona is False and other_target is False
+            and reproposed is True), other_target=other_target)
+    except Exception:      # noqa: BLE001 — a rule that raises releases nothing and refuses nothing
+        return HOLD_CARRY, ""
+
+
+def _answer(text: str, held: "list[Any]", rules: HoldRules, *, releasable: bool,
+            other_target: bool) -> "tuple[str, str]":
+    """The rest of :func:`_step`, over a live hold and a message that is no refusal."""
+    if names_another_time(text, held, clock_spans=rules.clock_spans):
+        return HOLD_DROP, DROP_COUNTER_HOUR
+    # The message is about somebody else. It neither releases nor refuses.
+    if other_target:
+        return HOLD_CARRY, ""
+    # "manda agora" over an action scheduled for later is not a yes to the schedule.
+    if overrides_the_schedule(text, held, facts=rules.facts, fold=rules.fold):
+        return HOLD_CARRY, ""
+    # A time still in the message is one the held call has, so it is read out: "sim, às 14h".
+    said = without_the_clock(text[:MAX_READ_CHARS], clock_spans=rules.clock_spans)
+    if names_another_number(said, held):
+        return HOLD_DROP, DROP_COUNTER_NUMBER
+    if (releasable and len(text) <= MAX_READ_CHARS and _readable(held)
+            and says_yes_to(said, held, rules=rules)):
+        return HOLD_RELEASE, ""
+    return HOLD_CARRY, ""
+
+
+def decide_hold(state: "Optional[Mapping[str, Any]]", text: str, *, rules: HoldRules, fresh: bool,
+                proactive: bool, asks_persona: bool, other_target: bool, reproposed: bool) -> str:
+    """:data:`HOLD_RELEASE`, :data:`HOLD_CARRY` or :data:`HOLD_DROP`, for this message over this
+    session state (``awaiting_confirmation``, ``held`` and :data:`HELD_TURNS_KEY`). Pure; never raises.
+
+    The five facts are yours to know, and none has a default, because forgetting one would answer it:
+
+    * ``fresh``: the hold is inside your clock;
+    * ``proactive``: the agent opened this turn, so ``text`` is not the contact's;
+    * ``asks_persona``: the contact asked for another persona;
+    * ``other_target``: the contact named somebody the held call is not for;
+    * ``reproposed``: the last thing the contact read from you showed this proposal
+      (:func:`cogno_soma.holds.reproposal.shown`). ``False`` holds the yes back: show the proposal
+      again, and the next yes commits it.
+
+    A release needs ``fresh`` and ``reproposed`` to be ``True`` and the other three ``False``. A value
+    that is not a boolean never releases. When a fact is expensive to know, ask first with the value
+    that would release, and again with the real one only if the answer was a release."""
+    return _step(state, text, rules=rules, fresh=fresh, proactive=proactive,
+                 asks_persona=asks_persona, other_target=other_target, reproposed=reproposed)[0]
+
+
+def hold_drop_reason(state: "Optional[Mapping[str, Any]]", text: str, *, rules: HoldRules,
+                     fresh: bool, proactive: bool, asks_persona: bool, other_target: bool,
+                     reproposed: bool) -> str:
+    """WHY :func:`decide_hold` drops, a value of :data:`HOLD_DROP_REASONS`, or ``""`` when it does
+    not. The same call, never a second reading. It carries no text, so it can be logged."""
+    return _step(state, text, rules=rules, fresh=fresh, proactive=proactive,
+                 asks_persona=asks_persona, other_target=other_target, reproposed=reproposed)[1]
+
+
+def hold_refused(state: "Optional[Mapping[str, Any]]", text: str, *, rules: HoldRules, fresh: bool,
+                 proactive: bool, asks_persona: bool) -> bool:
+    """Did the contact REFUSE a live proposal on this turn? Of the ways a hold is dropped, the one
+    that is a decision of theirs about what they were looking at."""
+    return _step(state, text, rules=rules, fresh=fresh, proactive=proactive,
+                 asks_persona=asks_persona, other_target=False,
+                 reproposed=False)[1] == DROP_NEGATIVE
+
+
+# ── what a turn leaves behind ─────────────────────────────────────────────────────────────────
+
+def clear_hold(state: "Mapping[str, Any]") -> "dict[str, Any]":
+    """A copy of ``state`` with the proposal consumed. Save it on EVERY exit of a turn that released
+    a hold, the failed ones too: a state that still holds a call that ran would run it again."""
+    out = {k: v for k, v in state.items()
+           if k not in (HELD_TURNS_KEY, REPROPOSED_TURN_KEY, HELD_UNDELIVERED_KEY)}
+    return {**out, "awaiting_confirmation": False, "held": []}
+
+
+def confirm_stamp(held: "Sequence[Any]") -> "dict[str, Any]":
+    """The metadata of the turn that executes a released hold: the held calls, and their tools.
+
+    ``mk.EGO_CONFIRMED`` gets the NAMES, never ``True``. ``True`` opens the gate to every tool for the
+    whole turn, and a turn may run the executor more than once: a second attempt would repeat the
+    write, or make one the contact never saw. A row without a readable tool is left out of both."""
+    rows = [row for row in held or () if isinstance(row, Mapping) and _readable([row])]
+    return {mk.EGO_CONFIRMED: sorted({str(row["tool"]) for row in rows}),
+            mk.EGO_CONFIRMED_CALLS: rows}
+
+
+_LOG_NAME_RE = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,63}")
+
+
+def held_tool_names(held: Any) -> str:
+    """The held tools' names for a log line: sorted, comma-joined, plain identifiers only, ``-``
+    when there is none. Never an argument: the arguments are the contact's data."""
+    names = {tool for call in (held if isinstance(held, (list, tuple)) else ())
+             if isinstance(tool := raw_parts(call)[0], str) and _LOG_NAME_RE.fullmatch(tool)}
+    return ",".join(sorted(names)) or "-"
