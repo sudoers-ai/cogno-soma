@@ -76,6 +76,7 @@ fields. It has one row.
 - `cogno_soma.hooks`
 - `cogno_soma.opening`
 - `cogno_soma.session`
+- `cogno_soma.session_state`
 - `cogno_soma.stages`
 - `cogno_soma.trace_cuts`
 

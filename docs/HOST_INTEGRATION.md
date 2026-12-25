@@ -56,6 +56,46 @@ before the current turn. Both are exported from `cogno_soma` and are the default
 whether its row is still in the window — never a copy of the numbers, and never the old private
 `_DEFAULT_BURST_GAP_SECONDS` (kept as an alias, so nothing breaks).
 
+**Asking the saved state a question.** `cogno_soma.session_state` reads and rewrites that dict
+without a runner, so the host does not index its shape by hand. `state` is always what `.state`
+returned, not the larger record you may keep it inside.
+
+| function | answer | nothing readable |
+|---|---|---|
+| `transcript_rows(state)` | `[(user text, reply, epoch seconds)]`, oldest first; a damaged row keeps its place as empty texts | `[]` |
+| `contact_lines(state)` | what the contact wrote, never a reply, blanks left out | `()` |
+| `last_reply(state)` | the reply of the last exchange (`""` when that turn said nothing) | `None` |
+| `turn_number(state)` | the number of the last turn | `None`; with `strict=True`, only where there is no counter |
+| `id_state(state)` | what the ID left for the next turn, as a deep copy | `{}` |
+| `replace_last_reply(state, said, shipped)` | IN PLACE: the last reply becomes what the contact read, only when it equals `said`; says whether it did | `False` |
+| `without_conversation(state)` | a copy with no transcript and no rewrites; the carry and the counter stay | `None` |
+| `with_conversation(state, earlier)` | a copy with the lines of `earlier` in front, cut to the window | `None` |
+| `append_exchange(state, user, reply, at)` | `(copy with one more exchange, its turn number)`, for words delivered outside of a turn (`user=""`) | raises |
+
+The two that cut use `CONTEXT_WINDOW_EXCHANGES`. A runner built with another `max_history` has
+another window.
+
+`None` from `turn_number` covers two cases: a state with no counter, and a counter that is there and
+is no count (a text, a negative number). `turn_number(state, strict=True)` tells them apart. It
+returns `None` for the first and raises `ValueError` on the second.
+
+**Not every hand-written read is one of these.** Three kinds keep code of their own, because the
+accessor would answer something else:
+
+- **A read that makes the number of the NEXT turn out of a counter it converts**, in the form
+  `int(raw or 0) + 1`. It takes the text `"5"` for five, where `turn_number` says `None`, and
+  `(turn_number(state) or 0) + 1` is then 1: the session starts again, and so does everything
+  numbered by turn. Keep the conversion, or read with `strict=True` and decide what an unreadable
+  counter means to you.
+- **A read of the state a turn has JUST produced**, where a missing counter is a defect. Index it
+  (`state["turn_number"]`), so that it fails there and is not saved as "no turns yet".
+- **A write on another part of the conversation**: one that empties only the reply of the last
+  exchange, one that empties the transcript and keeps the rewrites, or one that joins two versions
+  of the SAME turn. `without_conversation` takes out both lists, and `with_conversation` puts the
+  lines of an EARLIER state in front.
+
+A read that compares the last reply with a text, or measures it, writes `last_reply(state) or ""`.
+
 **The context has two authors, and `run(split_context=True)` hands it over by PROVENANCE.** The
 runner composes a `[SOURCES]` instruction (this library's own text) and up to four layers other
 people wrote: `[RECENT CONVERSATION]`, `[EARLIER CONTEXT]`, `[MEMORIES]`, `[KNOWLEDGE GRAPH]`.

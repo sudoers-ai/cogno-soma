@@ -12,6 +12,15 @@
     plain links have all run when the call returns.
   - `StopPipeline` goes through, and the links after it do not run. A name that is not a hook
     point is a `ValueError`.
+- **`cogno_soma.session_state`** — accessors over the plain dict `SessionRunner.state` exports,
+  for a host that has a question for it between turns, or a row to write.
+  - Readers `transcript_rows`, `contact_lines`, `last_reply`, `turn_number` and `id_state`. A
+    missing, empty or damaged state reads as "nothing there"; none of them raises.
+    `turn_number(state, strict=True)` tells a counter that is absent (`None`) from one that cannot
+    be read (`ValueError`).
+  - Writers `replace_last_reply` (in place), `without_conversation`, `with_conversation` and
+    `append_exchange` (copies). `append_exchange` raises on a state it cannot read: saving over it
+    would start a new session on top of a damaged one.
 
 ## 0.1.7 — 2026-12-22 — one more executor pass for a rejected conversational turn
 

@@ -109,6 +109,12 @@ before the turn. Both are exported from `cogno_soma` and are the defaults of
 `SessionRunner(max_history=, burst_gap_seconds=)`, so a host that writes rows into the
 transcript itself reads them instead of copying the numbers (#56; `docs/HOST_INTEGRATION.md` §2).
 
+Between turns, `cogno_soma.session_state` answers questions about that saved dict without a runner
+(`transcript_rows`, `contact_lines`, `last_reply`, `turn_number`, `id_state`) and makes the few
+writes a host needs on it (`replace_last_reply`, `append_exchange`, `without_conversation` /
+`with_conversation`). A missing or damaged state reads as "nothing there"
+(`docs/HOST_INTEGRATION.md` §2).
+
 `run(..., split_context=True)` hands the composed context over by PROVENANCE, on two carriers.
 `ego_context` keeps the `[SOURCES]` instruction (this library's own text). `ego_context_untrusted`
 gets the layers other people wrote: the conversation, the earlier-session summary, the memories and
