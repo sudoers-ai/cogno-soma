@@ -3,7 +3,7 @@
 This library follows the Cogno house rule: **libraries emit, the host configures.**
 
 - These modules log: `cogno_soma.pipeline`, `cogno_soma.nets`, `cogno_soma.degradations` and, in
-  `cogno_soma.blocks`, the module `inventory`. Each takes its
+  `cogno_soma.blocks`, the modules `inventory` and `original`. Each takes its
   logger from `logging.getLogger(__name__)` and emits lazy `key=value` messages. The library
   installs **no** handlers/formatters and never calls `basicConfig`.
 - The host attaches its handler and sets the level per package, e.g.
@@ -33,7 +33,7 @@ This library follows the Cogno house rule: **libraries emit, the host configures
     `attempt_prompt_failed`, `ego_pass_record_failed`;
   - a block of the context, or its record, that could not be made and was left out:
     `context_block_unrecorded`, `context_block_record_failed`, `context_digests_failed`,
-    `context_section_failed`.
+    `context_section_failed`, `original_block_failed`.
 
 An ordinary turn logs nothing: no gate fired, nobody stopped it, the judge that was asked
 approved at once, and the reply did not end the turn as a clarification.
@@ -71,6 +71,7 @@ line carries a traceback.
 | `cogno_soma.blocks.inventory` | `context_block_record_failed` (`error`) | DEBUG | recording a block raised and was swallowed; the block is in the context |
 | `cogno_soma.blocks.inventory` | `context_digests_failed` (`error`) | DEBUG | the held calls could not be read; the turn has no digest |
 | `cogno_soma.blocks.inventory` | `context_section_failed` (`error`) | DEBUG | the trace section of the context could not be built; the trace goes without it |
+| `cogno_soma.blocks.original` | `original_block_failed` (`error`) | DEBUG | the templates on offer could not be read; the turn has no such block |
 
 `turn_blocked` is emitted from two places, the PII gate and the scope guard, with the same
 fields. It has one row.
