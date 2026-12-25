@@ -29,9 +29,10 @@ a message, or in another argument, is somebody else. A time or a value is the ca
 IS one; written in the text it delivers, it counts only for a call that has none.
 
 **What releases, by construction.** The one path to :data:`HOLD_RELEASE` asks for every host fact as
-a literal boolean (``fresh`` and ``reproposed`` ``True``, the others ``False``), for held rows that
-can be read, and for the yes above. An unknown fact, a rule that raises and an unreadable row all
-carry: nothing is executed and the contact is asked again.
+a literal boolean (``fresh`` and ``reproposed`` ``True``, the others ``False``), for held rows with
+a tool and a mapping of arguments, and for the yes above. An unknown fact, a rule that raises and an
+unreadable row all carry: nothing is executed and the contact is asked again. The row leaves a log
+line, because a yes to it can never release.
 
 The lexicons are Portuguese, with the English and Spanish answers people give in a Portuguese
 conversation. They are language data and stay in it.
@@ -42,6 +43,7 @@ No clock, no store, no environment: how old a hold may get is the caller's, and 
 
 from __future__ import annotations
 
+import logging
 import re
 from dataclasses import dataclass, field
 from functools import cached_property
@@ -69,6 +71,8 @@ __all__ = [
     "is_bare_affirmative", "is_decision", "is_negative", "is_whole_message", "live_hold",
     "names_another_number", "names_another_time", "only_closed_words", "restates_the_hold",
     "says_yes_somewhere", "says_yes_to", "whole_message_words", "without_the_clock"]
+
+logger = logging.getLogger(__name__)
 
 # ── the lexicons ──────────────────────────────────────────────────────────────────────────────
 
@@ -639,10 +643,16 @@ def live_hold(state: "Optional[Mapping[str, Any]]", *, fresh: bool, max_turns: i
     return turns is None or (is_count(turns) and turns <= max_turns)
 
 
-def _readable(held: "Sequence[Any]") -> bool:
-    """Has every held row a tool, and arguments that are a mapping or absent?"""
-    return all(isinstance(tool, str) and tool.strip() and (args is None or isinstance(args, Mapping))
-               for tool, args in map(raw_parts, held))
+def _unreadable(held: "Sequence[Any]") -> str:
+    """The CLASS of what the first unreadable row has in the place of its tool or its arguments, or
+    ``""``. A row with no arguments is one: nobody knows what it would do. A call that takes none has an
+    empty mapping."""
+    for tool, args in map(raw_parts, held):
+        if not isinstance(tool, str) or not tool.strip():
+            return type(tool).__name__
+        if not isinstance(args, Mapping):
+            return type(args).__name__
+    return ""
 
 
 def _step(state: "Optional[Mapping[str, Any]]", text: str, *, rules: HoldRules, fresh: bool,
@@ -685,10 +695,12 @@ def _answer(text: str, held: "list[Any]", rules: HoldRules, *, releasable: bool,
     # "Claro, agora" with an action scheduled for later is not a yes to the schedule.
     if overrides_the_schedule(text, held, facts=rules.facts, fold=rules.fold):
         return HOLD_CARRY, ""
-    if (releasable and len(text) <= MAX_READ_CHARS and _readable(held)
-            and says_yes_to(said, held, rules=rules)):
-        return HOLD_RELEASE, ""
-    return HOLD_CARRY, ""
+    if not releasable or len(text) > MAX_READ_CHARS or not says_yes_to(said, held, rules=rules):
+        return HOLD_CARRY, ""
+    if unreadable := _unreadable(held):
+        logger.warning("hold_row_unreadable found=%s tools=%s", unreadable, held_tool_names(held))
+        return HOLD_CARRY, ""
+    return HOLD_RELEASE, ""
 
 
 def decide_hold(state: "Optional[Mapping[str, Any]]", text: str, *, rules: HoldRules, fresh: bool,
@@ -746,8 +758,9 @@ def confirm_stamp(held: "Sequence[Any]") -> "dict[str, Any]":
 
     ``mk.EGO_CONFIRMED`` gets the NAMES, never ``True``. ``True`` opens the gate to every tool for the
     whole turn, and a turn may run the executor more than once: a second attempt would repeat the
-    write, or make one the contact never saw. A row without a readable tool is left out of both."""
-    rows = [row for row in held or () if isinstance(row, Mapping) and _readable([row])]
+    write, or make one the contact never saw. A row without a readable tool, or without a mapping of
+    arguments, is left out of both."""
+    rows = [row for row in held or () if isinstance(row, Mapping) and not _unreadable([row])]
     return {mk.EGO_CONFIRMED: sorted({str(row["tool"]) for row in rows}),
             mk.EGO_CONFIRMED_CALLS: rows}
 

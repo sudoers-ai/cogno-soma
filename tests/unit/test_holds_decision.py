@@ -120,21 +120,30 @@ def test_how_many_turns_a_hold_lives(turns, live):
     assert step("sim", st=st) == (d.HOLD_RELEASE if live else d.DROP_STALE)
 
 
-@pytest.mark.parametrize("row", [call(""), call("  "), {"tool": None, "arguments": {}}, {"tool": 5},
-                                 {"tool": "post", "arguments": "x"}, {"tool": "post", "arguments": [1]},
-                                 "post", None],
-                         ids=["empty", "blank", "no-tool", "number", "text", "list", "string", "none"])
-def test_a_row_that_cannot_be_read_is_never_released(row):
-    assert step("sim", row) == d.HOLD_CARRY
-    assert step("sim", POST, row) == d.HOLD_CARRY
-    assert step("não", row) == d.DROP_NEGATIVE
+@pytest.mark.parametrize("row, found", [
+    (call(""), "str"), (call("  "), "str"), ({"tool": None, "arguments": {}}, "NoneType"),
+    ({"tool": 5, "arguments": {}}, "int"), ({"tool": "post", "arguments": "Bia"}, "str"),
+    ({"tool": "post", "arguments": [1]}, "list"), ({"tool": "post"}, "NoneType"),
+    ({"tool": "post", "arguments": None}, "NoneType"), (SimpleNamespace(tool="post"), "NoneType"),
+    ("post", "NoneType"), (None, "NoneType")],
+    ids=["empty", "blank", "no-tool", "number", "text", "list", "absent", "null", "object", "string", "none"])
+def test_a_row_that_cannot_be_read_is_never_released(row, found, caplog):
+    for rows in ((row,), (POST, row), (row, POST)):
+        for text in ("sim", "sim, pode mandar", "👍"):
+            assert d.decide_hold(state(*rows), text, rules=RULES, **LIVE) == d.HOLD_CARRY
+            [line] = [r for r in caplog.records if r.name == "cogno_soma.holds.decision"]
+            assert (line.levelname, line.message.split()[:2]) == (
+                "WARNING", ["hold_row_unreadable", f"found={found}"]) and "Bia" not in line.message
+            caplog.clear()
+    assert step("não", row) == d.DROP_NEGATIVE and step("qual é o preço", row) == d.HOLD_CARRY
+    assert not caplog.records
+    assert step("sim", {"tool": "ping", "arguments": {}}) == d.HOLD_RELEASE and not caplog.records
 
 
 def test_the_executors_own_objects_are_read_like_rows():
     held = SimpleNamespace(tool="post", arguments=POST["arguments"])
     assert step("sim, às 14h", held) == d.HOLD_RELEASE
     assert step("sim, às 15h", held) == d.DROP_COUNTER_HOUR
-    assert step("sim", {"tool": "ping"}) == d.HOLD_RELEASE
 
 
 # ── what is not a yes ─────────────────────────────────────────────────────────────────────────
@@ -581,9 +590,9 @@ def test_a_consumed_hold_leaves_nothing_to_run_again():
 
 
 def test_the_confirmation_names_the_calls_and_never_the_whole_turn():
-    stamp = d.confirm_stamp([POST, call("earn", amount=1), POST, call(""), "post", {"tool": "ping"}])
-    assert stamp == {mk.EGO_CONFIRMED: ["earn", "ping", "post"],
-                     mk.EGO_CONFIRMED_CALLS: [POST, call("earn", amount=1), POST, {"tool": "ping"}]}
+    stamp = d.confirm_stamp([POST, call("earn", amount=1), POST, call(""), "post", {"tool": "ping"}, call("ring")])
+    assert stamp == {mk.EGO_CONFIRMED: ["earn", "post", "ring"],
+                     mk.EGO_CONFIRMED_CALLS: [POST, call("earn", amount=1), POST, call("ring")]}
     unread = [{"tool": 5}, SimpleNamespace(tool="post", arguments={}), None]
     assert d.confirm_stamp(unread) == d.confirm_stamp(None) == d.confirm_stamp([])
     assert d.confirm_stamp([]) == {mk.EGO_CONFIRMED: [], mk.EGO_CONFIRMED_CALLS: []}

@@ -42,6 +42,7 @@ This library follows the Cogno house rule: **libraries emit, the host configures
   - `cogno_soma.dialogue.continuation`: `scope_override_failed`.
 
   A third family is a rule of `cogno_soma.holds` that CHANGED the reply, or could not run:
+  - `cogno_soma.holds.decision`: `hold_row_unreadable`.
   - `cogno_soma.holds.nothing_held`: `nothing_held_net`.
   - `cogno_soma.holds.after_failure`: `confirm_after_failure_net`,
     `confirm_after_failure_revoice_failed`.
@@ -124,6 +125,7 @@ line carries a traceback.
 | `cogno_soma.blocks.waived` | `link_ask_state_damaged` (`found`) | WARNING | the stored ask for a link has no moment, or no text; there is no pending ask |
 | `cogno_soma.blocks.waived` | `requester_turns_damaged` (`found`) | WARNING | the transcript is there and is not one; no turn of the contact is read |
 | `cogno_soma.blocks.arc` | `arc_state_damaged` (`part`, `found`) | WARNING | a part of the stored state of an arc is not what it should be; that part starts again |
+| `cogno_soma.holds.decision` | `hold_row_unreadable` (`found`, `tools`) | WARNING | the contact said yes to a hold with a row that has no tool or no mapping of arguments: nothing is released, and no yes ever will; `found` is the CLASS of what is there, `tools` the names that can be read |
 | `cogno_soma.holds.nothing_held` | `nothing_held_net` (`rule=confirmation_without_hold`) | WARNING | the voice asked for a confirmation nothing was waiting for, and the reply was replaced by the application's sentence |
 | `cogno_soma.holds.after_failure` | `confirm_after_failure_net` (`step=revoice\|stripped`) | WARNING | the voice asked for a confirmation over an action that failed: it ran a second time (`revoice`), or the question was cut out of the reply (`stripped`) |
 | `cogno_soma.holds.after_failure` | `confirm_after_failure_revoice_failed` (`error`) | WARNING | the second voice raised, and the first reply goes out without its question; `error` is the CLASS of the exception |
@@ -163,7 +165,6 @@ line carries").
 - `cogno_soma.holds.choice`
 - `cogno_soma.holds.clock`
 - `cogno_soma.holds.date_resume`
-- `cogno_soma.holds.decision`
 - `cogno_soma.holds.facts`
 - `cogno_soma.holds.immediacy`
 - `cogno_soma.holds.short_reply`
