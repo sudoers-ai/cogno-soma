@@ -10,6 +10,7 @@ as a parameter:
 * ``answer_cache`` — a repeated question answered from a stored reply.
 * ``consult`` — whether this turn asks a second agent before it answers.
 * ``pending`` — what the scope guard is told about the previous turn.
+* ``continuation`` — which blocks of the scope guard may be lifted, and the record of each.
 
 None of them reads the environment, a clock or a store, except ``answer_cache`` through the store and
 the embedder it is handed.

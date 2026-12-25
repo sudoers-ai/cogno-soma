@@ -31,8 +31,9 @@ This library follows the Cogno house rule: **libraries emit, the host configures
   - `cogno_soma.dialogue.answer_cache`: `answer_cache_failed`, `answer_cache_scope_refused`,
     `answer_cache_hit_refused`.
   - `cogno_soma.dialogue.consult`: `consult_undecided`.
-- **INFO** — one line, and it is rare: `scope_block_lifted`. The scope guard refused
-  the turn and the turn went on anyway, which a host wants to count.
+  - `cogno_soma.dialogue.continuation`: `scope_override_failed`.
+- **INFO** — two lines, and both are rare: `scope_block_lifted` and `scope_block_overridden`.
+  The scope guard refused the turn and the turn went on anyway, which a host wants to count.
 - **DEBUG** — everything else, in four families:
   - how a turn ENDED when it did not simply complete: `turn_blocked`, `turn_exhausted`,
     `turn_handoff`, `turn_clarify`, `turn_stopped`;
@@ -83,6 +84,8 @@ line carries a traceback.
 | `cogno_soma.dialogue.consult` | `consult_undecided` (`error`) | WARNING | the host's decision of whom to consult raised; nobody is consulted |
 | `cogno_soma.dialogue.pending` | `pending_ask_unread` (`error`) | DEBUG | the turn's tool records could not be read; nothing is carried to the next turn |
 | `cogno_soma.dialogue.pending` | `previous_exchange_unread` (`error`) | DEBUG | the previous exchange could not be read; the message is no continuation |
+| `cogno_soma.dialogue.continuation` | `scope_block_overridden` (`reason=team_continuation\|admin_private\|system_action_question`) | INFO | the scope guard blocked, a rule the host armed lifted the block, and the turn goes on |
+| `cogno_soma.dialogue.continuation` | `scope_override_failed` (`error`) | WARNING | looking for a rule that lifts the block, or recording it, raised; the guard's verdict stands |
 
 `turn_blocked` is emitted from two places, the PII gate and the scope guard, with the same
 fields. It has one row.
