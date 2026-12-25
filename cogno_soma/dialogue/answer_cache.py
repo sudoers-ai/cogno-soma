@@ -37,8 +37,8 @@ questions are: "room for 2 students" is as close as it gets to "room for 3 stude
 
 **What is stored.** Only a turn that did nothing and says nothing of a person. :func:`safe_to_store`
 refuses a turn that wrote (on ANY attempt of the correction loop, not only on the one that survived),
-that holds something for confirmation, that was blocked, or that carries one of the host's
-``forbidden_keys``. It refuses one that called a tool, on any attempt, unless the host lists that tool
+that holds something for confirmation, that was blocked, not approved, cut short or handed to a person,
+or that carries one of the host's ``forbidden_keys``. It refuses one that called a tool, on any attempt, unless the host lists that tool
 in ``cacheable_tools`` and the call worked: what a tool reads is a balance or somebody's appointments
 until the host says that it is not. It refuses personal data, in the reply or in the question
 (:func:`has_personal_data`), and a reply that says "today", "in 40 minutes" or "until six"
@@ -195,7 +195,8 @@ class AnswerStore(Protocol):
 
     async def put(self, scope: str, question: str, *, response: str, stored_at: float,
                   delivery: "Optional[Mapping[str, Any]]" = None) -> None:
-        """Record an answer. The same question is refreshed in place, ``stored_at`` included."""
+        """Record an answer. The same question is refreshed in place, ``stored_at`` included. The keys of
+        ``delivery`` are fields of :class:`AnswerHit`: ``voice_gender``, ``text_only``, ``language``."""
 
     async def invalidate(self, prefix: str) -> None:
         """Forget every entry whose scope starts with ``prefix``, which is compared as it is: no
@@ -224,9 +225,7 @@ class InMemoryAnswerStore:
         self._by_scope[scope] = answers
         said = answers.pop(question, None) or AnswerHit(response=response, question=question, scope=scope)
         if delivery:          # a refresh that brings none keeps the delivery already there
-            said = replace(said, voice_gender=_text(delivery.get("voice_gender")),
-                           text_only=bool(delivery.get("text_only")),
-                           language=_text(delivery.get("language")))
+            said = replace(said, **delivery)
         answers[question] = replace(said, response=response, stored_at=stored_at)
         if len(answers) > self._max:
             del answers[next(iter(answers))]
@@ -503,6 +502,11 @@ def safe_to_store(ctx: PipelineContext, *, forbidden_keys: "Collection[str]",
     result = ctx.superego_result
     if result is None or not _text(result.response).strip() or result.blocked is not False:
         return False
+    if result.approved is not True or ctx.needs_handoff is not False:
+        return False
+    if any(ran is not None and getattr(ran, "interrupted", None) is not False
+           for ran in (ctx.ego_result, ctx.consult_result)):
+        return False
     if ctx.stop_reason not in (None, "", "completed") or committed_this_turn(ctx):
         return False
     # The proposal lives in the state this turn writes. Said again by a turn that writes none, it
@@ -529,6 +533,14 @@ def _called_only(ctx: PipelineContext, listed: "frozenset[str]") -> bool:
         return all(call.tool in listed and call.ok is True for call in calls)
     except Exception:      # noqa: BLE001 - a record that cannot be read allows nothing
         return False
+
+
+_DELIVERY: "dict[str, type]" = {"voice_gender": str, "text_only": bool, "language": str}
+
+
+def _can_be_delivered(delivery: Any) -> bool:
+    return isinstance(delivery, Mapping) and all(
+        isinstance(value, _DELIVERY.get(part, ())) for part, value in delivery.items())
 
 
 class AnswerCache:
@@ -609,12 +621,16 @@ class AnswerCache:
         The facts are those of the message the turn answered: the reply itself is not in ``agent_sent``,
         and ``state`` is the one the turn began with.
 
-        ``delivery`` is how the persona delivers it: ``voice_gender``, ``text_only``,
-        ``language``."""
+        ``delivery`` is how the persona delivers it: ``voice_gender`` and ``language``, texts, and
+        ``text_only``, a bool. A part nobody knows is left out. Anything else in it, and nothing is stored:
+        the reply would come back in another voice, or aloud where the tenant asked for text."""
         key = self._key_of(scope)
         if key is None or not self._stands_alone(text, state, agent_sent, {
                 "awaiting_confirmation": awaiting_confirmation, "context_dependent": context_dependent,
                 "attached_or_quoted": attached_or_quoted}):
+            return False
+        if delivery is not None and not _can_be_delivered(delivery):
+            logger.warning("answer_cache_delivery_refused")
             return False
         now = self._now()
         reply = self._storable_reply(ctx) if now else ""

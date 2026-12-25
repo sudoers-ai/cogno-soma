@@ -397,6 +397,17 @@ def verdict_with(**values):
     return ctx
 
 
+def turn_with(*path, value):
+    """A finished turn with one value changed, whatever its type says."""
+    ctx = finished_turn(executions=())
+    ctx.consult_result = finished_turn().ego_result
+    held = ctx
+    for name in path[:-1]:
+        held = getattr(held, name)
+    object.__setattr__(held, path[-1], value)
+    return ctx
+
+
 def superseded_write():
     ctx = finished_turn()
     ctx.turn_executions = [WRITE]          # the surviving attempt ran no tool
@@ -414,10 +425,15 @@ def without(name):
     finished_turn(blocked=True), finished_turn(""), finished_turn("  "), without("superego_result"),
     without("metadata"), finished_turn(stop_reason="human_handoff"),
     finished_turn(metadata={"sent": {"to": "x"}}), verdict_with(blocked=None),
-    verdict_with(response=None)],
+    verdict_with(response=None),
+    *[turn_with("needs_handoff", value=unread) for unread in (True, None)],
+    *[turn_with("superego_result", "approved", value=unread) for unread in (False, None)],
+    *[turn_with(who, "interrupted", value=unread) for who in ("ego_result", "consult_result")
+      for unread in (True, None)]],
     ids=["wrote", "wrote on an earlier attempt", "holds a proposal", "blocked", "empty", "blank",
          "no verdict", "no metadata", "stopped", "forbidden key", "unread verdict",
-         "no text"])
+         "no text", "handed to a person", "handed or not", "not approved", "approved or not", "cut short",
+         "cut short or not", "a second agent cut short", "a second agent cut short or not"])
 async def test_a_turn_that_did_something_leaves_no_answer(ctx):
     assert safe_to_store(ctx, forbidden_keys=("sent",)) is False
     mine = cache()
@@ -427,8 +443,9 @@ async def test_a_turn_that_did_something_leaves_no_answer(ctx):
 
 @pytest.mark.parametrize("ctx", [
     finished_turn(), finished_turn(stop_reason=None), finished_turn(stop_reason=""),
-    finished_turn(metadata={"sent": None, "other": 1}), without("ego_result")],
-    ids=["completed", "no reason", "empty reason", "falsy key", "no executor"])
+    finished_turn(metadata={"sent": None, "other": 1}), without("ego_result"),
+    turn_with("needs_handoff", value=False)],
+    ids=["completed", "no reason", "empty reason", "falsy key", "no executor", "a second agent"])
 def test_a_turn_that_did_nothing_may(ctx):
     assert safe_to_store(ctx, forbidden_keys=("sent",)) is True
 
@@ -470,8 +487,9 @@ async def test_a_turn_that_called_a_tool_is_stored_only_when_the_host_listed_it_
 def test_calls_that_cannot_be_read_allow_nothing(carrier):
     ctx = finished_turn()
     object.__setattr__(ctx, carrier, 7)
-    if carrier == "ego_result":          # what the rest of the rule reads of it is there
-        object.__setattr__(ctx, carrier, type("Ego", (), {"pending_confirmation": []})())
+    assert safe_to_store(ctx, forbidden_keys=(), cacheable_tools=("price_list",)) is False
+    if carrier != "turn_executions":          # and when what the rest of the rule reads of it is there
+        object.__setattr__(ctx, carrier, type("Ego", (), {"pending_confirmation": [], "interrupted": False})())
     assert safe_to_store(ctx, forbidden_keys=(), cacheable_tools=("price_list",)) is False
 
 
@@ -747,9 +765,24 @@ async def test_an_answer_keeps_how_it_is_delivered():
     await mine.store(ANA, "Price of a pot", finished_turn("Glass pots."))
     hit = await mine.lookup(ANA, "price of a pot")
     assert (hit.response, hit.voice_gender, hit.text_only, hit.language) == ("Glass pots.", "f", True, "en")
-    await mine.store(ANA, "price of a pot", finished_turn("Glass."), delivery={"voice_gender": None})
+    await mine.store(ANA, "price of a pot", finished_turn("Glass."), delivery={
+        "voice_gender": "", "text_only": False, "language": ""})
     hit = await mine.lookup(ANA, "price of a pot")
     assert (hit.voice_gender, hit.text_only, hit.language) == ("", False, "")
+
+
+@pytest.mark.parametrize("delivery", [
+    {"voice_gender": None}, {"voice_gender": 1}, {"text_only": None}, {"text_only": "yes"}, {"text_only": 1},
+    {"language": None}, {"language": b"pt"}, {"voice": "f"}, {"response": "Sold."}, {"stored_at": NOW * 2},
+    {"voice_gender": "f", "text_only": True, "language": 7}, {3: "f"}, "f", ["voice_gender"], 7, True, ()], ids=repr)
+async def test_a_reply_nobody_knows_how_to_deliver_is_not_stored(delivery, caplog):
+    held = shelf()
+    with caplog.at_level(logging.DEBUG, logger="cogno_soma"):
+        assert await cache(held).store(ANA, "price of a pot", finished_turn(), delivery=delivery) is False
+        assert await held.lookup(ANA.key, "price of a pot") is None
+    assert [(r.levelname, r.getMessage()) for r in caplog.records] == [("WARNING", "answer_cache_delivery_refused")]
+    for part in ({}, {"language": "pt"}, {"voice_gender": "f"}, {"text_only": True}):
+        assert await cache(held).store(ANA, "price of a pot", finished_turn(), delivery=part) is True
 
 
 async def test_the_oldest_answer_and_the_oldest_scope_go_first():
