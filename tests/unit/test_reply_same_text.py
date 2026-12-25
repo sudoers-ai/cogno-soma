@@ -1,0 +1,119 @@
+""""The same message" goes out as it was sent before, to another place, and only while it is held."""
+
+from __future__ import annotations
+
+import logging
+from types import SimpleNamespace
+
+import pytest
+
+from cogno_soma.reply import same_text as st
+from tests.unit._reply_fakes import broken
+from tests.unit.test_reply_dictated import DRIFT, RULES, TEXT, call, long_text
+
+SAID = "Manda a mesma mensagem no grupo Tarde"
+SENT = [(TEXT, "g-1", "Manhã")]
+
+
+def restore(calls, said=SAID, sources=SENT, confirmed=False, sender_label="", where=None, **more):
+    return st.restore_in_calls(calls, said, sources, rules=RULES, confirmed=confirmed,
+                               sender_label=sender_label,
+                               destination_of=where or (lambda tool, a: a.get("group", "")), **more)
+
+
+@pytest.mark.parametrize("said,points", [
+    (SAID, True), ("o mesmo recado", True), ("aquele aviso", True), ("o texto anterior", True),
+    ("o que eu mandei ontem", True), ("manda um recado", False), ("na mesma hora", False),
+    (None, False),
+], ids=str)
+def test_a_request_that_points_at_an_earlier_message(said, points):
+    assert st.references_prior_message(said) is points
+
+
+def test_the_earlier_text_goes_out_byte_for_byte():
+    calls = [call(DRIFT, group="Tarde"), call(TEXT.replace("logo ", "bem "), group="Noite")]
+    assert restore(calls) == ["post_note", "post_note"]
+    assert [c.arguments["message"] for c in calls] == [TEXT, TEXT]
+
+
+@pytest.mark.parametrize("change", [
+    {"confirmed": True}, {"confirmed": None}, {"confirmed": 0},
+    {"said": "Manda no grupo Tarde"},                                      # points at nothing
+    {"said": SAID + ", mas troca o dia"},                                  # asks for a change
+    {"said": SAID + " «a queima é na quarta»"},                            # dictates its own
+    {"said": SAID + ", ele chegará cedo"},                                 # the word is his
+    {"sources": None}, {"sources": []}, {"sources": [("", "g", "x")]},
+    {"sources": [(TEXT, "g-1", "Manhã"), (TEXT.replace("logo", "bem"), "g-2", "Noite")]},
+    {"sources": [(TEXT.replace("quarta", "quinta"), "g-1", "Manhã")]},     # another value
+    {"sources": [("outra coisa", "g-1", "Manhã")]},
+    {"sources": [("A turma nova começa na quarta às 15h", "g-1", "Manhã")]},   # same values only
+    {"sources": [(None, "g-3", "x"), (TEXT, "g-1", "Manhã")]},             # one cannot be read
+    {"sources": [(TEXT, "tarde", "")]}, {"sources": [(TEXT, "g-1", "TARDE")]},     # same place
+    {"sources": [(TEXT, "g-1", "Manhã"), (TEXT, "g-2", "Tarde")]},         # sent there as well
+], ids=[str(n) for n in range(18)])
+def test_anything_in_doubt_keeps_the_message(change):
+    held = call(DRIFT, group="Tarde")
+    assert restore([held], **change) == [] and held.arguments["message"] == DRIFT
+
+
+def test_a_change_of_person_is_another_text():
+    held = call(TEXT.replace("Pessoal,", "Bia avisa:"), group="Tarde")
+    assert restore([held], sender_label="Bia Lemos") == []
+    assert restore([held]) == ["post_note"]
+
+
+def test_all_the_calls_or_none():
+    calls = [call(DRIFT, group="Tarde"), call("outra coisa", group="Noite")]
+    assert restore(calls) == [] and calls[0].arguments["message"] == DRIFT
+
+
+@pytest.mark.parametrize("held,sent,restored", [
+    (2000, 1999, True), (1999, 2000, True), (2000, 2001, False), (2001, 2000, False),
+])
+def test_a_text_too_long_is_not_compared(held, sent, restored):
+    texts = {min(held, sent): long_text(min(held, sent)),
+             max(held, sent): long_text(min(held, sent)).replace("pbbb", "pbbb azul")}
+    message = call(texts[held], group="Tarde")
+    assert bool(restore([message], sources=[(texts[sent], "g-1", "Manhã")])) is restored
+
+
+def test_a_call_with_no_text_for_a_third_party_does_not_count():
+    calls = [call(DRIFT, tool="remind"), call(5), SimpleNamespace(tool="post_note", arguments=None),
+             call(long_text(2001)), call(DRIFT, group="Tarde")]
+    assert restore(calls) == ["post_note"] and calls[0].arguments["message"] == DRIFT
+
+
+@pytest.mark.parametrize("group", ["", "  ", None], ids=repr)
+def test_a_destination_nobody_named_may_be_the_same_one(group):
+    held = call(DRIFT, group=group)
+    assert restore([held]) == []
+    assert restore([held], unknown_is_elsewhere="yes") == []
+    nameless = [(TEXT, "g-1", "")]
+    assert restore([held], sources=nameless) == []
+    assert restore([held], sources=nameless, unknown_is_elsewhere=True) == ["post_note"]
+    held = call(DRIFT, group=group)
+    assert restore([held], unknown_is_elsewhere=True) == ["post_note"]
+
+
+@pytest.mark.parametrize("chosen,options,restored", [
+    (None, (), ["post_note"]), ("g-1", (), []), (None, ("g-1",), []),
+], ids=["nothing close", "one", "a doubt"])
+def test_a_name_that_comes_close_may_be_the_same_place(chosen, options, restored):
+    asked = []
+
+    def search(query, known, *, said=""):
+        asked.append((query, known, said))
+        return SimpleNamespace(outcome="x", chosen=chosen, options=options)
+    held = call(DRIFT, group="Manhãs")
+    assert restore([held], search_name=search) == restored
+    assert asked == [("Manhãs", [("g-1", "Manhã")], SAID)]
+    assert restore([call(DRIFT, group="MANHÃ")], search_name=search) == [] and len(asked) == 1
+    assert restore([call(DRIFT, group="Manhãs")]) == ["post_note"]            # no search: equal only
+    assert restore([call(DRIFT, group="Manhãs")], search_name=broken) == []
+
+
+def test_a_failure_leaves_the_messages(caplog):
+    caplog.set_level(logging.DEBUG)
+    held = call(DRIFT, group="Tarde")
+    assert restore([held], where=broken) == [] and held.arguments["message"] == DRIFT
+    assert [r.getMessage() for r in caplog.records] == ["same_text_restore_failed error=RuntimeError"]

@@ -162,6 +162,7 @@ line carries a traceback.
 | `cogno_soma.reply.pii_send` | `pii_send_unreadable` (`error`) | DEBUG | the turn could not be read as a request to send |
 | `cogno_soma.reply.dictated` | `dictated_restore_failed` (`error`) | WARNING | the held calls could not be compared with the dictated text |
 | `cogno_soma.reply.dictated` | `dictated_translation_failed` (`error`) | WARNING | the held calls could not be compared with the literal text of the request |
+| `cogno_soma.reply.same_text` | `same_text_restore_failed` (`error`) | WARNING | the held calls could not be compared with the earlier texts; none is changed |
 | `cogno_soma.reply.protocols` | `net_counter_failed` (`error`) | WARNING | the application's counter raised after a rule changed the reply; the change stands |
 
 `turn_blocked` is emitted from two places, the PII gate and the scope guard, with the same
