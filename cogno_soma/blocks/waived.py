@@ -25,7 +25,7 @@ from __future__ import annotations
 import logging
 import math
 import re
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, fields, replace
 from typing import Any, Mapping, Optional
 
 from cogno_soma.blocks._block import Block
@@ -68,6 +68,11 @@ def _instant(value: Any) -> "Optional[float]":
     return at if math.isfinite(at) else None
 
 
+#: Two texts that ask for nothing and say nothing. A pattern found in one of them is found in
+#: every text, or in every text with a word in it.
+_SAYS_NOTHING = ("", "qzxq")
+
+
 @dataclass(frozen=True)
 class LinkLexicon:
     """The words of one language, as patterns searched in what a person or the agent wrote.
@@ -77,13 +82,23 @@ class LinkLexicon:
       text carries;
     * ``waives_bare``: words that do not ("send it without"), a waiver only in a text with no url,
       since beside one they may mean the opposite;
-    * ``link``: a link by name; ``asks``: the words that, beside it, make a clause a request."""
+    * ``link``: a link by name; ``asks``: the words that, beside it, make a clause a request.
+
+    A pattern that is found in an empty text, or in any word whatever, is refused: it would take
+    every reply for a waiver, and a waiver relaxes the judge. An empty list of words makes one."""
 
     include: "re.Pattern[str]"
     waives: "re.Pattern[str]"
     waives_bare: "re.Pattern[str]"
     link: "re.Pattern[str]"
     asks: "re.Pattern[str]"
+
+    def __post_init__(self) -> None:
+        for field in fields(self):
+            pattern = getattr(self, field.name)
+            if not isinstance(pattern, re.Pattern) or any(map(pattern.search, _SAYS_NOTHING)):
+                raise ValueError(f"LinkLexicon.{field.name} must be a compiled pattern that is not "
+                                 "found in a text that says nothing")
 
 
 @dataclass(frozen=True)

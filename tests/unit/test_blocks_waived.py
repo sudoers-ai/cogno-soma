@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, fields, replace
 from types import SimpleNamespace
 
 import pytest
@@ -49,6 +49,22 @@ def test_a_reply_that_asks_for_one(reply, asks):
     assert READER.reply_asks_for_a_link(reply) is asks
 
 
+@pytest.mark.parametrize("field", [f.name for f in fields(waived.LinkLexicon)])
+@pytest.mark.parametrize("pattern", ["", "^", "a*", "(?:)", "|x", r"\s*$", "(?=)", r"\b(?:)\b", r"\w+", "."])
+def test_a_pattern_that_is_found_in_a_text_that_says_nothing_is_refused(field, pattern):
+    """An empty list of words, joined into a pattern, is found in every reply: the link would be
+    waived on each of them, and the judge told so."""
+    with pytest.raises(ValueError, match=f"LinkLexicon.{field} "):
+        replace(LEXICON, **{field: re.compile(pattern)})
+
+
+def test_a_pattern_is_a_compiled_one():
+    for pattern in ("already has it", None):
+        with pytest.raises(ValueError, match="LinkLexicon.waives "):
+            replace(LEXICON, waives=pattern)
+    assert replace(LEXICON, waives=re.compile("(?=.*has it)")).waives.search("she has it")
+
+
 # ── the ask ───────────────────────────────────────────────────────────────────────────────
 
 def _record(reply="Which link?", **kw):
@@ -79,10 +95,13 @@ def test_the_longest_request_is_a_positive_number():
 
 def test_a_turn_it_cannot_read_leaves_nothing_and_the_log_has_no_text(caplog):
     caplog.set_level(logging.DEBUG, logger="cogno_soma.blocks.waived")
-    broken = waived.LinkWaiver(replace(LEXICON, include=None), 20)
-    assert broken.asked_record(None, request="a private text", awaiting=False, gate_asked=True,
-                               now=1) is None
-    assert caplog.messages == ["link_ask_unreadable error=AttributeError"]
+    class Broken:
+        @property
+        def superego_result(self):
+            raise RuntimeError("a private text")
+    assert READER.asked_record(Broken(), request="add the link to a private text", awaiting=False,
+                               gate_asked=True, now=1) is None
+    assert caplog.messages == ["link_ask_unreadable error=RuntimeError"]
 
 
 # ── its life ──────────────────────────────────────────────────────────────────────────────
