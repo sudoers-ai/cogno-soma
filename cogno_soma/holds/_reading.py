@@ -50,6 +50,9 @@ DOUBT_EMOJI = ("🤔", "🤨", "🤷", "🤦", "😕", "🙁", "☹", "😟", "�
                *map(chr, range(0x1F550, 0x1F568)))        # the clock faces
 #: The same said with characters: ":(", ":/", and a text struck out ("~sim~").
 _DOUBT_RE = re.compile(r"[:=;]['’\-]?[(/\\|]|~[^~\n\w]*\w[^~\n]*~")
+#: A letter that is a symbol: "ⓝⓐⓞ", a flag, a letter over another. None of the lexicons reads it, and what it
+#: spells beside a yes may be a no.
+_SYMBOL_LETTER_RE = re.compile(r"\bLETTER [A-Z]|^BRAILLE PATTERN")
 #: What points a verb at somebody. "Para" is also "stop", so it points only at a name.
 DIRECTIONS = frozenset({"para", "pra", "pro", "ao", "aos"})
 #: What points at the thing itself: "manda essa".
@@ -91,10 +94,18 @@ def has_refusal_mark(text: str) -> bool:
     return any(mark in text for mark in NEGATIVE_EMOJI)
 
 
+def has_symbol_letter(text: str) -> bool:
+    """Is there a symbol in ``text`` that is read as a letter, and that nothing here reads?"""
+    return any(_SYMBOL_LETTER_RE.search(unicodedata.name(ch, ""))
+               or any(map(str.isalpha, unicodedata.normalize("NFKD", ch)))
+               for ch in set(text) if not ch.isascii() and not ch.isalnum())
+
+
 def has_held_back_mark(text: str) -> bool:
-    """Is there a mark in ``text`` that refuses or doubts? The words beside it are then no yes."""
+    """Is there a mark in ``text`` that refuses, doubts or spells something? The words beside it are then no
+    yes."""
     return (has_refusal_mark(text) or any(mark in text for mark in DOUBT_EMOJI)
-            or bool(_DOUBT_RE.search(text)))
+            or bool(_DOUBT_RE.search(text)) or has_symbol_letter(text))
 
 
 def has_number(text: str) -> bool:

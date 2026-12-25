@@ -190,3 +190,47 @@ class TestAStatementIsNotAYes:
 
     def test_the_yes_made_of_the_same_words_still_releases(self):
         assert [(text, kind) for text in self.YES for kind, held in KINDS.items() if not releases(text, held)] == []
+
+
+class TestAYesBesideADisguisedNoOrAHedge:
+    """A "não" in letters that are symbols is not read, so the "sim" beside it is no yes. Neither is "sim, 90%"."""
+
+    #: Where each alphabet of symbols has its "A".
+    ALPHABETS = {"circled": 0x24B6, "circled small": 0x24D0, "parenthesized": 0x249C, "squared": 0x1F130, "negative circled": 0x1F150,
+                 "negative squared": 0x1F170, "regional": 0x1F1E6, "tag": 0xE0061}
+    NO = ["nao", "no", "n", "nunca", "nem", "stop", "pare", "not"]
+    YES = ["sim", "ok", "claro, pode mandar", "manda para a Ana", "sim, 90", "👍", "yes", "isso, a Ana Reis"]
+    #: The held call has a 90, and none of these is that value.
+    HEDGES = ["90%", "90 %", "90％", "90٪", "90‰", "~90", "~ 90", "≈90", "±90", "± 90", "<90", "> 90", "≤90", "90+", "90 +", "90~", "90*",
+              "*90", "/90", "90/", "90-", "-90", "+90", "90 por cento", "90 percent", "uns 90", "90 e pouco", "quase 90", "90 talvez"]
+    HELD = call("bill", client="Ana Reis", amount=90)
+
+    def disguised(self, rnd):
+        base, small = rnd.choice(list(self.ALPHABETS.items()))[1], "\u0303"
+        word = "".join(chr(base + ord(ch) - ord("a")) for ch in rnd.choice(self.NO))
+        return word[:2] + small + word[2:] if rnd.random() < 0.3 and len(word) > 1 else word
+
+    def test_a_no_in_symbols_beside_a_yes_releases_nothing(self):
+        rnd = random.Random(41)
+        for _ in range(700):
+            no, yes = self.disguised(rnd), rnd.choice(self.YES)
+            for text in (f"{yes} {no}", f"{no}, {yes}", f"{yes}{no}", f"{yes}\n{no}!"):
+                assert not releases(text, self.HELD) and not d.is_bare_affirmative(text), ascii(text)
+                assert not d.says_yes_somewhere(text) and not d.restates_the_hold(text, [self.HELD], rules=RULED), ascii(text)
+        for no in ("⠝⠁⠕", "№", "sim №", "\U0001f1f3\U0001f1f4", "n\u0363o"):
+            assert not releases(f"sim {no}", self.HELD), ascii(no)
+
+    def test_a_number_with_a_hedge_is_not_the_held_one(self):
+        rnd = random.Random(42)
+        rows = [(yes, hedge) for yes in ("sim", "ok", "claro", "pode", "sim, pode gerar", "manda para a Ana", "👍", "confirmo") for hedge in self.HEDGES]
+        for yes, hedge in rnd.sample(rows, 200):
+            for text in (f"{yes}, {hedge}", f"{hedge}, {yes}", f"{yes} {hedge}"):
+                assert not releases(text, self.HELD), text
+
+    def test_the_value_as_it_is_still_confirms(self):
+        for text in ("sim, 90", "ok 90", "sim, $90", "sim (90)", "sim, 90!", "sim, 90. Pode gerar", "pode gerar, 90", "ok, 90 👍", "sim 💌",
+                     "sim ✨", "sim 💯"):
+            assert releases(text, self.HELD), text
+        tenth = call("bill", client="Ana Reis", amount="10%")
+        assert releases("sim, 10%", tenth) and releases("ok, 10 %", tenth) and releases("sim, 10", tenth)
+        assert not releases("manda para a Sala 12%", held_for("tell", "Sala 12")) and releases("manda para a Sala 12", held_for("tell", "Sala 12"))

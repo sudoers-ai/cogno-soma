@@ -286,8 +286,14 @@ _DIGIT_RE = re.compile(r"\d")
 #: A number as a person types it and as an argument carries it: digits joined by the separators of a
 #: date, an amount or a version. Compared whole; "27/11" is not "27-11".
 _NUMBER_RE = re.compile(r"\d+(?:[./:,\-]\d+)*")
-#: A sign or a separator glued to the front of a number: "-50" and ".5" are not 50 and 5.
-_SIGNED_RE = re.compile(r"(?<!\w)[-\u2212+.,]\d")
+#: What a percent is written with. "90%" is no 90, whatever is held: the sign is part of the number.
+_PERCENT = "%\uff05\u066a\u2030"
+_PERCENT_RE = re.compile(rf"[{_PERCENT}]")
+_VALUE_RE = re.compile(rf"({_NUMBER_RE.pattern})(\s*[{_PERCENT}])?")
+#: A sign or a separator glued to the front of a number ("-50" and ".5" are not 50 and 5), and a mark that
+#: makes it an estimate: "~90", "> 90", "90+".
+_SIGNED_RE = re.compile(r"(?<!\w)[-\u2212+.,*/^]\d|[~\u223c\u2248\u00b1<>\u2264\u2265\u2260]\s*\d"
+                        r"|\d\s*[+~*^\u223c\u2248\u00b1]|\d[-\u2212/](?!\d)")
 
 
 def whole_message_words(text: str) -> "Optional[str]":
@@ -551,12 +557,13 @@ def _without_the_held_numbers(text: str, held: "Sequence[Any]", rules: HoldRules
     """``text`` without its numbers when EVERY one of them is, whole and exactly, a number of EACH held
     call (:func:`_own`). If one is not, none is taken out: a value restated in another spelling is a
     second question, never a release."""
-    said = set(_NUMBER_RE.findall(text))
+    said = {number + sign.strip() for number, sign in _VALUE_RE.findall(text)}
     if not held or _SIGNED_RE.search(text) or not all(
-            said <= {n for own in _own(call, rules, has_number) for n in _NUMBER_RE.findall(own)}
+            said <= {n for own in _own(call, rules, has_number)
+                     for number, sign in _VALUE_RE.findall(own) for n in (number, number + sign.strip())}
             for call in held):
         return text
-    return _NUMBER_RE.sub(" ", text)
+    return _VALUE_RE.sub(" ", text)
 
 
 def _name_of(call: Any, rules: HoldRules) -> "list[str]":
@@ -644,6 +651,8 @@ def _restates(raw: str, held: "Sequence[Any]", rules: HoldRules, *, values: bool
     said = _said_short(raw, name, names, rules)
     if values:
         said = _without_the_held_numbers(said, held, rules)
+    if _PERCENT_RE.search(said):
+        return False
     words = _words_said(_IS_RE.sub("ser", unicodedata.normalize("NFC", said)), rules)
     names |= {_WHOLE} & set(words)
     if (not words or words[0] not in rules._yes | imperatives
@@ -701,14 +710,15 @@ def _all_deliver(held: "Sequence[Any]", rules: HoldRules) -> bool:
 def says_yes_to(text: str, held: "Sequence[Any]", *, rules: HoldRules) -> bool:
     """Is ``text`` THE yes to what is held? With nothing held, only the bare forms can be.
 
-    The numbers of the held call are read out first, whole and exact ("ok 12/11" over a held 12/11).
+    The numbers of the held call are read out first, whole and exact ("ok 12/11" over a held 12/11, and not
+    "90%" nor "~90" over a held 90).
     What is left has to be a bare yes, a whole message of :data:`WHOLE_YES_PHRASES`, or a yes that
     names what is held. Take the times out before asking (:func:`without_the_clock`), after
     :func:`names_another_time` said there is no other. Never raises."""
     try:
         raw = str(text or "")
         said = _without_the_held_numbers(raw, held, rules)
-        if held and cl.ties_another_thing(raw, delivers=_all_deliver(held, rules)):
+        if _PERCENT_RE.search(said) or held and cl.ties_another_thing(raw, delivers=_all_deliver(held, rules)):
             return False
         return (is_bare_affirmative(said) or is_whole_message(said, WHOLE_YES_PHRASES)
                 or _restates(raw, held, rules, values=True))
