@@ -274,6 +274,8 @@ def test_the_block_for_the_executor():
     assert split.halves(block) == (str(block), "")
     assert ASK.ego_block(("Red Clover",)) == '[WHICH] We offered: "Red Clover". Read what they say.'
     assert ASK.ego_block(()) == ASK.ego_block((), "Red Clover") == ""
+    assert ASK.ego_block(("Red Clover",), None) == ASK.ego_block(("Red Clover",), None, unguarded=True) == (
+        ASK.ego_block(("Red Clover",)))
 
 
 def test_a_sentence_that_lost_its_value_is_refused():

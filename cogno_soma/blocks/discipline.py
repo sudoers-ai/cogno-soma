@@ -276,7 +276,7 @@ class NameQuestion:
             return fits_inline(name, self.name_limit, name_form=self.name_form)
 
         # Closed BEFORE they are measured: what is measured is what is going to be written.
-        names, picked = closed(options, unguarded), "".join(closed([pick], unguarded))
+        names, picked = closed(options, unguarded), "".join(closed([pick or ""], unguarded))
         whole = self._block(names, picked)
         notes = self._block([n for n in names if fits(n)], picked if fits(picked) else "")
         return guarded(Block(whole, notes=notes), unguarded) if whole else ""

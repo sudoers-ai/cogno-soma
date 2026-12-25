@@ -15,11 +15,16 @@ Each module is imported by its path, and nothing in the pipeline calls it:
 
 What holds for all of them:
 
-* **Every sentence is the host's.** A block takes its text as a wording object with no default,
-  refused when it is made if a placeholder is missing. What a person wrote is only ever a value.
-* **Every block goes through the prompt guard** of ``cogno-anima``, whole, when it is built, and a
-  value that shares a line with the host's text is closed to one line. ``unguarded=True`` is the
-  one way around it, and only the literal ``True`` opens it.
+* **Every sentence is the host's**, and so are the words of a language. A block takes its text as a
+  wording object with no default, refused when it is made if a placeholder is missing, and a
+  lexicon is a required argument. What a person wrote is only ever a value.
+* **Every block goes through the prompt guard** of ``cogno-anima``, whole, when it is built and
+  again at the door, and a value that shares a line with the host's text is closed to one line.
+  The guard also reads a text by its look: any line break of Unicode, letters of another script,
+  characters of no width. ``unguarded=True`` is the one way around it, and only the literal
+  ``True`` opens it.
+* **Nothing here writes a reply.** A question is handed over, and the host writes it.
+* **A stored state that cannot be read is an empty one, and says so** in the log, by its class.
 * **When two names are the same is the host's rule.** What has to find a name takes
   ``search_name=None``; without one only an exactly equal name counts and nothing is suggested.
 * **Third-party text is data.** A builder returns a ``split.Block``, and ``split.stamp`` files its
