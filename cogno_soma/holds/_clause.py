@@ -48,6 +48,18 @@ _BEFORE_INFINITIVE = (SENDING_WORDS | CONFIRMING_WORDS | MOVING_WORDS | {"aceito
     "confirmado", "confirmada", "autorizado"}
 
 
+#: What says something ABOUT a thing, or asks what comes next. Read on a text whose accents are composed: "é"
+#: is not "e". A comma makes the first of them a yes: "isso, é a Ana".
+_IT = r"(?<![^\W_])(?:isso|ess[ae]|est[ae])(?:\s+(?:mesmo|j[áa]|agora|ent[ãa]o))*\s+"
+_STATES_RE = re.compile(
+    rf"{_IT}é(?![^\W_])"                                                       # "isso é da Ana"
+    rf"|{_IT}e(?![^\W_])(?!\s+(?:pode|manda|confirm[ao])\b)"                   # the same, typed with no accent
+    rf"|{_IT}(?:t[áa]|está)\s+(?!(?:{'|'.join(sorted(_FOLDED_YES))})\b)\w"     # "isso tá para a Ana"
+    r"|(?<![^\W_])isso\s+d[aeo](?![^\W_])"                                   # "isso da Ana"
+    r"|(?<![^\W_])(?:agora|j[áa])\s+é\s+\w"                                  # "agora é a Ana"
+    r"|(?<![^\W_])e[,\s]+(?:agora|j[áa]|ent[ãa]o)(?![^\W_])")                # "e agora?", with no mark
+
+
 def ties_another_thing(text: str, *, delivers: bool = True) -> bool:
     """Is a word of a yes tied, in ``text``, to one that makes it say something else?
 
@@ -55,10 +67,11 @@ def ties_another_thing(text: str, *, delivers: bool = True) -> bool:
     * "já" twice, or before a word that promises: "já já", "já confirmo";
     * an infinitive after another verb: "manda confirmar", "vamos confirmar";
     * an article before a word of a yes: "manda o certo" asks for another one;
+    * a statement, or the next question: "isso é da Ana", "e agora";
     * "manda isso", over a held call that delivers nothing (``delivers``)."""
     low = unicodedata.normalize("NFC", text.lower())
     typed = [(plain(a), gap, plain(b)) for a, gap, b in _PAIR_RE.findall(low)]
-    if sum(word == "ja" for word, _gap, _after in typed) > 1:
+    if sum(word == "ja" for word, _gap, _after in typed) > 1 or _STATES_RE.search(low):
         return True
     for word, gap, after in typed:
         if word == "por" and after != "favor":

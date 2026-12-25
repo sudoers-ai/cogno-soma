@@ -156,3 +156,37 @@ class TestAYesAfterTwoQuestionsReleasesNothing:
         assert r.asks_something_else("Posso enviar para a Ana? Quer o link?", held=[call("tell", body="Ana?")], line="")
         assert r.asks_something_else("Oi, você vem amanhã? Posso enviar?", held=[self.HELD], line="")
         assert not r.asks_something_else(None, held=[5, call("tell", body=5)], line=self.LINE)
+
+
+class TestAStatementIsNotAYes:
+    """"Isso é da Ana" says whose it is and "e agora?" asks what comes next. "Isso, é a Ana" is the yes."""
+
+    LEADS = ["", "sim, ", "ok, ", "claro, ", "OK. ", "beleza, "]
+    SAYS = ["{it} é {thing}", "{it} e {thing}", "{it} É {thing}", "{it} e\u0301 {thing}", "{it} já é {thing}", "{it} mesmo é {thing}",
+            "{it} então é {thing}", "{it} agora é {thing}", "{it} tá {thing}", "agora é {thing}", "já é {thing}", "isso {of}"]
+    THINGS = ["da Ana", "a Ana", "Ana Reis", "a mensagem da Ana", "para a Ana", "a mensagem", "o certo", "da mensagem", "de Ana Reis, obrigada",
+              "a Ana mesmo"]
+    NEXT = ["e agora", "e agora {thing}", "e agora, {thing}", "e agora sim", "e agora pode", "e agora pode mandar", "e então",
+            "e então {thing}", "e já", "e já {thing}", "E AGORA", "então e agora"]
+    ELSEWHERE = ["this is Ana's", "that is for Ana", "and now Ana", "and now", "eso es de Ana", "y ahora", "y ahora Ana"]
+    #: The same words, and the yes.
+    YES = ["isso, é a Ana", "isso. É a Ana Reis", "é isso", "é isso mesmo", "sim, é isso", "isso mesmo", "isso tá certo", "isso tá ok",
+           "isso, pode mandar", "isso pode mandar", "isso e pode mandar", "agora sim", "isso, agora", "sim, agora", "ok, então", "sim, é a Ana",
+           "isso mesmo, é a Ana", "sim, já", "já pode", "isso, a Ana", "sim, então pode mandar", "isso confirmo", "claro, isso mesmo"]
+
+    def cells(self, seed, n):
+        rnd = random.Random(seed)
+        rows = [lead + says.format(it=it, thing=thing, of=thing if thing[0] == "d" else "do Ana") for lead in self.LEADS for says in self.SAYS
+                for it in ("isso", "essa", "esse", "Isso") for thing in self.THINGS]
+        rows += [lead + after.format(thing=thing) for lead in self.LEADS for after in self.NEXT for thing in self.THINGS]
+        rows += [lead + says for lead in self.LEADS for says in self.ELSEWHERE]
+        return rnd.sample(sorted(set(rows)), n)
+
+    def test_a_statement_releases_nothing(self):
+        assert [(text, kind) for text in self.cells(31, 900) for kind, held in KINDS.items() if releases(text, held)] == []
+
+    def test_a_statement_is_no_bare_yes(self):
+        assert [text for text in self.cells(32, 900) if d.is_bare_affirmative(text)] == []
+
+    def test_the_yes_made_of_the_same_words_still_releases(self):
+        assert [(text, kind) for text in self.YES for kind, held in KINDS.items() if not releases(text, held)] == []
