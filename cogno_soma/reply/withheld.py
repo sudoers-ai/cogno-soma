@@ -306,12 +306,13 @@ def _numbers(keys: "Iterable[ValueKey]") -> "set[Decimal]":
     time, and that hour as a clock of twelve hours shows it."""
     out: "set[Decimal]" = set()
     for key in keys:
-        if key[0] in ("date", "time"):
-            out.add(Decimal(int(key[1])))
-        elif isinstance(key[1], Decimal) and not key[1].is_nan():
-            out.add(abs(key[1]))
-        if (key[0] == "time" or key[-1] == "h") and 12 < key[1] < 24:
-            out.add(Decimal(int(key[1]) - 12))
+        value = key[1]
+        if isinstance(value, bool) or not isinstance(value, (int, Decimal)) or value != value:
+            continue                                                       # no number, or not one
+        number = Decimal(value)
+        out.add(number.copy_abs())
+        if (key[0] == "time" or key[-1] == "h") and 12 < number < 24:
+            out.add(number - 12)
     return out
 
 
@@ -344,7 +345,7 @@ class _Known(_Read):
 
     def says(self, literal: str, key: ValueKey, *, bare: bool) -> bool:
         """``bare``: the value is a number with no unit ("on the 5th"), and any unit will do."""
-        if self.holds(literal, key) or (bare and abs(key[1]) in self.numbers):
+        if self.holds(literal, key) or (bare and _numbers([key]) & self.numbers):
             return True
         return key[0] == "time" and int(key[1]) < 12 and self.holds(
             literal, ("time", int(key[1]) + 12, key[2]))                # "at 2", read as 14:00
@@ -358,8 +359,9 @@ class _Cited(_Read):
         self.everything = critique is None
         self.named = _capitals(critique or "")
 
-    def says(self, key: ValueKey) -> bool:
-        return self.everything or bool(_numbers([key]) & self.numbers)
+    def says(self, literal: str, key: ValueKey) -> bool:
+        return (self.everything or self.holds(literal, key)          # a value with no number too
+                or bool(_numbers([key]) & self.numbers))
 
 
 def _capitals(text: str) -> "dict[str, bool]":
@@ -409,7 +411,7 @@ def _screen(reply: str, critique: "Optional[str]", evidence: str,
         with_a_unit = {key for _, key in reader.values(written)}
         for literal, key in reader.machine_values(written):
             bare = key not in with_a_unit
-            if (cited.says(key) and not known.says(literal, key, bare=bare)
+            if (cited.says(literal, key) and not known.says(literal, key, bare=bare)
                     and (bare or not totals.derives(key, passage))):
                 return True
         return (any(cited.everything or day in cited.days

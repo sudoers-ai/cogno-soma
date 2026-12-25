@@ -209,6 +209,18 @@ def test_the_number_of_a_value_whatever_its_unit():
         assert wh._numbers([key]) == numbers, key
 
 
+@pytest.mark.parametrize("as_key", [int, str, float], ids=str)
+def test_a_grammar_whose_numbers_are_of_another_type_is_not_a_way_out(as_key):
+    class Money(type(reader().grammar)):
+        def value_keys(self, text):
+            return [(key[0], as_key(key[1]), *key[2:]) if key[0] == "money" else key
+                    for key in super().value_keys(text)]
+
+    for found, held in (("$ 95", True), ("room 7", False)):
+        ctx = turn(read(found), reply="Hi! It is $ 95.", critique="$ 95 is in no result")
+        assert run(ctx, spec(reader=reader(grammar=Money())))[0] is not held
+
+
 def test_what_the_turn_has_to_say_of_a_value():
     known = wh._Known([("It is 14:30 on 5/10/2031, $ 80", True)], spec().reader)
     says = [known.says(literal, key, bare=bare) for literal, key, bare in [
