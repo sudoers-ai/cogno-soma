@@ -358,9 +358,8 @@ class _Cited(_Read):
         self.everything = critique is None
         self.named = _capitals(critique or "")
 
-    def says(self, literal: str, key: ValueKey) -> bool:
-        return (self.everything or self.holds(literal, key)
-                or bool(_numbers([key]) & self.numbers))
+    def says(self, key: ValueKey) -> bool:
+        return self.everything or bool(_numbers([key]) & self.numbers)
 
 
 def _capitals(text: str) -> "dict[str, bool]":
@@ -371,9 +370,8 @@ def _capitals(text: str) -> "dict[str, bool]":
         word = found.group(0)
         if not word[0].isupper():
             continue
-        before = text[max(0, found.start() - 8):found.start()]
-        opens = not before.strip() or "\n" in before or before.rstrip("\"'“‘«([*_ \t")[-1:] in ".!?…:;-•"
-        name = not opens and not (len(word) > 1 and word.isupper())
+        before = text[max(0, found.start() - 8):found.start()].rstrip("\"'“‘«([*_ \t")
+        name = before[-1:] not in ".!?…:;-•\n" and not word.isupper()       # "" is in any text
         out[plain(word)] = out.get(plain(word), False) or name
     return out
 
@@ -411,7 +409,7 @@ def _screen(reply: str, critique: "Optional[str]", evidence: str,
         with_a_unit = {key for _, key in reader.values(written)}
         for literal, key in reader.machine_values(written):
             bare = key not in with_a_unit
-            if (cited.says(literal, key) and not known.says(literal, key, bare=bare)
+            if (cited.says(key) and not known.says(literal, key, bare=bare)
                     and (bare or not totals.derives(key, passage))):
                 return True
         return (any(cited.everything or day in cited.days

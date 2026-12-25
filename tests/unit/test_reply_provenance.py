@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from types import SimpleNamespace
 
 import pytest
 
@@ -143,9 +144,9 @@ def test_a_tool_name_that_is_not_one_of_ours_is_not_recorded(name):
     assert record("$ 80", turn(call))["tools"] == {"?": 1}
 
 
-@pytest.mark.parametrize("known", ["lookup", (), ["call Ana now"]], ids=str)
+@pytest.mark.parametrize("known", ["lookup", (), ["call Ana now", 3]], ids=str)
 def test_which_names_may_be_recorded_is_a_set_of_names(known):
-    for name in ("lookup", "call Ana now"):
+    for name in ("lookup", "call Ana now", 3):
         source = READER.source_from_text("tool", "80", name=name, machine=True)
         assert pv.provenance("$ 80", [source], reader=READER, known_tools=known)["tools"] == {"?": 1}
 
@@ -247,7 +248,7 @@ def test_a_failure_is_recorded_and_its_text_goes_nowhere(caplog):
 
 def test_the_stored_record_is_coerced_to_its_alphabet():
     ctx = turn(**{pv.PROVENANCE_KEY: {
-        "values": True, "sourced": -1, "unsourced": ["money", "Ana", 3, "unit:h"],
+        "values": True, "sourced": -1, "unsourced": ["money", "Ana", ["x"], "unit:h"],
         "undecidable": "money", "sources": {"tool": 2, "x": 3}, "tools": {"a b": 1, "Ana": 2, "x": "2"},
         "multi_source": 1, "in_context": None, "scanned_bytes": 9, "capped": 1}})
     assert pv.provenance_section(ctx, known_tools=TOOLS) == {
@@ -273,6 +274,24 @@ def test_what_was_measured_is_stored_as_it_was():
     made = record("$ 80 and $ 95", ctx)
     assert pv.provenance_section(ctx, known_tools=TOOLS) == made
     assert made["in_context"] == 0 and made["capped"] is False and made["undecidable"] == []
+
+
+def test_a_bare_number_is_an_amount_in_what_the_contact_wrote_and_never_in_a_declared_text():
+    ctx = turn(**{mk.PERSONA_RULES: "Room 80.", mk.EGO_CONTEXT: "[NOW] 80",
+                  pv.OPENING_DIRECTIVE_KEY: ("80",)})
+    assert record("$ 80", ctx)["unsourced"] == ["money"]
+    said = {(cls, machine) for cls, _, machine in pv.declared_texts(
+        turn(**{mk.PERSONA_RULES: "Room 80.", mk.EGO_CONTEXT: "[NOW] 80"}), contact="80", reader=READER,
+        session=["80"])}
+    assert said == {("product_config", False), ("clock", False), ("contact", True), ("contact_session", True)}
+
+
+def test_a_call_that_says_nothing_of_how_it_ended_grounds_nothing():
+    call = SimpleNamespace(tool="book", result="80", arguments={"t": "95"})
+    of = {"contact": "", "reader": READER}
+    assert pv.live_sources(turn(), executions=lambda ctx: [call], **of) == []
+    call.ok = True
+    assert len(pv.live_sources(turn(), executions=lambda ctx: [call], **of)) == 1
 
 
 # -- a stored turn ----------------------------------------------------------------------------

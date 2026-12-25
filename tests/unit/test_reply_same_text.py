@@ -91,7 +91,8 @@ def test_a_text_that_calls_somebody_else_is_not_reused(sent, wrote, name, person
     ("Hoje abre o Forno Azul, " + FOR, "Hoje abre o forno azul, " + FOR, "Manhã", "Tarde"),
     ("Está seco. Tragam, " + FOR, "Está seco. Traga, " + FOR, "Manhã", "Tarde"),
     ("O curso abre e " + FOR, "Um curso abre e " + FOR, "Manhã", "Tarde"),
-], ids=[str(n) for n in range(7)])
+    ("Ana, " + FOR, "Olá, " + FOR, "", "Ana Lemos"),                         # it calls who it goes to
+], ids=[str(n) for n in range(8)])
 def test_a_text_for_anybody_is_reused(sent, wrote, name, person):
     held = call(wrote, tool="tell_person", person=person)
     assert restore([held], sources=[(sent, "p-1", name)], where=lambda t, a: a["person"]) == [

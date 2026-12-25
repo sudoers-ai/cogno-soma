@@ -383,8 +383,8 @@ def restore_translated_in_calls(calls: "Optional[Iterable[Any]]", said: str, *, 
     Only calls whose declared text is ``text_argument`` are touched. The destination is the
     recipient the tool declares, or ``destination_argument``. Nothing changes when the calls hold
     different texts, when the text has a relative day the model resolved, when the message says no and
-    the text does not, and when it has more sentences than the message, or under half its words. REWRITES ``call.arguments`` in place, and
-    returns the tools whose text changed. Never raises."""
+    the text does not, and when it has more sentences than the message, or under half its words.
+    REWRITES ``call.arguments`` in place, and returns the tools whose text changed. Never raises."""
     if confirmed is not False:
         return []
     try:

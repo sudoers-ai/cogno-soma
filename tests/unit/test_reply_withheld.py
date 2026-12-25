@@ -186,6 +186,38 @@ def test_a_name_the_application_vouches_for_stays():
         f"Hi, Bia!\n\n{READS}")
 
 
+def test_the_words_with_a_capital_and_where_one_means_something():
+    text = 'Ana came.\nBia left. We saw "Caio" and LIA; Rui, too\nof Vera, with Ana. - Eva 2 Iva'
+    assert wh._capitals(text) == {
+        "ana": True, "bia": False, "we": False, "caio": True, "lia": False, "rui": False, "vera": True,
+        "eva": False, "iva": True}
+    assert wh._capitals("") == {} and wh._capitals("        Ana (Bia") == {"ana": False, "bia": True}
+
+
+def test_the_number_of_a_value_whatever_its_unit():
+    d = Decimal
+    for key, numbers in [(("date", 5, 10, None), {5}), (("time", 14, 30), {14, 2}), (("time", 12, 0), {12}),
+                         (("time", 9, 0), {9}), (("time", 0, 5), {0}), (("unit", d(14), "h"), {14, 2}),
+                         (("unit", d(30), "h"), {30}), (("unit", d(14), "d"), {14}), (("unit", d(24), "h"), {24}),
+                         (("money", d("-7.5")), {d("7.5")}), (("money", d(14)), {14}), (("money", d("NaN")), set())]:
+        assert wh._numbers([key]) == numbers, key
+
+
+def test_what_the_turn_has_to_say_of_a_value():
+    known = wh._Known([("It is 14:30 on 5/10/2031, $ 80", True)], spec().reader)
+    says = [known.says(literal, key, bare=bare) for literal, key, bare in [
+        ("2:30", ("time", 2, 30), False), ("2:00", ("time", 2, 0), False), ("3:30", ("time", 3, 30), False),
+        ("80", ("money", Decimal(80)), False), ("30", ("unit", Decimal(30), "d"), False),
+        ("30", ("money", Decimal(30)), True), ("31", ("money", Decimal(31)), True)]]
+    assert says == [True, False, False, True, False, True, False]
+
+
+@pytest.mark.parametrize("ledger", [{"x": 1}, "x", 3, [], [3], None], ids=str)
+def test_a_ledger_that_cannot_be_read_does_not_undo_the_reason(ledger):
+    ctx = turn(read("x"), reply="Hi! It is $ 95.", critique="$ 95?", **{mk.JUDGE_ATTEMPTS: ledger})
+    assert run(ctx)[2] == {"outcome": "rejected_claim_withheld", "withheld": 1}
+
+
 def test_with_no_reason_to_go_by_a_weekday_is_a_value_and_a_name_is_not():
     reply = "Hello! How are you today? The class is with Rafaela. Kilns open on Friday."
     assert run(turn(read("x"), reply=reply))[1] == f"{reply.partition(' Kilns')[0]}\n\n{READS}"

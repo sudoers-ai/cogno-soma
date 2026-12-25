@@ -78,7 +78,8 @@ def test_anything_else_is_told(calls, said):
 
 @pytest.mark.parametrize("said", [
     "Bom dia! Tem aula de cerâmica? Obrigada", "Oi, quando é a cerâmica e quanto custa?",
-    "Cerâmica, por favor.", "Hi, is there cerâmica today?"])
+    "Cerâmica, por favor.", "Hi, is there cerâmica today?",
+    "Tem oficina de cerâmica com o Rui?"])
 def test_a_message_about_one_thing_is_answered(said):
     assert scrub(turn(miss(), hit(), said=said)) == 1
 

@@ -52,13 +52,14 @@ _MARKER = re.compile(
     re.IGNORECASE)
 
 
-# How a text opens before it calls somebody, and who it calls: one word, or names with a capital.
+# How a text opens before it calls somebody, and the one word it calls them by. Two names with a
+# capital are seen by comparing the texts.
 _GREETING = re.compile(
     r"^\W*(?:(?:oi|ol[áa]|opa|bom\s+dia|boa\s+(?:tarde|noite)|prezad[oa]s?|car[oa]s?|querid[oa]s?|"
-    r"hi|hello|hey|dear|good\s+(?:morning|afternoon|evening)|hola|buen[oa]s\s+(?:d[ií]as|tardes|noches))\b[\s,!.]*)*", re.IGNORECASE)
-_CALLED = re.compile(
-    r"(?:(?:sra?|dra?|profa?|mrs?|ms|dona|seu)\.?\s+)?([^\W\d_]+|[A-ZÀ-Þ][^\W\d_]*(?:\s+[A-ZÀ-Þ][^\W\d_]*){1,3})"
-    r"\s*[,!:;.–—-]", re.IGNORECASE)
+    r"hi|hello|hey|dear|good\s+(?:morning|afternoon|evening)|hola|"
+    r"buen[oa]s\s+(?:d[ií]as|tardes|noches))\b[\s,!.]*)*", re.IGNORECASE)
+_CALLED = re.compile(r"(?:(?:sra?|dra?|profa?|mrs?|ms|dona|seu)\.?\s+)?([^\W\d_]+)\s*[,!:;.–—-]",
+                     re.IGNORECASE)
 # Who anybody may be called, folded. Not one of them is a name.
 _EVERYBODY = frozenset(
     "pessoal gente turma equipe equipa time galera todos todas alunos alunas amigos amigas colegas "
@@ -90,13 +91,10 @@ def _elsewhere(held: str, sent_to: "list[tuple[str, str]]", said: str, *, rules:
 
 
 def _called(text: str, rules: HeldText) -> "set[str]":
-    """The words a text calls its reader by when it opens, folded, or none."""
+    """The word a text calls its reader by when it opens, folded, or none."""
     greeting = _GREETING.match(text)
-    start = greeting.end() if greeting else 0
-    found = _CALLED.match(text, start)
-    if found is None or (" " in found[1].strip() and not all(w[0].isupper() for w in found[1].split())):
-        return set()
-    return set(_A_NAME.findall(rules.folded(found[1]))) - _EVERYBODY
+    found = _CALLED.match(text, greeting.end() if greeting else 0)
+    return set(_A_NAME.findall(rules.folded(found[1]))) - _EVERYBODY if found else set()
 
 
 def _for_somebody_else(text: str, held: str, sent_to: "list[tuple[str, str]]", going: str,
