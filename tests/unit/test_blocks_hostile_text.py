@@ -270,8 +270,8 @@ def test_the_text_below_is_read_as_far_as_a_reserved_word_goes_and_no_further(mo
     assert len(top) + longest < len(read) < len(top) + 2 * longest + 20
 
 
-@pytest.mark.parametrize("unseen", ["\u200b", "\u2060", "\u3164", "\u2800", "\u0301", " ", "\t", "\n", "\u2028"],
-                         ids=ascii)
+@pytest.mark.parametrize("unseen", ["\u200b", "\u2060", "\u3164", "\u2800", "\u0301", " ", "\t", "\n", "\u2028",
+                                    "\u20dd", "\ud83d", "\u00a0", "\ufdd0"], ids=ascii)
 def test_what_shows_no_ink_does_not_hide_the_end_of_a_word_however_long(unseen):
     """A plain slice of the text below, of 1024 characters say, would end inside the run."""
     for run in (1_023, 1_024, 5_000):
