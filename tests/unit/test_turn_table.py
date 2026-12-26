@@ -10,6 +10,7 @@ import sys
 from collections import UserDict
 from dataclasses import FrozenInstanceError
 from pathlib import Path
+from types import MappingProxyType
 
 import pytest
 from cogno_anima import metakeys as mk
@@ -272,6 +273,18 @@ def test_a_block_with_no_text_is_not_there_and_is_not_reported():
         assert stamped(blocks, before=before) == (before, Placed((), ()))
 
 
+@pytest.mark.parametrize("blank", [" ", "\n", " \t\n", "\u200b"], ids=["space", "break", "several", "no-width"])
+def test_a_text_of_blanks_is_a_text_and_goes_in_as_it_was_handed_over(blank):
+    """The table leaves out what is empty and judges nothing else: a stray line is the host's to see."""
+    metadata, placed = stamped({"season": blank, "ledger": blank}, before={NOTES: "layers"})
+    assert metadata[NOTES] == f"{blank}\n\nlayers" and metadata[DATA] == blank
+    assert placed == Placed(("season", "ledger"), ())
+
+
+def test_a_block_with_halves_and_no_whole_is_not_there():
+    assert stamped({"wall": Block("", notes="ours", data="theirs")}) == ({}, Placed((), ()))
+
+
 @pytest.mark.parametrize("before", [{}, {NOTES: None, DATA: None}, {NOTES: "", DATA: ""}],
                          ids=["absent", "none", "blank"])
 def test_a_turn_with_no_context_yet_gets_the_blocks_and_no_stray_line(before):
@@ -366,6 +379,14 @@ def test_a_half_that_is_no_text_is_an_error_before_a_byte_is_written(name, half,
 def test_a_turn_with_nowhere_to_write_is_an_error(metadata):
     with pytest.raises(TypeError, match="metadata"):
         TABLE.stamp(metadata, {})
+
+
+@pytest.mark.parametrize("blocks", [BLOCKS, {}], ids=["blocks", "none"])
+def test_metadata_that_can_only_be_read_is_an_error_and_stays_as_it_was(blocks):
+    under = {NOTES: "layers"}
+    with pytest.raises(TypeError, match="metadata must be a dict"):
+        TABLE.stamp(MappingProxyType(under), blocks, conditions=YES)
+    assert under == {NOTES: "layers"}
 
 
 @pytest.mark.parametrize("fields,said", [
