@@ -333,6 +333,25 @@ def test_a_mistake_is_an_error_before_a_byte_is_written(change, error, said):
     assert metadata == {NOTES: "layers"} and SECRET not in str(caught.value)
 
 
+class NoText:
+    """A value that cannot be written as a text."""
+
+    def __str__(self):
+        raise RuntimeError(SECRET)
+
+
+@pytest.mark.parametrize("half", [None, 40, [SECRET], NoText(), Block(SECRET, data=SECRET)],
+                         ids=["none", "number", "list", "no-text", "block"])
+@pytest.mark.parametrize("name", ["notes", "data"])
+@pytest.mark.parametrize("split", [True, False], ids=["split", "joined"])
+def test_a_half_that_is_no_text_is_an_error_before_a_byte_is_written(name, half, split):
+    metadata = {NOTES: "layers"}
+    block = Block("[WALL]", **{"notes": "ours", "data": "theirs", name: half})
+    with pytest.raises(TypeError, match="wall: both halves") as caught:
+        TABLE.stamp(metadata, {**BLOCKS, "wall": block}, conditions=YES, split=split)
+    assert metadata == {NOTES: "layers"} and SECRET not in str(caught.value)
+
+
 @pytest.mark.parametrize("metadata", [None, "text", [], (), UserDict()],
                          ids=["none", "text", "list", "tuple", "no-dict"])
 def test_a_turn_with_nowhere_to_write_is_an_error(metadata):

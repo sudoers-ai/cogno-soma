@@ -134,7 +134,8 @@ class BlockTable:
         block with no text is not there; so is one whose conditions are not met.
 
         A text is a ``str`` or a ``split.Block``, and no other class: another package's lookalike of
-        ``Block`` would pass for the host's own text and lose its halves in silence. ``conditions``
+        ``Block`` would pass for the host's own text and lose its halves in silence. Each half of a
+        ``Block`` is a plain ``str``: any other value, a ``Block`` too, is a ``TypeError``. ``conditions``
         answers what the rows ask for, by name, with ``True`` or ``False``: for a row whose block has a
         text, no answer, ``None`` or any other value is a ``ValueError``.
 
@@ -155,6 +156,8 @@ class BlockTable:
             if not (block is None or type(block) is str or isinstance(block, Block)):
                 raise TypeError(f"{slug}: a block is a str or a split.Block, "
                                 f"not {type(block).__name__}")
+            if isinstance(block, Block) and not all(type(half) is str for half in halves(block)):
+                raise TypeError(f"{slug}: both halves of a split.Block must be str, and one is not")
         for row in self._rows:
             for name in row.when if blocks.get(row.slug) else ():
                 if type(said.get(name)) is not bool:
