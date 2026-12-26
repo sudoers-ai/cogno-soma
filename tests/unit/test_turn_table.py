@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import copy
 import os
 import random
 import subprocess
 import sys
+from collections import UserDict
 from dataclasses import FrozenInstanceError
 from pathlib import Path
 
@@ -16,6 +18,7 @@ from cogno_anima.security.prompt_guard import render_context
 from cogno_soma import Hooks, Pipeline, SessionRunner, TurnConfig
 from cogno_soma.blocks import inventory
 from cogno_soma.blocks.split import Block
+from cogno_soma.blocks.split import stamp as split_stamp
 from cogno_soma.turn.table import HOST, MIXED, SOURCES, THIRD_PARTY, BlockTable, Placed, Row
 from tests.conftest import (FakeEgo, FakeID, FakeNER, FakeNoumeno, FakeSuperego, RecordingDispatcher,
                             StubBackend, StubEmbedder)
@@ -76,6 +79,47 @@ def test_a_later_call_goes_above_an_earlier_one():
     metadata, _ = stamped({"clock": "[CLOCK] 09:40"})
     assert TABLE.stamp(metadata, {"season": "[SEASON] Dry."}).slugs == ("season",)
     assert metadata[NOTES] == "[SEASON] Dry.\n\n[CLOCK] 09:40"
+
+
+@pytest.mark.parametrize("first,second,said", [
+    ({"clock": "[CLOCK] 1"}, {"clock": "[CLOCK] 2"}, "clock: it is there already"),
+    ({"ledger": "Row 7"}, {"clock": "[CLOCK]"}, "clock: .* belongs under"),
+    ({"clock": "[CLOCK]", "ledger": "Row 7"}, {"season": "[SEASON]", "greeting": "[GREETING]"}, "greeting: "),
+    # `season` is stable: whatever changes would go above it
+    ({"season": "[SEASON]"}, {"wall": BLOCKS["wall"]}, "wall: .* belongs under"),
+    ({"season": "[SEASON]"}, {"clock": "[CLOCK]"}, "clock: .* belongs under"),
+], ids=["repeated", "inverted", "one-of-two", "above-stable", "last-above-stable"])
+def test_a_later_call_that_goes_against_the_order_is_refused_before_a_byte(first, second, said):
+    metadata, _ = stamped(first, before={NOTES: "layers"})
+    before = copy.deepcopy(metadata)
+    with pytest.raises(ValueError, match=said):
+        TABLE.stamp(metadata, second, conditions=YES)
+    assert metadata == before
+
+
+def test_a_block_put_by_hand_through_the_door_has_its_place_too():
+    metadata = {}
+    split_stamp(metadata, BLOCKS["ledger"], slug="ledger", slugs=TABLE.slugs)
+    split_stamp(metadata, "[OTHER]", slug="other", slugs=("other",))
+    with pytest.raises(ValueError, match="clock: "):
+        TABLE.stamp(metadata, {"clock": "[CLOCK]"})
+    assert TABLE.stamp(metadata, {"wall": BLOCKS["wall"]}).slugs == ("wall",)
+
+
+def test_a_block_that_would_not_go_in_breaks_no_order():
+    metadata, _ = stamped({"wall": BLOCKS["wall"]})
+    before = copy.deepcopy(metadata)
+    later = {"wall": "", "parcel": BLOCKS["parcel"]}
+    assert TABLE.stamp(metadata, later, conditions={"parcel_desk": False}) == Placed((), ("parcel",))
+    assert metadata == before
+
+
+@pytest.mark.parametrize("record", ["season", 7, {"block": "season"}, ()], ids=["text", "number", "row", "tuple"])
+def test_a_record_that_cannot_be_read_is_an_error_and_not_an_empty_turn(record):
+    metadata = {inventory.CONTEXT_BLOCKS_KEY: record}
+    with pytest.raises(ValueError, match="cannot be read"):
+        TABLE.stamp(metadata, {"season": "[SEASON]"})
+    assert metadata == {inventory.CONTEXT_BLOCKS_KEY: record}
 
 
 _SCRIPT = """
@@ -289,7 +333,8 @@ def test_a_mistake_is_an_error_before_a_byte_is_written(change, error, said):
     assert metadata == {NOTES: "layers"} and SECRET not in str(caught.value)
 
 
-@pytest.mark.parametrize("metadata", [None, "text", [], ()], ids=["none", "text", "list", "tuple"])
+@pytest.mark.parametrize("metadata", [None, "text", [], (), UserDict()],
+                         ids=["none", "text", "list", "tuple", "no-dict"])
 def test_a_turn_with_nowhere_to_write_is_an_error(metadata):
     with pytest.raises(TypeError, match="metadata"):
         TABLE.stamp(metadata, {})

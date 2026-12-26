@@ -15,11 +15,13 @@ as the model reads it: the first row is the top.
   condition nobody answered is an error: it is never left out in silence, since it may be a rule.
 * **What does not change comes first.** A provider's prompt cache serves again only an identical
   beginning, so a row marked ``stable`` may not come under one that is not: the table refuses that
-  order when it is made. The order is never changed in silence.
+  order when it is made. The order is never changed in silence, and a later call of the same turn that
+  would change it, or repeat a block, is refused too.
 
 Everything goes in by ``cogno_soma.blocks.split.stamp``: through the prompt guard, on the two
 carriers, and recorded. A mistake of the host (a block with no row, a condition with no answer, a value
-that is no text) is an error before a byte is written, so a turn never carries half of a table.
+that is no text, a block out of its place) is an error before a byte is written, so a turn never carries
+half of a table.
 """
 
 from __future__ import annotations
@@ -27,8 +29,9 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import Any, Iterable, Mapping, MutableMapping, NamedTuple, Optional
+from typing import Any, Iterable, Mapping, NamedTuple, Optional
 
+from cogno_soma.blocks.inventory import CONTEXT_BLOCKS_KEY
 from cogno_soma.blocks.split import Block, as_data, halves, stamp
 
 #: The host's own words. A plain string goes on the host's carrier; a ``split.Block`` says by itself
@@ -116,7 +119,7 @@ class BlockTable:
         as ``slugs``."""
         return self._slugs
 
-    def stamp(self, metadata: "MutableMapping[str, Any]",
+    def stamp(self, metadata: "dict[str, Any]",
               blocks: "Mapping[str, Optional[str]]", *,
               conditions: "Optional[Mapping[str, Any]]" = None,
               split: bool = True, unguarded: bool = False) -> Placed:
@@ -124,7 +127,11 @@ class BlockTable:
 
         Call it from ``Hooks.before_turn``: the layers ``SessionRunner`` composed are there by then,
         and the blocks go above them. Each call goes above what the call before it wrote, so it runs
-        once per hook. A block with no text is not there; so is one whose conditions are not met.
+        once per hook, and every block of a later call has its row above the ones that are there: one
+        that is there already, or that belongs under one that is, is a ``ValueError``. What is there is
+        read off the record of the door (``cogno_soma.blocks.inventory``), which knows a block by its
+        slug and is kept in a ``dict`` only. A text put on the context in another way is not seen. A
+        block with no text is not there; so is one whose conditions are not met.
 
         A text is a ``str`` or a ``split.Block``, and no other class: another package's lookalike of
         ``Block`` would pass for the host's own text and lose its halves in silence. ``conditions``
@@ -134,8 +141,8 @@ class BlockTable:
         ``split`` and ``unguarded`` are ``split.stamp``'s, with the same one literal that opens each:
         ``split=False`` puts the text of others on the host's carrier, out of the fence, in every row
         that is not ``always_split``; ``unguarded=True`` skips the prompt guard."""
-        if not isinstance(metadata, MutableMapping):
-            raise TypeError("the turn's metadata must be a mutable mapping")
+        if not isinstance(metadata, dict):
+            raise TypeError("the turn's metadata must be a dict")
         said = {} if conditions is None else conditions
         for given, known, what in ((blocks, self._slugs, "block"),
                                    (said, self._conditions, "condition")):
@@ -152,10 +159,9 @@ class BlockTable:
             for name in row.when if blocks.get(row.slug) else ():
                 if type(said.get(name)) is not bool:
                     raise ValueError(f"{row.slug}: the condition {name} was not answered True or False")
-        placed: "list[str]" = []
+        going: "list[tuple[Row, str, bool]]" = []
         withheld: "list[str]" = []
-        # From the bottom up: the door puts each block on top of the last.
-        for row in reversed(self._rows):
+        for row in self._rows:
             block = blocks.get(row.slug)
             if not block:
                 continue
@@ -164,12 +170,27 @@ class BlockTable:
                 block = as_data(block, unguarded=unguarded)
             if (all(said[name] is wanted for name, wanted in row.when.items())
                     and (not apart or any(halves(block)))):
-                stamp(metadata, block, slug=row.slug, slugs=self._slugs, split=apart, sep=row.sep,
-                      unguarded=unguarded)
-                placed.append(row.slug)
+                going.append((row, block, apart))
             else:
                 withheld.append(row.slug)
-        return Placed(tuple(reversed(placed)), tuple(reversed(withheld)))
+        placed = tuple(row.slug for row, _block, _apart in going)
+        above = self._above_what_is_there(metadata)
+        for slug in placed:
+            if slug not in above:
+                raise ValueError(f"{slug}: it is there already, or belongs under a block that is")
+        # From the bottom up: the door puts each block on top of the last.
+        for row, block, apart in reversed(going):
+            stamp(metadata, block, slug=row.slug, slugs=self._slugs, split=apart, sep=row.sep,
+                  unguarded=unguarded)
+        return Placed(placed, tuple(withheld))
+
+    def _above_what_is_there(self, metadata: "Mapping[str, Any]") -> "tuple[str, ...]":
+        """The slugs whose row is above every block of the table that this turn already has."""
+        record = metadata.get(CONTEXT_BLOCKS_KEY)
+        if not (record is None or isinstance(record, list)):
+            raise ValueError("the record of the blocks of this turn cannot be read")
+        there = {row.get("block") for row in record or () if isinstance(row, Mapping)}
+        return self._slugs[:next((at for at, slug in enumerate(self._slugs) if slug in there), None)]
 
 
 __all__ = ["BlockTable", "HOST", "MIXED", "Placed", "Row", "SOURCES", "THIRD_PARTY"]
