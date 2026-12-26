@@ -937,6 +937,61 @@ print(ctx.superego_result.response)   # The class is on Friday. / I could not co
 id or name, under your fold, is the same place. Pass `search_name` to count a name that comes close as
 the same place too: it can only keep more messages as they are.
 
+### 7.9 `turn.table` — the order of the blocks
+
+`split.stamp` (§7.6) puts a block on TOP of what is there. With one call per block, the order the model
+reads is the order of your calls, from the last to the first. A `BlockTable` holds it instead:
+
+```python
+from cogno_soma.turn.table import HOST, MIXED, THIRD_PARTY, BlockTable, Row
+
+CONTEXT = BlockTable([                                   # as the model reads it: the first row is the top
+    Row("notice", HOST),
+    Row("wall", MIXED, always_split=True),
+    Row("record", THIRD_PARTY, when={"record_is_current": True}),
+    Row("clock", HOST, sep="\n"),
+])
+
+def before_turn(ctx):
+    placed = CONTEXT.stamp(ctx.metadata, blocks_of(ctx), conditions={"record_is_current": is_current(ctx)})
+    log_slugs(placed.slugs, placed.withheld)             # slugs only: there is no text in it
+
+config = TurnConfig(..., hooks=Hooks(before_turn=before_turn))
+```
+
+- **Whose text it is.** `HOST`: a plain string is your own words, and a `split.Block` says which half is
+  not. `THIRD_PARTY`: the whole of it goes inside the fence. `MIXED`: the block has a half of each, so it
+  must come as a `split.Block`; a plain string there goes whole inside the fence, because nobody can say
+  which part of it you wrote. Use `MIXED` for every block that always has two halves, and `HOST` for one that
+  is sometimes your text alone.
+- **Conditions are values, not callables.** Work each one out before the call. `True` and `False` are the only
+  answers: for a row whose block has a text, `None`, `1`, `"yes"` or no answer at all is a `ValueError`. A block
+  may be a rule, and a rule that goes missing in silence is worse than a turn that fails. If you could not find
+  something out, decide which of the two it is, and wrap it: `bool(value)`. `placed.withheld` names the
+  blocks that had a text and stayed out: put it on your trace.
+- **One call per hook.** A second call goes above the first. A block that enters later in the turn, from
+  `after_id` for example, has its row in the same table, above the rows of `before_turn`. A later call that
+  repeats a block, or puts one under a block that is there, is a `ValueError`. The table knows what is there by
+  the record `split.stamp` keeps in the metadata, which must be a `dict`; a text you put on the context in another
+  way is not seen.
+- **What is the same on every turn comes first.** A provider's prompt cache serves again only an identical
+  beginning. Mark such a row `stable=True`: a table that puts it under a row that changes is refused when it is
+  made. The mark is your word; nothing measures it. The context itself comes after your persona prompt, so it
+  only helps when nothing before it changes, a clock included.
+- **The closed list of your blocks** is `CONTEXT.slugs`. Pass it as `slugs` to `inventory.trace_section`,
+  `inventory.unaccounted` and to any `split.stamp` you still call by hand.
+- **`split=False`** puts the text of others on your own carrier, with no fence, in every row that is not
+  `always_split`. **`unguarded=True`** skips the prompt guard. Both are for a host that already does that work
+  somewhere else, and only the literal opens either.
+- **What was there before stays as it was.** The table guards the blocks it puts in, and reads the text under them
+  without changing it. Guard a memory or a history where you compose it.
+- **Errors.** A block with no row, a condition no row asks for or nobody answered, a block out of its place, a value
+  that is neither a `str` nor a `split.Block`, a half of a `Block` that is not a plain `str`: each is an exception
+  before anything is written. If you wrap `Block`, re-export the class; a second one of the same shape is refused.
+- **Blanks.** `""` and `None` are no text, and the block is not there. A text of blanks is a text: it goes in as you
+  made it, so strip yours first.
+- **Slugs** are compared without their capitals: a table with `Wall` and `wall` is refused.
+
 ## 8. What stays yours
 
 Persona selection, model-ladder/escalation, RBAC, metering/billing, the real
