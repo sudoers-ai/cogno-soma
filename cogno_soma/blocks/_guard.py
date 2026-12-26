@@ -107,6 +107,13 @@ def _patterns() -> "tuple[re.Pattern[str], re.Pattern[str], re.Pattern[str], re.
             re.compile(rf"(?i)(?P<open>\[)\s*(?P<word>{marker})\s*(?P<close>\])"))
 
 
+@lru_cache(maxsize=1)
+def _reach() -> int:
+    """How many characters WITH INK of the text below may finish what the text above began: the
+    longest reserved word, and a few more for the signs around it and the end of the word."""
+    return 8 + max(map(len, (*reserved_headers(), *reserved_markers(), *FENCE_TAGS)))
+
+
 def _reads_as_the_word(match: "re.Match[str]") -> bool:
     """At least half of the letters are the word's own: the rest may be ones of no name."""
     letters = [c for c in match["word"] if c.isalpha() or c in (_ANY, _SIGN)]
@@ -136,17 +143,24 @@ def defang(text: str, below: str = "") -> str:
     as written nor by its look. The words stay readable.
 
     ``below`` is what will come right after ``text``: it is read and not changed, so that ``text``
-    does not open what ``below`` would finish."""
+    does not open what ``below`` would finish. It is read as far as a reserved word could go, and
+    that is counted in characters that show ink: blanks, line breaks and gaps are skipped, not
+    counted, or a long run of them would hide the end of the word."""
     text = defang_structure(text)
     if text.isascii() and not any(c in text for c in "#<["):
         return text
     whole = text + below
     skeleton: "list[str]" = []
     at: "list[int]" = []
+    ink = _reach()
     for i, char in enumerate(whole):
+        if ink <= 0:
+            break
         for plain in _seen_as(char):
             skeleton.append(plain)
             at.append(i)
+            if i >= len(text) and not plain.isspace():      # a gap is a space to Python, too
+                ink -= 1
     marks = {i: mark for i, mark in _marks(whole, "".join(skeleton), at) if i < len(text)}
     if not marks:
         return text

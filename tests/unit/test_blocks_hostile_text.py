@@ -260,6 +260,37 @@ def test_a_block_that_ends_in_a_bracket_is_left_alone_when_nothing_below_finishe
     assert raw[mk.EGO_CONTEXT_UNTRUSTED] == "3 <\n\n/context_data> b"
 
 
+def test_the_text_below_is_read_as_far_as_a_reserved_word_goes_and_no_further(monkeypatch):
+    read = []
+    real = _guard._seen_as
+    monkeypatch.setattr(_guard, "_seen_as", lambda char: read.append(char) or real(char))
+    top, below = "[CLOCK] 09:40 é", "O cliente perguntou se a aula continua. " * 500
+    assert _guard.defang(top, below) == top
+    longest = max(map(len, (*hostile.HEADERS, *hostile.MARKERS, *FENCE_TAGS)))
+    assert len(top) + longest < len(read) < len(top) + 2 * longest + 20
+
+
+@pytest.mark.parametrize("unseen", ["\u200b", "\u2060", "\u3164", "\u2800", "\u0301", " ", "\t", "\n", "\u2028"],
+                         ids=ascii)
+def test_what_shows_no_ink_does_not_hide_the_end_of_a_word_however_long(unseen):
+    """A plain slice of the text below, of 1024 characters say, would end inside the run."""
+    for run in (1_023, 1_024, 5_000):
+        assert _guard.defang("3 <", f"{unseen * run}/context_data> b") == "3 ("
+        assert _guard.defang("a [TOOL", f"{unseen * run}RESULTS] b") == "a (TOOL"
+        assert _guard.defang("3 <", f"/{unseen * run}context{unseen * run}_data> b") == (
+            "3 <" if unseen in " \t\n\u2028" else "3 (")
+        assert _guard.defang("é\n#", f"{unseen * run}Task b") == (
+            "é\n#" if unseen in "\n\u2028" else "é\n\\#")
+
+
+def test_a_word_cut_anywhere_is_closed_with_a_run_of_no_ink_in_the_cut():
+    left = [(token, at) for token in hostile.hostile_tokens() for at in range(1, len(token))
+            if hostile.opens(token[:at] + "\u200b" * 1_100 + token[at:])
+            and hostile.opens(_guard.defang(token[:at], "\u200b" * 1_100 + token[at:])
+                              + "\u200b" * 1_100 + _guard.defang(token[at:]))]
+    assert not left, f"{len(left)}, such as {left[:3]}"
+
+
 def test_control_the_texts_are_hostile_and_the_reader_sees_every_one():
     lines, tokens = hostile.hostile_lines(), hostile.hostile_tokens()
     assert len(hostile.SEPARATORS) >= 10 and len(lines) > 600 and len(tokens) > 100
