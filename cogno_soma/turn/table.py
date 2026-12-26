@@ -51,7 +51,8 @@ _SLUG = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}")
 @dataclass(frozen=True)
 class Row:
     """The place of one block. ``slug`` and ``source`` have no default: whose words a block carries
-    is a thing to say, and never one to guess."""
+    is a thing to say, and never one to guess. Two slugs that differ only in their capitals are the
+    same one, and a table refuses them."""
 
     slug: str
     source: str
@@ -104,8 +105,8 @@ class BlockTable:
         if not all(isinstance(row, Row) for row in self._rows):
             raise TypeError("a table is made of Row")
         self._slugs = tuple(row.slug for row in self._rows)
-        if len(set(self._slugs)) != len(self._slugs):
-            raise ValueError("two rows have the same slug")
+        if len({slug.casefold() for slug in self._slugs}) != len(self._slugs):
+            raise ValueError("two rows have the same slug, whatever its capitals")
         self._conditions = frozenset(name for row in self._rows for name in row.when)
         changing = False
         for row in self._rows:
@@ -192,8 +193,9 @@ class BlockTable:
         record = metadata.get(CONTEXT_BLOCKS_KEY)
         if not (record is None or isinstance(record, list)):
             raise ValueError("the record of the blocks of this turn cannot be read")
-        there = {row.get("block") for row in record or () if isinstance(row, Mapping)}
-        return self._slugs[:next((at for at, slug in enumerate(self._slugs) if slug in there), None)]
+        there = {str(row.get("block")).casefold() for row in record or () if isinstance(row, Mapping)}
+        return self._slugs[:next((at for at, slug in enumerate(self._slugs)
+                                  if slug.casefold() in there), None)]
 
 
 __all__ = ["BlockTable", "HOST", "MIXED", "Placed", "Row", "SOURCES", "THIRD_PARTY"]

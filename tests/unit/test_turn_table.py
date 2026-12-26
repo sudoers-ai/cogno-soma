@@ -106,6 +106,15 @@ def test_a_block_put_by_hand_through_the_door_has_its_place_too():
     assert TABLE.stamp(metadata, {"wall": BLOCKS["wall"]}).slugs == ("wall",)
 
 
+def test_a_block_that_is_there_under_other_capitals_is_the_same_block():
+    metadata = {}
+    split_stamp(metadata, "[WALL]", slug="Wall", slugs=("Wall",))
+    before = copy.deepcopy(metadata)
+    with pytest.raises(ValueError, match="wall: it is there already"):
+        TABLE.stamp(metadata, {"wall": BLOCKS["wall"]})
+    assert metadata == before
+
+
 def test_a_block_that_would_not_go_in_breaks_no_order():
     metadata, _ = stamped({"wall": BLOCKS["wall"]})
     before = copy.deepcopy(metadata)
@@ -383,6 +392,9 @@ def test_a_row_says_whose_words_it_carries():
 def test_a_table_is_made_of_rows_with_a_slug_each():
     with pytest.raises(ValueError, match="same slug"):
         BlockTable([Row("wall", HOST), Row("clock", HOST), Row("wall", MIXED)])
+    for other in ("Wall", "WALL"):
+        with pytest.raises(ValueError, match="same slug"):
+            BlockTable([Row("wall", HOST), Row(other, HOST)])
     with pytest.raises(TypeError, match="made of Row"):
         BlockTable([Row("wall", HOST), ("clock", HOST)])
     assert BlockTable(row for row in (Row("wall", HOST),)).slugs == ("wall",)
