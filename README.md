@@ -206,6 +206,7 @@ any I/O, through the dispatcher you open for it.
 | `cogno_soma.self_reads` | a held write is about to be refused because its fact was not read this turn: read it now, once, and let the gate decide on the read | how to open the turn's own dispatcher, how to narrow it to the contact, and what to read |
 | `cogno_soma.holds` | what a held action does with the next message: release it, keep it open or drop it; and the short answers around it ("now", "the second one", a yes with nothing held) | what your tools declare (`CallFacts`), your name comparison, your clock and your sentences |
 | `cogno_soma.session_ids` | the id of a session is made by the host and never chosen by a request: how each id is made, which tenant one declares, why a request's value was not used | your namespaces, declared once |
+| `cogno_soma.turn.table` | which block of the context comes first, whose text it is and when it is there, in one table | the names, the order, the texts, and the answers to the conditions |
 | `cogno_soma.reply.provenance` | where each value of the reply came from, as kinds and counts, live or from a stored trace | the value grammar, the clock and hour patterns, the scan ceilings |
 | `cogno_soma.reply.withheld` | a value, a link or a name the judge contested, and nothing the turn read or you declared confirms, leaves the reply, with the sentences that refer back to it | the two notes, the ceiling, the union of the turn's calls |
 | `cogno_soma.reply.superseded` | a miss that a later call resolved is not voiced | how your tool writes and reads its miss |
@@ -294,6 +295,42 @@ The other blocks are the environment (`environment`), an order of moves and its 
 
 Every block goes through a guard, so a message that carries a header or a fence of the prompt opens
 neither. What the guard reserves, and what stays yours, is in `docs/HOST_INTEGRATION.md` §7.6.
+
+When you put several blocks on a turn, keep their order in a table and not in the order of the lines that
+stamp them. The first row is the top of the context:
+
+```python
+from cogno_soma.blocks.split import Block
+from cogno_soma.turn.table import HOST, MIXED, THIRD_PARTY, BlockTable, Row
+
+TABLE = BlockTable([
+    Row("season", HOST, stable=True),
+    Row("wall", MIXED),
+    Row("ledger", THIRD_PARTY, when={"asks_about_an_order": True}),
+])
+
+metadata: dict = {}
+placed = TABLE.stamp(metadata, {
+    "ledger": "Row 7: two sacks of loam",
+    "wall": Block("[WALL] Read it.\nBeto: is there mint?",
+                  notes="[WALL] What was asked on the wall is in the context data.", data="Beto: is there mint?"),
+    "season": "[SEASON] Spring hours.",
+}, conditions={"asks_about_an_order": True})
+
+print(metadata["ego_context"])
+# [SEASON] Spring hours.
+#
+# [WALL] What was asked on the wall is in the context data.
+print(metadata["ego_context_untrusted"])
+# Beto: is there mint?
+#
+# Row 7: two sacks of loam
+print(placed)               # Placed(slugs=('season', 'wall', 'ledger'), withheld=())
+```
+
+With `False` for the answer the ledger stays out, and `placed.withheld` names it. With no answer, or one that is
+no boolean, the call is a `ValueError` and nothing is written: a block is never left out in silence. So is a second
+call that repeats a block or goes against the order.
 
 A held action is released by a yes that is the whole message or that names what is held, and by nothing
 else. A yes beside a refusal, a doubt, another name, another time or another amount releases nothing, and

@@ -217,6 +217,8 @@ line carries").
 - `cogno_soma.session_state`
 - `cogno_soma.stages`
 - `cogno_soma.trace_cuts`
+- `cogno_soma.turn`
+- `cogno_soma.turn.table`
 
 ## What a line carries
 

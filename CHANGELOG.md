@@ -162,11 +162,34 @@
   - `entity_focus`: `focus_from_executions`, `carry_focus`, `entity_block`. Which record of the
     application the conversation is about.
   - `protocols`: the shapes the application answers, `CallFacts` and `SearchName` among them.
+- **`cogno_soma.turn`: the order of the blocks of a turn's context, in one table.** New sub-package,
+  imported by path; nothing in the pipeline calls it.
+  - `table.BlockTable` holds the rows from the top down. A row says whose text the block is (`HOST`,
+    `MIXED`, `THIRD_PARTY`), which conditions let it in, and what joins it to the text under it. The
+    names, the order and every text are the host's, and the same blocks give the same bytes in whatever
+    order they are handed over.
+  - A condition is answered with `True` or `False`. The boolean the row asks for lets the block in, the
+    other keeps it out, and `stamp` says what went in and what stayed out, by slug. For a block with a text,
+    no answer, `None` or any other value is an error: a block is never left out in silence.
+  - A row of the host's and of others together that comes as a plain string, with its two halves lost,
+    goes whole inside the fence. An `always_split` row keeps the text of others there on a turn that does
+    not split its context too.
+  - A row marked `stable` may not come under one that changes: the table is refused when it is made, so
+    the beginning a provider may serve from its prompt cache is not cut by accident. A later `stamp` of the
+    same turn goes above the earlier ones: one that would repeat a block, or put it under one that is there,
+    is refused too.
+  - Slugs are compared without their capitals: `Wall` and `wall` are the same block.
+  - A block with no row, a condition no row asks for, or a value that is no text (a half of a `split.Block`
+    too) is an error before a byte is written.
 
 ### Changed
 
 - **The floor of `cogno-anima` is 0.1.13** (it was 0.1.9), the first version whose prompt guard
   reserves the markers of the executor. `cogno_soma.blocks` relies on it.
+- **The prompt guard of `cogno_soma.blocks` stops at what a reserved word could reach.** Each block was read
+  with all the text below it: 12 blocks over 20,000 characters took 80 ms, and take under 3 ms. The bound counts
+  the characters that show ink, so a run of characters of no width hides nothing. What the guard changes is
+  the same.
 
 ## 0.1.7 — 2026-12-22 — one more executor pass for a rejected conversational turn
 
