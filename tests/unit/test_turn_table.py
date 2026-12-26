@@ -157,32 +157,45 @@ def test_a_block_with_no_half_to_file_is_reported_and_writes_nothing():
 
 # ── the conditions ────────────────────────────────────────────────────────────────────────
 
-@pytest.mark.parametrize("answer", [False, None, 1, "yes", "true", [True], object], ids=[
-    "false", "none", "one", "word", "true-word", "list", "class"])
-def test_only_the_literal_a_row_asks_for_lets_the_block_in(answer):
-    metadata, placed = stamped({"parcel": BLOCKS["parcel"]}, conditions={"parcel_desk": answer})
-    assert metadata == {} and placed == Placed((), ("parcel",))
+def refused(blocks, conditions):
+    """What the error says, after proving that the turn was left as it was."""
+    metadata = {NOTES: "layers"}
+    with pytest.raises(ValueError) as caught:
+        TABLE.stamp(metadata, blocks, conditions=conditions)
+    assert metadata == {NOTES: "layers"}
+    return str(caught.value)
 
 
-@pytest.mark.parametrize("answer", [True, None, 0, "", "false"],
-                         ids=["true", "none", "zero", "blank", "word"])
-def test_a_row_may_ask_for_a_false_and_only_the_literal_is_one(answer):
-    said = {"first_visit": True, "in_a_hurry": answer}
+def test_the_other_boolean_keeps_the_block_out_and_is_reported():
+    metadata, placed = stamped(conditions={**YES, "parcel_desk": False})
+    assert "PARCEL" not in metadata[NOTES] and placed.withheld == ("parcel",)
+    assert placed.slugs == tuple(slug for slug in TABLE.slugs if slug != "parcel")
+    said = {"first_visit": True, "in_a_hurry": True}
     assert stamped({"greeting": BLOCKS["greeting"]}, conditions=said) == ({}, Placed((), ("greeting",)))
 
 
-@pytest.mark.parametrize("missing", ["first_visit", "in_a_hurry"])
-def test_a_condition_nobody_answered_keeps_the_block_out(missing):
+@pytest.mark.parametrize("answer", [None, 1, 0, "yes", "false", "", [True], object], ids=[
+    "none", "one", "zero", "word", "false-word", "blank", "list", "class"])
+@pytest.mark.parametrize("slug,name", [("parcel", "parcel_desk"), ("greeting", "in_a_hurry")])
+def test_an_answer_that_is_no_boolean_is_an_error_before_a_byte_is_written(slug, name, answer):
+    assert refused(BLOCKS, {**YES, name: answer}) == (
+        f"{slug}: the condition {name} was not answered True or False")
+
+
+@pytest.mark.parametrize("missing", list(YES))
+def test_a_condition_nobody_answered_is_an_error_before_a_byte_is_written(missing):
     said = {name: value for name, value in YES.items() if name != missing}
-    metadata, placed = stamped(conditions=said)
-    assert "GREETING" not in metadata[NOTES] and placed.withheld == ("greeting",)
-    assert placed.slugs == tuple(slug for slug in TABLE.slugs if slug != "greeting")
+    assert f"the condition {missing} was" in refused(BLOCKS, said)
 
 
 def test_no_answers_at_all_is_every_condition_unanswered():
     for conditions in (None, {}):
-        _, placed = stamped(conditions=conditions)
-        assert placed.withheld == ("parcel", "greeting")
+        assert refused(BLOCKS, conditions).startswith("parcel: ")
+
+
+def test_a_condition_is_asked_only_for_a_block_that_has_a_text():
+    for empty in ({}, {"greeting": None}, {"greeting": ""}):
+        assert stamped({"clock": "[CLOCK]", **empty}, conditions=None)[1] == Placed(("clock",), ())
 
 
 def test_a_condition_cannot_be_changed_after_the_row_is_made():
@@ -194,7 +207,8 @@ def test_a_condition_cannot_be_changed_after_the_row_is_made():
         row.when["open"] = False
     with pytest.raises(FrozenInstanceError):
         row.when = {}
-    assert stamped({"gate": "[GATE]"}, table=table, conditions=None)[1] == Placed((), ("gate",))
+    with pytest.raises(ValueError, match="gate: the condition open"):
+        stamped({"gate": "[GATE]"}, table=table, conditions=None)
 
 
 # ── nothing to say ────────────────────────────────────────────────────────────────────────

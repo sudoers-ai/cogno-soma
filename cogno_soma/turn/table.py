@@ -10,16 +10,16 @@ as the model reads it: the first row is the top.
   nothing here makes one up, and nothing here has a sentence of its own.
 * **A row says who wrote the text**, and the block travels on the carrier of whoever did:
   :data:`HOST`, :data:`THIRD_PARTY`, or :data:`MIXED` for a ``split.Block`` with a half of each.
-* **A row may ask for conditions**, by name, and the turn answers them with plain values. Only the
-  literal boolean the row asks for lets the block in. A condition that was not handed over keeps it
-  out, so a host that could not find something out shows less, never more.
+* **A row may ask for conditions**, by name, and the turn answers each one with ``True`` or ``False``.
+  The boolean the row asks for lets the block in and the other keeps it out. A block with a text and a
+  condition nobody answered is an error: it is never left out in silence, since it may be a rule.
 * **What does not change comes first.** A provider's prompt cache serves again only an identical
   beginning, so a row marked ``stable`` may not come under one that is not: the table refuses that
   order when it is made. The order is never changed in silence.
 
 Everything goes in by ``cogno_soma.blocks.split.stamp``: through the prompt guard, on the two
-carriers, and recorded. A mistake of the host (a block with no row, a value that is no text) is an
-error before a byte is written, so a turn never carries half of a table.
+carriers, and recorded. A mistake of the host (a block with no row, a condition with no answer, a value
+that is no text) is an error before a byte is written, so a turn never carries half of a table.
 """
 
 from __future__ import annotations
@@ -84,8 +84,8 @@ class Placed(NamedTuple):
 
     #: The blocks that went in.
     slugs: "tuple[str, ...]"
-    #: The blocks that had a text and stayed out: a condition of the row was not met, or was not
-    #: handed over, or a ``split.Block`` had no half to file.
+    #: The blocks that had a text and stayed out: a condition of the row was answered with the other
+    #: boolean, or a ``split.Block`` had no half to file.
     withheld: "tuple[str, ...]"
 
 
@@ -128,7 +128,8 @@ class BlockTable:
 
         A text is a ``str`` or a ``split.Block``, and no other class: another package's lookalike of
         ``Block`` would pass for the host's own text and lose its halves in silence. ``conditions``
-        answers what the rows ask for, by name.
+        answers what the rows ask for, by name, with ``True`` or ``False``: for a row whose block has a
+        text, no answer, ``None`` or any other value is a ``ValueError``.
 
         ``split`` and ``unguarded`` are ``split.stamp``'s, with the same one literal that opens each:
         ``split=False`` puts the text of others on the host's carrier, out of the fence, in every row
@@ -147,6 +148,10 @@ class BlockTable:
             if not (block is None or type(block) is str or isinstance(block, Block)):
                 raise TypeError(f"{slug}: a block is a str or a split.Block, "
                                 f"not {type(block).__name__}")
+        for row in self._rows:
+            for name in row.when if blocks.get(row.slug) else ():
+                if type(said.get(name)) is not bool:
+                    raise ValueError(f"{row.slug}: the condition {name} was not answered True or False")
         placed: "list[str]" = []
         withheld: "list[str]" = []
         # From the bottom up: the door puts each block on top of the last.
@@ -157,7 +162,7 @@ class BlockTable:
             apart = split is not False or row.always_split
             if row.source == THIRD_PARTY or (row.source == MIXED and not isinstance(block, Block)):
                 block = as_data(block, unguarded=unguarded)
-            if (all(said.get(name) is wanted for name, wanted in row.when.items())
+            if (all(said[name] is wanted for name, wanted in row.when.items())
                     and (not apart or any(halves(block)))):
                 stamp(metadata, block, slug=row.slug, slugs=self._slugs, split=apart, sep=row.sep,
                       unguarded=unguarded)
