@@ -266,6 +266,30 @@ def test_a_few_more_words_that_only_agree():
         assert with_what_goes([says, "Custa 95."], [False, True]) == [False, True], says
 
 
+@pytest.mark.parametrize("yes", ["Pode, Bia!", "Temos, Bia.", "Combinado, Bia!", "Garantido, Bia!", "You can, Bia!", "We do, Bia.", "Hay, Bia."])
+def test_who_is_spoken_to_adds_nothing_to_a_yes(yes):
+    assert with_what_goes([yes, "Custa 95.", "Traga argila."], [False, True, False]) == [True, True, False]
+
+
+@pytest.mark.parametrize("done", ["I already booked your class.", "We've booked your place.", "I have cancelled the class of Bia.", "You are booked in."])
+def test_what_the_writer_did_is_no_closed_door(done):
+    assert with_what_goes(["We open on Friday.", done], [False, True]) == [False, True]
+    assert with_what_goes(["It costs 95.", done], [True, False]) == [True, False]
+
+
+@pytest.mark.parametrize("full,done", [("A turma da manhã está lotada.", "Sua visita de 5/10 foi confirmada."), ("The morning class is full.", "Your visit on 5/10 was booked."),
+                                       ("The morning class is full.", "I booked your visit for 5/10."), ("La clase está completa.", "Tu visita del 5/10 fue confirmada.")])
+def test_what_was_done_on_a_day_explains_no_closed_door(full, done):
+    assert with_what_goes([full, done], [False, True]) == [False, True]
+    assert with_what_goes([full, "5/10 é feriado."], [False, True]) == [True, True]
+
+
+@pytest.mark.parametrize("full", ["We are fully booked.", "We're booked.", "We are booked up.", "Booked solid.", "The class is cancelled."])
+def test_and_a_full_house_is_one(full):
+    assert with_what_goes(["5/10 is a holiday.", full], [True, False]) == [True, True]
+    assert with_what_goes(["We open on Friday.", full], [False, True]) == [True, True]
+
+
 class TestAHeadingThatDeniesItsItems:
     @pytest.mark.parametrize("after", ["Bom dia!", "Obrigada, Bia!", "Good luck!", "¡Gracias!", "Alguma dúvida?", "Shall we go?"])
     def test_a_greeting_and_a_question_are_no_items(self, after):

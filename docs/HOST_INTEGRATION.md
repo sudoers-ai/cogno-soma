@@ -898,6 +898,8 @@ closing_question=…)`: when it says yes, what is left answers nobody, and your 
 courtesy words, lower case and without accents, and the reader of a closing question ("Anything else?") are yours.
 With `offer_is_courtesy=True` an offer of help with no question mark ("Let me know if you need anything.") says
 nothing either, unless it names a day or has a figure. Left out, it is content.
+What else that sentence says is lost with it ("Se quiser cancelar, avise a secretaria."), so use the answer to put
+your sentence in the place of the text, and never to let the text out.
 `announces(passage)` finds the short cry ("All done!") next to a claim you refuse: mark it as gone too. It also says yes
 to any two words, so ask it only of a neighbour. For the figures in a passage, read `without_numbering(passage)`,
 and never send that text.

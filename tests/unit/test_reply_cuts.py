@@ -40,7 +40,7 @@ def test_a_claim_leaves_a_reply_with_what_leans_on_it():
 
 @pytest.mark.parametrize("text,answer", [
     ("Abrimos na sexta-feira.", True), ("Come on Monday.", True), ("Ven el jueves.", True), ("Em outubro.", True), ("We open in May.", True),
-    ("Hoje não.", True), ("See you tomorrow.", True), ("5/10 é feriado.", False), ("You may come.", False), ("Abre às 14h.", False), ("", False),
+    ("Hoje não.", True), ("See you tomorrow.", True), ("5/10 é feriado.", False), ("You may come.", False), ("May I call you?", False), ("Abre às 14h.", False), ("", False),
 ], ids=str)
 def test_a_day_with_no_digits(text, answer):
     assert names_a_day(text) is answer
@@ -95,6 +95,12 @@ def test_an_offer_beside_a_fact_leaves_the_fact(fact, offer):
     "Atendemos por aqui.", "A chave fica à disposição na portaria.", "If you need clay, we sell it.", "Si traes arcilla, avisa en la puerta."], ids=str)
 def test_what_only_looks_like_an_offer(content):
     assert courtesy(content, offer_is_courtesy=True) is False
+
+
+@pytest.mark.parametrize("known_limit", ["Feel free to bring a friend.", "Se quiser cancelar, avise a secretaria.", "Qualquer dúvida, é só chamar, já avisei a equipe."])
+def test_what_an_offer_says_besides_is_lost_with_it(known_limit):
+    """As the docstring says. The answer replaces a text, and lets none out."""
+    assert courtesy(known_limit, offer_is_courtesy=True) is True and courtesy(known_limit) is False
 
 
 def test_the_words_of_courtesy_and_the_closing_question_are_the_callers():

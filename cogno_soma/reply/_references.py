@@ -118,6 +118,8 @@ _AGREES = frozenset(
     "indeed confirmed temos tenemos tem hay ha consta pode podemos puede garantido garantida".split())
 _AGREES_IN_TWO = frozenset({"com certeza", "of course", "con certeza", "por supuesto", "de acordo", "esta sim",
                             "ainda temos", "we do", "we have", "you can", "it is", "that is", "that s"})
+# Who is spoken to, at the end of it: "Pode, Bia!".
+_SPOKEN_TO = re.compile(r",\s*[A-ZÀ-Þ][^\W\d_]*(?=\W*$)")
 # The ones that refuse. What they refused is the sentence before them, unless that one only greets.
 _A_NO = re.compile(r"^\W*(?:nao|no|nope|negativo|claro que (?:nao|no)|de jeito nenhum|de forma alguma|de ninguna manera|not at all)\b")
 _GREETS = re.compile(r"^\W*(?:oi|ola|hello|hi|hey|hola|dear|(?:bom|boa|good|buen[oa]s?)\s+(?:dias?|tardes?|noites?|noches?|morning|afternoon|evening))\b")
@@ -205,6 +207,11 @@ _DONE = (r"(?:cancelad|desmarcad|remarcad|reagendad|agendad|marcad|reservad|adia
          r"(?:cancell?ed|booked|rebooked|postponed|suspended|scheduled|rescheduled|reserved|sent|registered|noted|confirmed)\b")
 _WAS = r"(?:foi|foram|fue|fueron|was|were|(?:ha|han|has|have)\s+(?:sido|been))\s+(?:(?:ja|ya|also|already|tambem|tambien)\s+)?"
 _AN_ACT_DONE = re.compile(rf"\w\W+{_WAS}(?:{_DONE})")
+# What the one who writes did, or did for the reader: "I already booked your class.", "You are booked in." No door is
+# closed by it, as in "We are fully booked.".
+_AN_ACT_OF_OURS = re.compile(
+    r"\b(?:i|we)(?:\W?ve|\s+(?:have|just|already|now|also))*\s+(?:booked|cancell?ed|postponed|suspended)\b|"
+    r"\byou(?:\W?re|\s+are)\s+(?:(?:now|already|all)\s+)?booked\b")
 # What was done and promises nothing of what comes: a condition after "Sua vaga foi confirmada" takes it back, and one
 # after "Seu recado foi enviado" does not.
 _OVER_AND_DONE = re.compile(
@@ -309,7 +316,7 @@ def _only_answers(passage: str) -> bool:
     """"Sim!", "Of course, Bia.": a yes or a no, and not what of."""
     # "Sim, é esse o valor!" says no more than "Sim!".
     few = SHORT_ITEM + 3 if _AN_ANSWER.match(passage) and _REFERS.search(passage) else SHORT_ITEM
-    return (len(passage.split()) < few and (_A_YES_OR_A_NO.match(plain(passage)) is not None or _only_agrees(passage))
+    return (len(passage.split()) < few and (_A_YES_OR_A_NO.match(plain(passage)) is not None or _only_agrees(_SPOKEN_TO.sub("", passage)))
             and not asks(passage) and not _names_a_value(passage))
 
 
@@ -346,8 +353,11 @@ def only_courtesy(text: str, *, courtesy_words: "Collection[str]", closing_quest
     ("Anything else?")? It is called for a passage that ends in a question mark and for no other.
 
     ``offer_is_courtesy=True``: an offer of help with no question mark ("Qualquer dúvida, é só chamar.", "Let me
-    know if you need anything.") says nothing either, unless it names a day or has a figure. It is known by its
-    words, so "Feel free to bring a friend." counts as one. Left out, such a sentence is content."""
+    know if you need anything.") says nothing either, unless it names a day or has a figure. It is known by how it
+    starts or by a few words, and whatever else its passage says counts as courtesy with it: "Feel free to bring a
+    friend.", "Se quiser cancelar, avise a secretaria.", "Qualquer dúvida, é só chamar, já avisei a equipe.". So use the
+    answer to put your own sentence in the place of ``text``, and never to let ``text`` out. Left out, such a sentence is
+    content."""
     for passage, _space in passages(text):
         if any(char.isdigit() for char in passage):
             return False
@@ -367,7 +377,7 @@ def _denies_all(passage: str) -> bool:
     folded = plain(passage)
     return ((_SHUT.search(folded) is not None or _NO_CLASS.search(folded) is not None
              or _DOES_NOT_OPEN.search(folded) is not None and denies(passage))
-            and not asks(passage) and not _names_a_value(passage))
+            and _AN_ACT_OF_OURS.search(folded) is None and not asks(passage) and not _names_a_value(passage))
 
 
 def _names_a_day_or_a_date(passage: str) -> bool:
@@ -420,7 +430,8 @@ def _what_was_refused(parts: "list[str]", at: int) -> int:
 
 def _what_was_denied(parts: "list[str]", at: int) -> "set[int]":
     """The passages a denial at ``at`` may be about: the one before it, the last one before it that names
-    a day, and the one after it when that names a day ("We are closed. 5/10 is a holiday.")."""
+    a day, and the one after it when that names a day ("We are closed. 5/10 is a holiday."). What was done on a day
+    explains no closed door ("The class is full. Your visit on 5/10 was booked.")."""
     folded = plain(parts[at])
     if _AN_ACT_ON_THEIRS.search(folded):
         return set()
@@ -431,7 +442,9 @@ def _what_was_denied(parts: "list[str]", at: int) -> "set[int]":
         before = -1
     day = next((back for back in range(at - 1, max(-1, at - 1 - _FAR), -1) if _names_a_day_or_a_date(parts[back])), before)
     after = _next_that_says(parts, at)
-    return {i for i in (before, day, after if _names_a_day_or_a_date(parts[after]) else before) if i >= 0}
+    explains = _names_a_day_or_a_date(parts[after]) and not (
+        after != at and (_AN_ACT_DONE.search(plain(parts[after])) or _AN_ACT_OF_OURS.search(plain(parts[after]))))
+    return {i for i in (before, day, after if explains else before) if i >= 0}
 
 
 def _under(parts: "list[str]", heading: int) -> "range":
