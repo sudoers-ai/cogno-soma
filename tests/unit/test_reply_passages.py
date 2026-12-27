@@ -73,7 +73,7 @@ def test_a_date_or_an_hour_before_a_dot_is_a_word_of_its_own():
     for text, first in (("Aula em 3/10. 5/10 é feriado.", "Aula em 3/10."), ("Class on 3/10/2031. 5/10 is a holiday.", "Class on 3/10/2031."),
                         ("La clase es a las 14:30. 5/10 es feriado.", "La clase es a las 14:30."), ("Abre às 9h30. 5 vagas.", "Abre às 9h30.")):
         assert cut(text) == [first, text[len(first) + 1:]]
-    for whole in ("Custa 3.10. 5 vieram.", "É no lote 3/x. 5 vagas."):                    # a number and a code are not
+    for whole in ("Custa 3.10. 5 vieram.", "É no bloco 3/x. 5 vagas."):                    # a number and a code are not
         assert cut(whole) == [whole]
 
 
