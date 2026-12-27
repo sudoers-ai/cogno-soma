@@ -69,6 +69,34 @@ def test_what_is_left_is_an_answer(left):
     assert courtesy(left) is False
 
 
+OFFERS = ["Qualquer dúvida, é só chamar.", "Qualquer coisa, me avise!", "Se precisar de mais alguma coisa, estou à disposição.", "Caso precise de algo, estou por aqui.",
+          "Se tiver outra dúvida, me avise.", "Quando quiser, é só chamar.", "Fico à disposição para ajudar.", "Estamos aqui para ajudar.", "Let me know if you need anything.",
+          "Feel free to reach out.", "I am happy to help.", "Cualquier duda, me dices.", "Si necesitas algo, me dices.", "Estamos a tu disposición."]
+
+
+@pytest.mark.parametrize("offer", OFFERS)
+def test_an_offer_of_help_with_no_question_mark(offer):
+    assert courtesy(offer, offer_is_courtesy=True) is True
+    assert courtesy(f"Bom dia, Bia! {offer} Obrigada!", offer_is_courtesy=True) is True
+    assert courtesy(offer) is False and courtesy(offer, offer_is_courtesy=False) is False         # only for who asks for it
+
+
+@pytest.mark.parametrize("fact", ["A aula é às 9h.", "O forno é novo.", "The room is upstairs.", "Hay cupo."])
+@pytest.mark.parametrize("offer", OFFERS[::4])
+def test_an_offer_beside_a_fact_leaves_the_fact(fact, offer):
+    assert courtesy(f"{fact} {offer}", offer_is_courtesy=True) is False
+    assert courtesy(f"{offer} {fact}", offer_is_courtesy=True) is False
+
+
+@pytest.mark.parametrize("content", [
+    "Qualquer dúvida, é só chamar na sexta.", "Se precisar, estou aqui amanhã.", "Let me know by Friday.", "Cualquier duda, el lunes te digo.",     # a day
+    "Qualquer dúvida, é só chamar às 14h.", "Se precisar remarcar, avise com 24 horas de antecedência.",                                            # a figure
+    "Se precisar de nota fiscal, custa $ 5.", "Se precisar de avental, temos na loja.", "Se quiser, posso marcar.", "Estamos aqui na Rua das Flores.",
+    "Atendemos por aqui.", "A chave fica à disposição na portaria.", "If you need clay, we sell it.", "Si traes arcilla, avisa en la puerta."], ids=str)
+def test_what_only_looks_like_an_offer(content):
+    assert courtesy(content, offer_is_courtesy=True) is False
+
+
 def test_the_words_of_courtesy_and_the_closing_question_are_the_callers():
     asked = []
     assert courtesy("Um abraço.") and not courtesy("Um abraço.", courtesy_words=())
@@ -92,7 +120,8 @@ def test_nothing_raises(parts):
         assert isinstance(without_numbering(part), str) and {type(names_a_day(part)), type(announces(part)), type(courtesy(part))} == {bool}
 
 
-@pytest.mark.parametrize("sentence", ["Que bom! ", "Vaga garantida. Falta pagar $ 95. ", "Mas só se pagar. ", "Não abrimos. ", "Seu recado foi enviado. ", "Sim! "])
+@pytest.mark.parametrize("sentence", ["Que bom! ", "Vaga garantida. Falta pagar $ 95. ", "Mas só se pagar. ", "Não abrimos. ", "Seu recado foi enviado. ", "Sim! ",
+                                      "Se precisar, é só chamar. ", "Se precisar chamar "])
 def test_a_long_reply_is_read_in_time(sentence):
     def spent(chars):
         text = (sentence * chars)[:chars]
@@ -101,7 +130,7 @@ def test_a_long_reply_is_read_in_time(sentence):
         with_what_goes(texts, [n == len(texts) - 1 for n in range(len(texts))])
         for part in (*texts, text):
             announces(part)
-            courtesy(part)
+            courtesy(part, offer_is_courtesy=True)
         return time.process_time() - start
 
     # Against itself, and never against the clock: four times the reply may cost four times the time.

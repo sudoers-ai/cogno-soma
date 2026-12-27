@@ -13,6 +13,7 @@ module                 the rule
 =====================  ===========================================================================
 ``provenance``         where each value of the reply came from. It records, and changes nothing
 ``withheld``           a value the judge contested and nothing confirms leaves the reply
+``cuts``               where a reply may be cut, and what goes with a sentence that you take out
 ``superseded``         a miss that a later call of the same tool resolved is not voiced
 ``source_line``        a reply that read ONE document says which
 ``read_failure``       "I could not read it" over reads that all came back leaves the reply

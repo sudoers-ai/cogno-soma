@@ -151,7 +151,8 @@
     of its own.
   - `cuts`: `passages`, `without_numbering`, `with_what_goes`, `names_a_day`, `announces`, `only_courtesy`. The
     rules `withheld` cuts by, for a rule of the application's: where a reply may be cut, which sentences go
-    with the one that goes, and whether what is left says anything.
+    with the one that goes, and whether what is left says anything. With `offer_is_courtesy=True`, an offer of
+    help with no question mark ("Qualquer dúvida, é só chamar.") says nothing.
   - `superseded`: `MissReader`, `scrub_superseded_misses`, `restore_superseded_originals`. A miss that a
     later call of the same tool resolved is not voiced, when it is all the message asked about, and the
     record gets its original back.

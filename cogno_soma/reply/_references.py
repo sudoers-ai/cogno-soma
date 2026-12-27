@@ -95,6 +95,14 @@ _EXCLAIMS = frozenset(
     "congratulations felicidades ate tchau bye".split())
 _AN_ANSWER = re.compile(r"^\W*(?:no|nope|yes|n[aã]o|sim|s[ií])\W*(?:[,.!;:]|$)", re.IGNORECASE)
 
+# An offer of more help with no question mark: "Qualquer dúvida, é só chamar.", "Let me know if you need anything
+# else.", "Cualquier duda, estamos a tu disposición." Of what the help is about it reads nothing.
+_OFFERS_HELP = re.compile(
+    r"^\W*(?:(?:se|caso|quando)\s+(?:voce\s+)?(?:precis|quis|quer|tiv|tenh|surg|houv)\w*\b|qualquer\s+(?:coisa|duvida)\b)"
+    r".*\b(?:disposicao|(?:por|estou|estamos)\s+aqui|avis[ea]|cham[ae]r?|fal[ae]|dig[ao]|ajudar|ajudo)\b"
+    r"|^\W*(?:estou|estamos|fico|ficamos)\b.*\b(?:disposicao|ajudar)\b"
+    r"|\b(?:let me know|feel free|(?:here|happy) to help|reach out)\b|\b(?:si necesita\w*|cualquier duda|a (?:tu|su) disposicion)\b")
+
 # What agrees or refuses and says nothing else: a word on its own, or one of these few.
 _A_YES_OR_A_NO = re.compile(
     r"^\W*(?:(?:sim|nao|si|no|nope|yes|yeah|yep|yup|claro|sure|corre[ct]*o?|exat[oa]|exatamente|exacto|exactamente|exactly|right|"
@@ -326,19 +334,26 @@ def announces(passage: str) -> bool:
             and (len(words) < 3 or len(words) < SHORT_ITEM and passage.rstrip(AFTER_A_STOP).endswith("!")))
 
 
-def only_courtesy(text: str, *, courtesy_words: "Collection[str]", closing_question: "Callable[[str], bool]") -> bool:
-    """Does ``text`` say nothing of its own: a greeting, thanks, a short "Yes!", an offer of more help?
+def only_courtesy(text: str, *, courtesy_words: "Collection[str]", closing_question: "Callable[[str], bool]",
+                  offer_is_courtesy: bool = False) -> bool:
+    """Does ``text`` say nothing of its own: a greeting, thanks, a short "Yes!", "Anything else?"?
 
     Ask it of what is left of a reply after a cut. When it is only this it answers nobody, and your own
     sentence should go out instead. A figure, a day or any other word is content. An empty text is courtesy.
 
     ``courtesy_words``: the words that say nothing in your language ("obrigada", "abraco"), lower case and without
     accents. ``closing_question``: is this passage, which is a question, one that only closes the conversation
-    ("Anything else?")? It is called for a passage that ends in a question mark and for no other."""
+    ("Anything else?")? It is called for a passage that ends in a question mark and for no other.
+
+    ``offer_is_courtesy=True``: an offer of help with no question mark ("Qualquer dúvida, é só chamar.", "Let me
+    know if you need anything.") says nothing either, unless it names a day or has a figure. It is known by its
+    words, so "Feel free to bring a friend." counts as one. Left out, such a sentence is content."""
     for passage, _space in passages(text):
         if any(char.isdigit() for char in passage):
             return False
         if _exclaims(passage) or _only_agrees(passage) or asks(passage) and closing_question(passage):
+            continue
+        if offer_is_courtesy and _OFFERS_HELP.search(plain(passage)) and not names_a_day(passage):
             continue
         said = [word for word in re.findall(r"[^\W\d_]+", unicodedata.normalize("NFC", passage))
                 if plain(word) not in courtesy_words]
