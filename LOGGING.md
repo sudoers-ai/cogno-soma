@@ -210,6 +210,7 @@ line carries").
 - `cogno_soma.reply._name_words`
 - `cogno_soma.reply._passages`
 - `cogno_soma.reply._references`
+- `cogno_soma.reply.cuts`
 - `cogno_soma.reply.entity_focus`
 - `cogno_soma.self_reads`
 - `cogno_soma.session`

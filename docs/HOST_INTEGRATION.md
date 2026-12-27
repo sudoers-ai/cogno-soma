@@ -891,6 +891,19 @@ fails before you do.
 **A total is the sum of all its parts.** "$ 80, $ 40 and $ 80" is $ 200. A sum of some of them does not go out as
 the total, and when a total goes, the sums the reply made on the way to it go too. The parts a read holds stay.
 
+**A rule of yours that takes a sentence out.** `reply.cuts` holds what the withholding cuts by. `passages(text)`
+gives the pieces and the space after each; decide which ones you refuse; `with_what_goes(texts, gone)` adds the ones
+that would say something else without them; join what stays. Then ask `only_courtesy(left, courtesy_words=…,
+closing_question=…)`: when it says yes, what is left answers nobody, and your own sentence goes out instead. The
+courtesy words, lower case and without accents, and the reader of a closing question ("Anything else?") are yours.
+With `offer_is_courtesy=True` an offer of help with no question mark ("Let me know if you need anything.") says
+nothing either, unless it names a day or has a figure. Left out, it is content.
+What else that sentence says is lost with it ("Se quiser cancelar, avise a secretaria."), so use the answer to put
+your sentence in the place of the text, and never to let the text out.
+`announces(passage)` finds the short cry ("All done!") next to a claim you refuse: mark it as gone too. It also says yes
+to any two words, so ask it only of a neighbour. For the figures in a passage, read `without_numbering(passage)`,
+and never send that text.
+
 **A tool that answers in UTC says another hour.** The hour of a timestamp is compared as it is written.
 Convert it to the contact's clock in the tool's result.
 

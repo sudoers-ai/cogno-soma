@@ -209,6 +209,7 @@ any I/O, through the dispatcher you open for it.
 | `cogno_soma.turn.table` | which block of the context comes first, whose text it is and when it is there, in one table | the names, the order, the texts, and the answers to the conditions |
 | `cogno_soma.reply.provenance` | where each value of the reply came from, as kinds and counts, live or from a stored trace | the value grammar, the clock and hour patterns, the scan ceilings |
 | `cogno_soma.reply.withheld` | a value, a link or a name the judge contested, and nothing the turn read or you declared confirms, leaves the reply, with the sentences that refer back to it | the two notes, the ceiling, the union of the turn's calls |
+| `cogno_soma.reply.cuts` | where a reply may be cut, and which sentences go with the one you take out, for a rule of your own | which sentences you refuse, your words of courtesy, how you read a closing question, whether an offer of help says anything |
 | `cogno_soma.reply.superseded` | a miss that a later call resolved is not voiced | how your tool writes and reads its miss |
 | `cogno_soma.reply.source_line` | a reply that read one document says which | the labels, the title rule, the facts of your guards |
 | `cogno_soma.reply.read_failure` | a false "I could not read it" leaves the head of the reply | what such an opening names |

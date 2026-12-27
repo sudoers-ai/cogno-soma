@@ -429,6 +429,9 @@ def announced_prices(text: str) -> "set[str]":
     return {found[1] for found in _ANNOUNCED.finditer(without_other_kinds(text))}
 
 
+_MAY_ASKS = re.compile(r"May\s+(?:I|we|you)\b")             # "May I call you?" names no month
+
+
 def day_names(text: str, *, certain: bool = False) -> "set[tuple[str, int]]":
     """The days ``text`` names with no digits: ``("weekday", 0 for Monday)``, ``("month", 10)`` and
     ``("relative", 1)``. ``certain`` leaves out the months, the relative days and the Portuguese
@@ -438,7 +441,7 @@ def day_names(text: str, *, certain: bool = False) -> "set[tuple[str, int]]":
         word, _, feira = plain(found.group(0)).partition("-")
         if word in _WEEKDAYS and (feira or not certain or word not in _ORDER_TOO):
             out.add(("weekday", _WEEKDAYS[word]))
-        elif not certain and word in _MONTHS and found.group(0) != "may":
+        elif not certain and word in _MONTHS and found.group(0) != "may" and not _MAY_ASKS.match(text, found.start()):
             out.add(("month", _MONTHS[word]))
         elif not certain and (word in _RELATIVE or word in _YESTERDAY):
             out.add(("relative", _RELATIVE.get(word, -1)))
