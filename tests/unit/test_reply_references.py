@@ -215,6 +215,13 @@ class TestAConditionOrADebtTakesBackOnlyAPromise:
             ctx = turn(read("$ 95"), reply=f"Oi, Bia! {promise} {still}", critique="$ 60 and 5/10 are wrong")
             assert run(ctx)[1] == f"Oi, Bia!\n\n{READS}"
 
+    @pytest.mark.parametrize("price", ["Mas custa $ 95.", "But it costs $ 95.", "Pero cuesta $ 95."])
+    def test_a_price_after_a_but_limits_nothing_of_what_was_said(self, price):
+        for whole in WHOLE:
+            assert run(turn(read("x"), reply=f"Oi, Bia! {whole} {price}", critique="$ 95 is wrong"))[1] == f"Oi, Bia! {whole}\n\n{READS}", whole
+        for promise in PROMISES:
+            assert run(turn(read("x"), reply=f"Oi, Bia! {promise} {price}", critique="$ 95 is wrong"))[1] == f"Oi, Bia!\n\n{READS}", promise
+
     def test_what_is_still_owed_stays_when_a_day_goes(self):
         ctx = turn(read("$ 30"), reply="O feriado é em 5/10. Falta pagar $ 30.", critique="5/10 is wrong")
         assert run(ctx)[1] == f"Falta pagar $ 30.\n\n{READS}"
@@ -330,7 +337,7 @@ def test_how_far_back_a_thing_is_looked_for():
     for named in ("Abrimos na sexta.", "We open in October.", "Abrimos mañana y hoy."):
         assert with_what_goes([named, kit, "Nesse dia tem café."], [True, False, False]) == [True, False, True]
         assert with_what_goes([clay, named, "Esse valor inclui café."], [True, False, False]) == [True, False, True]
-    assert with_what_goes([kit, "Mas custa 95."], [False, True]) == [True, True]
+    assert with_what_goes([kit, "Mas é às 14h."], [False, True]) == [True, True]
     for between, goes in ((11, True), (12, False)):
         parts = ["Abrimos em 5/10.", *["O kit é novo."] * between, "Nesse dia tem café."]
         assert with_what_goes(parts, [True, *[False] * (between + 1)])[-1] is goes

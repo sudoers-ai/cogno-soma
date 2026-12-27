@@ -76,6 +76,8 @@ _ON_A_CONDITION_IN_TWO = frozenset({
 # ... and the same said in the middle: "O pagamento de R$ 95 ainda falta.", "$ 95 are still due."
 _STILL_OWED = re.compile(r"\b(?:faltam?|faltando|pendentes?|pendientes?|em aberto|a pagar|por pagar|still (?:due|owed|missing|need|have|owe)|"
                          r"outstanding|unpaid)\b")
+# ... and a price that a "but" brings: "Mas custa $ 95." limits nothing of "The course includes clay."
+_BUT_A_PRICE = re.compile(r"^\W*(?:mas|porem|but|pero)\W+(?:it\s+|ele\s+|ela\s+)?(?:custa[mn]?|costs?|cuestan?)\b")
 # What corrects the one before: that one goes whatever it says.
 _CORRECTS = re.compile(r"\W*(?:correcao|correction|ops|oops|errata|actually|wait|na verdade|ou melhor|or rather|en realidad)\b")
 # A PROMISE: a place, a booking or an agreement said to be sure. What is still owed takes one back.
@@ -265,7 +267,7 @@ def _only_depends(passage: str) -> bool:
     head = _head(passage)
     return not _corrects(passage) and (
         bool(head) and (head[0] in _ON_A_CONDITION or " ".join(head[:2]) in _ON_A_CONDITION_IN_TWO)
-        or _STILL_OWED.search(plain(passage)) is not None)
+        or _STILL_OWED.search(plain(passage)) is not None or _BUT_A_PRICE.match(plain(passage)) is not None)
 
 
 def _corrects(passage: str) -> bool:
