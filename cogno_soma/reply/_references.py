@@ -14,7 +14,10 @@ says it of another day. So what goes takes along:
   before it, with the last one that names a day, and with the one after it when that names a day. Not one
   that says what was done to something of the reader's ("Seu corte foi cancelado."): that is whole;
 * what a sentence that goes was TAKING BACK. "It opens on Friday. That day there is no class at 14h."
-  says less without its second sentence than it did, and may say the opposite;
+  says less without its second sentence than it did, and may say the opposite. A condition or a debt takes back
+  only a PROMISE ("Your place is booked. You still owe $ 95."), and never a sentence with a day, an hour, a number
+  or a name of its own. What was DONE ("Your message was sent.") is taken back by a correction, and not by a
+  condition nor by a "but";
 * the items under a heading that denies them ("Cancelled on 5/10"), and that heading with its items.
 
 One sentence too many costs a sentence. The other mistake turns the reply around.
@@ -27,11 +30,13 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from typing import Callable, Collection
 
 from cogno_soma.reply._in_digits import day_names, in_digits
-from cogno_soma.reply._passages import AFTER_A_STOP, SHORT_ITEM, plain
+from cogno_soma.reply._passages import AFTER_A_STOP, SHORT_ITEM, passages, plain
 
-__all__ = ["asks", "denies", "leans", "narrows", "refers_back", "with_what_goes"]
+__all__ = ["announces", "asks", "denies", "leans", "names_a_day", "narrows", "only_courtesy", "refers_back",
+           "with_what_goes"]
 
 # The first word of a passage that LEANS on the one before: a connective, a pronoun, or a verb with
 # its subject left out. Alone it would say something else, or say it of somebody else.
@@ -48,14 +53,46 @@ _LEANS = frozenset(
 _POINTS_BACK = frozenset(
     "other others another outro outra outros outras otro otra otros otras same mesmo mesma mesmos "
     "mesmas mismo misma rest resto demais latter former".split())
-# The first word of a passage that takes back or narrows the one BEFORE it.
+# The first word of a passage that takes back or narrows the one BEFORE it, whatever that one says.
 _NARROWS = frozenset(
-    "mas but porem however contudo entretanto todavia pero only so somente apenas except exceto "
-    "excepto menos salvo unless desde contanto provided actually correcao correction ops oops errata "
+    "mas but porem however contudo entretanto todavia pero only so somente apenas solo solamente except exceto "
+    "excepto menos salvo unless actually correcao correction ops oops errata "
     "wait though although embora yet nem nor".split())
 _NARROWS_IN_TWO = frozenset({"na verdade", "a menos", "a nao", "ou melhor", "or rather",
                              "en realidad", "a excecao", "com excecao"})
+# ... that says what is still to be paid or to happen. Only a promise depends on it.
+_ON_A_CONDITION = frozenset(
+    "desde contanto provided se if si caso mediante basta falta faltam falten faltando faltaria restam resta queda "
+    "quedan conforme sujeito sujeita enquanto apos once until till after pending subject assuming depende dependendo "
+    "dependiendo tras".split())
+_ON_A_CONDITION_IN_TWO = frozenset({
+    "assim que", "logo que", "depois de", "depois do", "depois da", "depois que", "uma vez", "e so", "e falta", "e faltam",
+    "ainda falta", "ainda faltam", "e preciso", "e necessario", "voce precisa", "precisa pagar", "quando pagar",
+    "quando voce", "para garantir", "para confirmar",
+    "as soon", "as long", "all that", "you still", "you only", "you just", "still missing", "when you", "to confirm",
+    "to secure",
+    "en cuanto", "siempre que", "despues de", "despues del", "despues que", "una vez", "aun falta", "todavia falta",
+    "es necesario", "hay que", "cuando pagues", "para garantizar"})
+# ... and the same said in the middle: "O pagamento de R$ 95 ainda falta.", "$ 95 are still due."
+_STILL_OWED = re.compile(r"\b(?:faltam?|faltando|pendentes?|pendientes?|em aberto|a pagar|por pagar|still (?:due|owed|missing|need|have|owe)|"
+                         r"outstanding|unpaid)\b")
+# What corrects the one before: that one goes whatever it says.
+_CORRECTS = re.compile(r"\W*(?:correcao|correction|ops|oops|errata|actually|wait|na verdade|ou melhor|or rather|en realidad)\b")
+# A PROMISE: a place, a booking or an agreement said to be sure. What is still owed takes one back.
+_PROMISE = re.compile(
+    r"\b(?:garant\w*|guarant\w*|asse?gurad[oa]s?|secured|(?:confirm|reserv|agend|reagend|marc|aprov|combin|acert|inscri|matricul|liber|program)(?:ad|t)[oa]s?|"
+    r"confirmed|reserved|(?:re)?booked|(?:re)?scheduled|approved|enrolled|registered|all set|tudo (?:certo|pronto|ok)|todo (?:listo|en orden)|"
+    r"esta[on]? (?:pront|list|feit|dentr)[oa]s?|(?:is|are) ready|(?:e|is|es) (?:sua|seu|tua|yours|tuy[oa])|vagas?|cupos?|"
+    r"(?:seus?|suas?|teu|tua|tus?|sus?|your) (?:lugar(?:es)?|place|spot|seat|reservas?|booking|matricula|inscricao|inscripcion))\b|"
+    r"^\W*(?:reserva feita|fechado|feito|done|hecho)\b")
+# Somebody or something called by its name, inside the sentence: "com a Dra. Lia". Not who is spoken to ("..., Bia!").
+_A_NAME_INSIDE = re.compile(r"\b[a-zà-ÿ][^\W\d_]*\s[A-ZÀ-Þ][^\W\d_]")
 _LEANS_IN_TWO = frozenset({"por isso", "caso contrario", "por eso", "de lo", "por tanto"})
+# How an exclamation that says nothing of the subject starts.
+_EXCLAIMS = frozenset(
+    "ola oi oie opa hello hi hey hola bom boa boas buen bueno buenos buenas good que how what otimo otima legal "
+    "maravilha excelente great nice wonderful obrigado obrigada gracias thanks thank welcome bem parabens "
+    "congratulations felicidades ate tchau bye".split())
 _AN_ANSWER = re.compile(r"^\W*(?:no|nope|yes|n[aã]o|sim|s[ií])\W*(?:[,.!;:]|$)", re.IGNORECASE)
 
 # What agrees or refuses and says nothing else: a word on its own, or one of these few.
@@ -65,6 +102,14 @@ _A_YES_OR_A_NO = re.compile(
     r"efectivamente|confirmado|confirmed|ok|okay|true|isso|eso)\W*(?:[,.!;:]|$)"
     r"|(?:claro que (?:sim|si|nao|no)|com certeza|sem duvida|isso (?:mesmo|ai)|eso mismo|por supuesto|desde luego|of course|"
     r"that\W?s (?:right|correct|true)|e isso|(?:es)?ta certo|de jeito nenhum|de forma alguma|de ninguna manera|not at all|(?:tem|temos|pode|ha|e|da|abre|abrimos) sim)\b)")
+# ... and a few words that agree only when they are the whole of it: "Combinado!", "Temos.", "It is.". "Temos vaga."
+# is a sentence.
+_AGREES = frozenset(
+    "sim si yes yep yeah no nao isso exato exatamente exacto certo certamente claro correto correcto "
+    "positivo negativo confirmado perfeito perfecto combinado sure certainly absolutely definitely right correct "
+    "indeed confirmed temos tenemos tem hay ha consta pode podemos puede garantido garantida".split())
+_AGREES_IN_TWO = frozenset({"com certeza", "of course", "con certeza", "por supuesto", "de acordo", "esta sim",
+                            "ainda temos", "we do", "we have", "you can", "it is", "that is", "that s"})
 # The ones that refuse. What they refused is the sentence before them, unless that one only greets.
 _A_NO = re.compile(r"^\W*(?:nao|no|nope|negativo|claro que (?:nao|no)|de jeito nenhum|de forma alguma|de ninguna manera|not at all)\b")
 _GREETS = re.compile(r"^\W*(?:oi|ola|hello|hi|hey|hola|dear|(?:bom|boa|good|buen[oa]s?)\s+(?:dias?|tardes?|noites?|noches?|morning|afternoon|evening))\b")
@@ -90,6 +135,9 @@ _REFERS = re.compile(
 # "O valor inclui argila.": the one that was just said, when the sentence says none itself.
 _THE_ONE_SAID = re.compile(r"^\W*(?:o|a|os|as|the|el|la|los|las)\s+(?:nov[oa]\s+|new\s+|nuev[oa]\s+)?(?:valor|preco|taxa|price|fee|precio|tarifa|"
                            r"data|date|fecha|horario|hora|time|link|endereco|address|direccion|desconto|discount|descuento)\b")
+# "O endereço é Rua das Flores.": the address itself, which has no figure to show for it.
+_THE_ADDRESS_ITSELF = re.compile(r"^\W*(?:o|a|the|el|la)\s+(?:nov[oa]\s+|new\s+|nuev[oa]\s+)?(?:link|endereco|address|direccion)\b.*"
+                                 r"(?:\b(?:rua|avenida|praca|alameda|travessa|estrada|street|avenue|road|square|calle|plaza)\b|\w\.\w|@)")
 # A pronoun that opens a clause near the start: "If it rains", "Quando ela abrir".
 _PRONOUNS = frozenset("it its they them he she him her ele ela eles elas ella ellos ellas".split())
 _NEAR = 5                      # words
@@ -149,6 +197,11 @@ _DONE = (r"(?:cancelad|desmarcad|remarcad|reagendad|agendad|marcad|reservad|adia
          r"(?:cancell?ed|booked|rebooked|postponed|suspended|scheduled|rescheduled|reserved|sent|registered|noted|confirmed)\b")
 _WAS = r"(?:foi|foram|fue|fueron|was|were|(?:ha|han|has|have)\s+(?:sido|been))\s+(?:(?:ja|ya|also|already|tambem|tambien)\s+)?"
 _AN_ACT_DONE = re.compile(rf"\w\W+{_WAS}(?:{_DONE})")
+# What was done and promises nothing of what comes: a condition after "Sua vaga foi confirmada" takes it back, and one
+# after "Seu recado foi enviado" does not.
+_OVER_AND_DONE = re.compile(
+    rf"\w\W+{_WAS}(?:(?:cancelad|desmarcad|adiad|suspens|enviad|mandad|registrad|anotad|lancad|suspendid|anulad|aplazad)[oa]s?\b|"
+    r"(?:cancell?ed|postponed|suspended|sent|registered|recorded|noted)\b)")
 _AN_ACT_ON_THEIRS = re.compile(rf"\b(?:seus?|suas?|teus?|tuas?|sus?|tus?|your)\s+(?:\w+\s+){{1,5}}?(?:(?:ja|ya)\s+)?(?:{_WAS}|(?:esta|estao|estan|is|are)\s+)(?:{_DONE})")
 
 
@@ -171,7 +224,8 @@ def refers_back(passage: str) -> bool:
     text = unicodedata.normalize("NFC", passage)
     near = re.findall(r"[^\W\d_]+", plain(text[:200]))[:_NEAR]
     return (_REFERS.search(text) is not None or bool(_PRONOUNS & set(near))
-            or _THE_ONE_SAID.match(plain(text)) is not None and not _names_a_value(text, certain=True))
+            or _THE_ONE_SAID.match(plain(text)) is not None and not _names_a_value(text, certain=True)
+            and _THE_ADDRESS_ITSELF.match(plain(text)) is None)
 
 
 def denies(passage: str) -> bool:
@@ -186,8 +240,29 @@ def denies(passage: str) -> bool:
 def narrows(passage: str) -> bool:
     """Does it take back, or put a condition on, the passage before it?"""
     head = _head(passage)
-    return bool(head) and (head[0] in _NARROWS or " ".join(head[:2]) in _NARROWS_IN_TWO
-                           or _AN_ANSWER.match(passage) is not None)
+    return (bool(head) and (head[0] in _NARROWS or " ".join(head[:2]) in _NARROWS_IN_TWO
+                            or _AN_ANSWER.match(passage) is not None)
+            or _only_depends(passage))
+
+
+def _only_depends(passage: str) -> bool:
+    """Does it only say what is still to be paid, or to happen: "Falta só pagar R$ 95.", "Once you pay."?"""
+    head = _head(passage)
+    return not _corrects(passage) and (
+        bool(head) and (head[0] in _ON_A_CONDITION or " ".join(head[:2]) in _ON_A_CONDITION_IN_TWO)
+        or _STILL_OWED.search(plain(passage)) is not None)
+
+
+def _corrects(passage: str) -> bool:
+    return _CORRECTS.match(plain(passage)) is not None or _AN_ANSWER.match(passage) is not None
+
+
+def _promises(passage: str) -> bool:
+    """"Your place is booked.": a promise with no day, no hour, no number and no name in it. One that has any of
+    these ("Seu horário é sexta, às 14h.") says it whole, whatever is still to be paid."""
+    text = unicodedata.normalize("NFC", passage)
+    return (_PROMISE.search(plain(text)) is not None and not any(char.isdigit() for char in text)
+            and not names_a_day(text) and _A_NAME_INSIDE.search(text) is None)
 
 
 def asks(passage: str) -> bool:
@@ -200,9 +275,22 @@ def _stops(passage: str) -> bool:
 
 
 def _exclaims(passage: str) -> bool:
-    """A few words that name nothing: "Hello, Bia!", "How nice!"."""
+    """A few words that name nothing: "Hello, Bia!", "How nice!". "Your place is confirmed!" says something."""
     return (passage.rstrip(AFTER_A_STOP).endswith("!") and len(passage.split()) < SHORT_ITEM
-            and not any(char.isdigit() for char in passage))
+            and not any(char.isdigit() for char in passage) and _cheers(passage))
+
+
+def _cheers(passage: str) -> bool:
+    """Does it start as a greeting, thanks or a cheer do?"""
+    head = _head(passage)
+    return bool(head) and head[0] in _EXCLAIMS
+
+
+def names_a_day(text: str) -> bool:
+    """Does ``text`` name a day with no digits: a weekday, a month, "today"?
+
+    Portuguese, English and Spanish. "5/10" is not one of these: a reader of dates finds it."""
+    return bool(day_names(text))
 
 
 def _names_a_value(passage: str, *, certain: bool = False) -> bool:
@@ -213,8 +301,50 @@ def _only_answers(passage: str) -> bool:
     """"Sim!", "Of course, Bia.": a yes or a no, and not what of."""
     # "Sim, é esse o valor!" says no more than "Sim!".
     few = SHORT_ITEM + 3 if _AN_ANSWER.match(passage) and _REFERS.search(passage) else SHORT_ITEM
-    return (len(passage.split()) < few and _A_YES_OR_A_NO.match(plain(passage)) is not None
+    return (len(passage.split()) < few and (_A_YES_OR_A_NO.match(plain(passage)) is not None or _only_agrees(passage))
             and not asks(passage) and not _names_a_value(passage))
+
+
+def _only_agrees(passage: str) -> bool:
+    """One word that agrees or refuses, or one of these few: "Sim!", "Combinado.", "It is."."""
+    words = re.findall(r"[^\W_]+", plain(passage))
+    return ((len(words) == 1 and words[0] in _AGREES or " ".join(words) in _AGREES_IN_TWO)
+            and not asks(passage) and not names_a_day(passage))
+
+
+def announces(passage: str) -> bool:
+    """Is ``passage`` only the short cry that goes with news: "Prontinho!", "Tudo certo.", "All done!"?
+
+    Beside a sentence that you take out, it would still say that something was done: take it out too. A
+    greeting, a question and anything with a figure or a day in it are not one.
+
+    ``passage`` is one of :func:`passages`. Two words with no "!" count ("Feito, Bia."), so ask only about a passage
+    next to one that goes: on its own, "Clay kiln." is a cry as well."""
+    words = passage.split()
+    return (bool(_head(passage)) and not _cheers(passage) and not asks(passage) and not names_a_day(passage)
+            and not any(char.isdigit() for char in passage)
+            and (len(words) < 3 or len(words) < SHORT_ITEM and passage.rstrip(AFTER_A_STOP).endswith("!")))
+
+
+def only_courtesy(text: str, *, courtesy_words: "Collection[str]", closing_question: "Callable[[str], bool]") -> bool:
+    """Does ``text`` say nothing of its own: a greeting, thanks, a short "Yes!", an offer of more help?
+
+    Ask it of what is left of a reply after a cut. When it is only this it answers nobody, and your own
+    sentence should go out instead. A figure, a day or any other word is content. An empty text is courtesy.
+
+    ``courtesy_words``: the words that say nothing in your language ("obrigada", "abraco"), lower case and without
+    accents. ``closing_question``: is this passage, which is a question, one that only closes the conversation
+    ("Anything else?")? It is called for a passage that ends in a question mark and for no other."""
+    for passage, _space in passages(text):
+        if any(char.isdigit() for char in passage):
+            return False
+        if _exclaims(passage) or _only_agrees(passage) or asks(passage) and closing_question(passage):
+            continue
+        said = [word for word in re.findall(r"[^\W\d_]+", unicodedata.normalize("NFC", passage))
+                if plain(word) not in courtesy_words]
+        if said and not (_cheers(passage) and len(said) == 1 and said[0][:1].isupper()):    # "Good morning, Bia."
+            return False
+    return True
 
 
 def _denies_all(passage: str) -> bool:
@@ -225,8 +355,22 @@ def _denies_all(passage: str) -> bool:
             and not asks(passage) and not _names_a_value(passage))
 
 
-def _names_a_day(passage: str) -> bool:
+def _names_a_day_or_a_date(passage: str) -> bool:
+    """A day in words, as :func:`names_a_day`, or one in digits: "5/10", "day 5", "the 5th"."""
     return _KINDS[0][1].search(plain(passage)) is not None or bool(day_names(passage))
+
+
+def _said_before(exclaims: "list[bool]") -> "list[int]":
+    """For each passage, the last one before it that is no exclamation of a few words, or the first one."""
+    out = [0] * len(exclaims)
+    for i in range(1, len(exclaims)):
+        out[i] = i - 1 if not exclaims[i - 1] or i == 1 else out[i - 1]
+    return out
+
+
+def _names_when(passage: str) -> bool:
+    """A day, however it is written, or an hour."""
+    return _names_a_day_or_a_date(passage) or _KINDS[1][1].search(plain(passage)) is not None
 
 
 def _next_that_says(parts: "list[str]", at: int) -> int:
@@ -237,9 +381,9 @@ def _next_that_says(parts: "list[str]", at: int) -> int:
     return after if after < len(parts) else at
 
 
-def _speaks_of(parts: "list[str]", at: int) -> int:
+def _speaks_of(parts: "list[str]", at: int, said_before: int) -> int:
     """The passage that the one at ``at`` needs: the last one before it that names what it refers to,
-    and the one right before when none does. An exclamation of a few words ("How nice!") names nothing."""
+    and ``said_before`` when none does."""
     text = unicodedata.normalize("NFC", parts[at]).lower() if refers_back(parts[at]) else ""
     for number, (noun, named) in enumerate(_KINDS):
         if noun.search(plain(text)) or noun.search(text):
@@ -247,10 +391,7 @@ def _speaks_of(parts: "list[str]", at: int) -> int:
                 if named.search(plain(parts[back])) or number == 0 and day_names(parts[back]):
                     return back
             break
-    back = at - 1
-    while back > 0 and _exclaims(parts[back]):
-        back -= 1
-    return back
+    return said_before
 
 
 def _what_was_refused(parts: "list[str]", at: int) -> int:
@@ -271,11 +412,11 @@ def _what_was_denied(parts: "list[str]", at: int) -> "set[int]":
     before = at - 1
     while before > 0 and _exclaims(parts[before]):
         before -= 1
-    if _AN_ACT_DONE.search(folded) and not leans(parts[at]) and before >= 0 and not _names_a_day(parts[before]):
+    if _AN_ACT_DONE.search(folded) and not leans(parts[at]) and before >= 0 and not _names_when(parts[before]):
         before = -1
-    day = next((back for back in range(at - 1, max(-1, at - 1 - _FAR), -1) if _names_a_day(parts[back])), before)
+    day = next((back for back in range(at - 1, max(-1, at - 1 - _FAR), -1) if _names_a_day_or_a_date(parts[back])), before)
     after = _next_that_says(parts, at)
-    return {i for i in (before, day, after if _names_a_day(parts[after]) else before) if i >= 0}
+    return {i for i in (before, day, after if _names_a_day_or_a_date(parts[after]) else before) if i >= 0}
 
 
 def _under(parts: "list[str]", heading: int) -> "range":
@@ -283,39 +424,68 @@ def _under(parts: "list[str]", heading: int) -> "range":
     long as it reads as an item."""
     end = heading + 1
     if not _stops(parts[heading]) and denies(parts[heading]):
-        while end < min(len(parts), heading + 1 + _FAR) and (not _stops(parts[end]) or len(parts[end].split()) < SHORT_ITEM):
+        while (end < min(len(parts), heading + 1 + _FAR) and not (_exclaims(parts[end]) or asks(parts[end]))
+               and (not _stops(parts[end]) or len(parts[end].split()) < SHORT_ITEM)):
             end += 1
     return range(heading + 1, end)
 
 
 def with_what_goes(parts: "list[str]", gone: "list[bool]") -> "list[bool]":
-    """``gone``, and every passage that would say something else without the ones that go."""
+    """Which passages go when some of them do: ``gone``, and every passage that would say something else
+    without the ones that go.
+
+    ``parts`` are the passages of ONE reply, in order (:func:`passages`), and ``gone`` says of each whether you
+    take it out. Both have the same length. The answer has it too, and nothing in ``gone`` comes back."""
     out = list(gone)
-    needs = {i: _speaks_of(parts, i) for i in range(1, len(parts)) if leans(parts[i]) or refers_back(parts[i])}
+    exclaims = [_exclaims(part) for part in parts]
+    said = _said_before(exclaims)
+    promised = [_PROMISE.search(plain(part)) is not None for part in parts]
+    needs = {i: _speaks_of(parts, i, said[i]) for i in range(1, len(parts))
+             if leans(parts[i]) or refers_back(parts[i]) or promised[said[i]] and narrows(parts[i])}
     denied = {i: _what_was_denied(parts, i) for i, part in enumerate(parts) if _denies_all(part) and not refers_back(part)}
     under = [(i, items) for i in range(len(parts)) if (items := _under(parts, i))]
     question = [asks(part) for part in parts]
     explained = {i: _next_that_says(parts, i) for i, part in enumerate(parts)
                  if _only_answers(part) and not (i and question[i - 1])}
     refused = {i: _what_was_refused(parts, i) for i in explained if _A_NO.match(plain(parts[i]))}
-    takes_back = [narrows(part) and i not in explained for i, part in enumerate(parts)]
-    undoes = [i in needs and i not in explained and denies(part) and not _exclaims(parts[needs[i]]) for i, part in enumerate(parts)]
+
+    def takes_back(i: int) -> bool:
+        """Does the passage at ``i`` take back the one said before it?"""
+        part, about = parts[i], parts[said[i]]
+        if i in explained or exclaims[said[i]] or not narrows(part):
+            return False
+        return _corrects(part) or _OVER_AND_DONE.search(plain(about)) is None and (
+            not _only_depends(part) or _promises(about))
+
+    def undoes(i: int) -> bool:
+        """Does it deny something of the passage it needs? "Falta só pagar R$ 95." denies nothing of it."""
+        if i not in needs or i in explained or exclaims[needs[i]] or not denies(parts[i]):
+            return False
+        return _STILL_OWED.search(plain(parts[i])) is None or refers_back(parts[i]) or _promises(parts[needs[i]])
+
+    # What each one takes with it when it goes. A denial with no day of its own does so only when it is
+    # one of ``gone``: one that follows another day out says nothing of this one.
+    with_it = {i: [back for back, goes in ((said[i], takes_back(i)), (needs.get(i, 0), undoes(i))) if goes]
+               for i in range(1, len(parts))}
+    for i, about in denied.items():
+        if gone[i] and said[i] in about and not exclaims[said[i]] and _names_when(parts[said[i]]):
+            out[said[i]] = True
     before: "list[bool]" = []
     while before != out:                                            # until nothing else has to go
         before = list(out)
         for i in range(1, len(parts)):
             out[i] = out[i] or i in needs and out[needs[i]] or out[i - 1] and question[i - 1]
-        for i, after in explained.items():
+        for i, after in reversed(explained.items()):                # from the end: a row of them goes in one pass
             out[i] = out[i] or out[after]
-        for i, what in refused.items():
+        for i, what in reversed(refused.items()):
             out[what] = out[what] or out[i]
         for i, about in denied.items():
             out[i] = out[i] or any(out[j] for j in about)
         for i in range(len(parts) - 1, 0, -1):
             if out[i]:
-                out[i - 1] = out[i - 1] or takes_back[i] or question[i - 1]
-                if undoes[i]:
-                    out[needs[i]] = True
+                out[i - 1] = out[i - 1] or question[i - 1]
+                for back in with_it[i]:
+                    out[back] = True
         for i, items in reversed(under):
             out[i] = out[i] or all(out[item] for item in items)
             for item in items:

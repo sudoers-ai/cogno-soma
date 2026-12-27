@@ -146,7 +146,12 @@
     cites and whichever sentence speaks of the payment. With no verdict
     to go by every value is contested;
     `trust_unjudged=True` leaves such a turn alone. A reply that cannot be checked is replaced by the
-    application's note; `ship_unchecked=True` sends it as it is.
+    application's note; `ship_unchecked=True` sends it as it is. A condition or a debt that goes ("Falta pagar $ 95.")
+    takes only a promise with it ("Vaga garantida."), and never a sentence with a day, an hour, a number or a name
+    of its own.
+  - `cuts`: `passages`, `without_numbering`, `with_what_goes`, `names_a_day`, `announces`, `only_courtesy`. The
+    rules `withheld` cuts by, for a rule of the application's: where a reply may be cut, which sentences go
+    with the one that goes, and whether what is left says anything.
   - `superseded`: `MissReader`, `scrub_superseded_misses`, `restore_superseded_originals`. A miss that a
     later call of the same tool resolved is not voiced, when it is all the message asked about, and the
     record gets its original back.

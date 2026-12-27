@@ -54,9 +54,38 @@ def test_a_boundary_that_is_not_sure_is_not_one(text):
     ("Hi. We have 1. Clay 2. Glazes.\nBring it.", ["Hi. We have 1. Clay 2. Glazes.", "Bring it."]),
     ("Room 1. Bring clay.", ["Room 1.", "Bring clay."]),
     ("\n Hi.\n", ["", "Hi."]), ("", []), ("  ", [""]),
+    ("Good morning!\n\n- Blue\n- Red", ["Good morning!", "- Blue\n- Red"]),
+    ("Bom dia, Bia!\n\n1. Azul\n2. Verde", ["Bom dia, Bia!", "1. Azul\n2. Verde"]),
+    ("¡Buenos días!\n\n• Azul\n• Verde", ["¡Buenos días!", "• Azul\n• Verde"]),
 ], ids=str)
 def test_a_boundary_that_is_sure(text, parts):
     assert cut(text) == parts
+
+
+@pytest.mark.parametrize("text", [
+    "Good morning!\n- Blue\n- Red", "These classes are off today!\n\n- Blue\n- Red", "Off:\n\n- Blue\n- Red",
+], ids=str)
+def test_what_is_no_greeting_before_a_list_still_announces_it(text):
+    assert cut(text) == [text]
+
+
+def test_a_date_or_an_hour_before_a_dot_is_a_word_of_its_own():
+    for text, first in (("Aula em 3/10. 5/10 é feriado.", "Aula em 3/10."), ("Class on 3/10/2031. 5/10 is a holiday.", "Class on 3/10/2031."),
+                        ("La clase es a las 14:30. 5/10 es feriado.", "La clase es a las 14:30."), ("Abre às 9h30. 5 vagas.", "Abre às 9h30.")):
+        assert cut(text) == [first, text[len(first) + 1:]]
+    for whole in ("Custa 3.10. 5 vieram.", "É no lote 3/x. 5 vagas."):                    # a number and a code are not
+        assert cut(whole) == [whole]
+
+
+def test_two_letters_with_a_capital_may_still_be_a_title():
+    for whole in ("Fale com o Mo. Nunes amanhã.", "Ask Ze. Lima about it.", "Habla con Lu. Prado hoy."):
+        assert cut(whole) == [whole]
+    assert cut("Fale com a Bia. Traga argila.") == ["Fale com a Bia.", "Traga argila."]
+
+
+@pytest.mark.parametrize("asked", ["Quer uma vaga?", "Shall we go?", "¿Vamos hoy?"])
+def test_a_question_is_no_item_of_a_list(asked):
+    assert cut(f"Off:\n\nblue clay\n\n{asked}") == ["Off:\n\nblue clay", asked]
 
 
 def test_the_marks_of_a_list():
@@ -85,6 +114,9 @@ def test_a_long_text_is_read_once(text):
 @pytest.mark.parametrize("passage,leaning,narrowing", [
     ("It is on.", True, False), ("«Ela vem.»", True, False), ("Tem vaga.", True, False),
     ("But it is on.", True, True), ("Só na sexta.", True, True), ("Unless you pay.", True, True),
+    ("Se chover.", False, True), ("Once you pay.", False, True), ("Falta o sinal.", False, True), ("Queda una parte.", False, True),
+    ("O sinal está pendente.", False, True), ("Half is still due.", False, True), ("La seña está pendiente.", False, True),
+    ("As soon as you pay.", False, True), ("En cuanto pagues.", False, True), ("Assim que pagar.", True, True), ("Solo el viernes.", False, True),
     ("No, not today.", True, True), ("Não.", True, True), ("No class today.", False, False),
     ("Não há aula.", False, False), ("Na verdade há aula.", False, True), ("Por isso venha.", True, False),
     ("Por favor, venha.", False, False), ("The other one is on.", True, False),

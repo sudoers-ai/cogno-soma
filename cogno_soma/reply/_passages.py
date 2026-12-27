@@ -6,11 +6,13 @@ boundary is only drawn where it is SURE, and everything between two boundaries i
 stays or goes whole:
 
 * the dot of a title, an abbreviation, an initial or a list number closes nothing, and neither does
-  one with no capital after it (or a number, after a whole word), or inside quotes or brackets that are still open;
+  one with no capital after it (or a number, after a whole word, a date or an hour), or inside quotes or
+  brackets that are still open;
 * a line that ends with no final punctuation goes on in the next one;
 * what follows a colon belongs to it: to the end of the line, or to the end of the paragraph when
   the colon ends the line;
-* an enumeration is one passage, with what announces it.
+* an enumeration is one passage, with what announces it. A question is no item of one, and a greeting
+  ("Good morning!") before a blank line announces none.
 
 Two short sentences taken for one cost a sentence more than was needed. The other mistake costs the
 meaning of the reply.
@@ -34,7 +36,8 @@ ABBREVIATIONS = frozenset(
     "jan feb fev mar apr abr jun jul aug sep sept oct nov dec dic ene "
     "mon tue tues wed thu thur thurs fri sat sun seg ter qua qui sex sab dom".split())
 _LETTERS_WITH_DOTS = re.compile(r"(?:[^\W\d_]{1,2}\.)+[^\W\d_]{1,2}")       # a.m, S.A, Ph.D
-_LAST_TOKEN = re.compile(r"[^\W_](?:[\w.]*[^\W_])?$")
+_A_DATE_OR_AN_HOUR = re.compile(r"\d{1,2}/\d{1,2}(?:/\d{2,4})?|\d{1,2}[:h]\d{2}")
+_LAST_TOKEN = re.compile(r"\d{1,2}(?:[/:]\d{1,4})+$|[^\W_](?:[\w.]*[^\W_])?$")
 _MARKER = re.compile(r"(?:[-–—•*·▪●◦‣✓✔✅➜→]|\d{1,2}[.)]|\(?[a-z]\)|\d\ufe0f?\u20e3)$", re.IGNORECASE)
 _OPENS, _CLOSES = "([“«", ")]”»"
 AFTER_A_STOP = "\"'”’»)]*_~"
@@ -74,15 +77,18 @@ def _dot_closes(body: str, first: bool) -> bool:
         return not (first and is_marker(f"{token}."))
     if not set(folded) & set("aeiouy"):
         return False
-    # A short capitalised word that ends in a consonant may be a title nobody listed here.
+    # A short capitalised word may be a title nobody listed here: one that ends in a consonant, or has two letters.
     return not (not first and token[0].isupper() and len(token) <= 4
-                and folded[-1] not in "aeiouy")
+                and (len(token) == 2 or folded[-1] not in "aeiouy"))
 
 
 def _a_whole_word(body: str) -> bool:
-    """A word long enough to be no abbreviation, so that a number after its dot starts a sentence."""
+    """A word long enough to be no abbreviation, or a date or an hour, so that a number after its dot
+    starts a sentence."""
     found = _LAST_TOKEN.search(body[-_LONGEST_WORD:])
     token = plain(found.group(0)) if found else ""
+    if _A_DATE_OR_AN_HOUR.fullmatch(token):                            # "Class on 3/10. 5/10 is a holiday."
+        return True
     return token.isalpha() and (len(token) > 4 or len(token) > 2 and token[-1] in "aeiou")
 
 
@@ -131,7 +137,8 @@ def _numbered(line: str) -> bool:
 
 
 def without_numbering(text: str) -> str:
-    """``text`` without the numbers of its list items, which are no values. The one that opens a line is
+    """``text`` without the numbers of its list items, which are no values: read it for its figures, and never
+    send it, because the spaces inside its lines are not kept. The one that opens a line is
     a list number when something follows it and it comes after the one before: 1, then 2. The "95." alone
     on its line is what the line above was about to say."""
     out: "list[str]" = []
@@ -151,16 +158,20 @@ def without_numbering(text: str) -> str:
 
 def _an_item(words: "list[str]", gaps: "list[str]", at: int) -> bool:
     """Does the paragraph that starts at ``at`` read as one more item of a list: a few words, or no
-    sentence at all?"""
+    sentence at all? A question is no item."""
     end = at
     while end < len(gaps) and gaps[end].count("\n") < 2:
         end += 1
     last = words[min(end, len(words) - 1)].rstrip(AFTER_A_STOP)
-    return end - at < SHORT_ITEM or not last.endswith((".", "!", "?", "…"))
+    return not last.endswith((".", "!", "?", "…")) or end - at < SHORT_ITEM and not last.endswith("?")
 
 
 def passages(text: str) -> "list[tuple[str, str]]":
-    """``[(passage, the white space after it)]``. Joined, they are ``text``."""
+    """``text`` cut where a sentence surely ends: ``[(passage, the white space after it)]``.
+
+    Joined, they are ``text`` again. A passage stays or goes whole: it is a sentence, or several of them
+    where the end of one is not sure, or a list with what announces it. Blanks before the first word are the
+    space of an empty passage, and an empty text has none."""
     runs = _RUN.findall(text)
     out: "list[tuple[str, str]]" = []
     lead = runs.pop(0) if runs and runs[0].isspace() else ""
@@ -194,7 +205,9 @@ def passages(text: str) -> "list[tuple[str, str]]":
                 held = "line"
             if breaks and held == "line":
                 held = "list" if colon else ""
-            if item:
+            greeted = (breaks > 1 and not held and len(piece) < 2 * SHORT_ITEM - 1
+                       and word.rstrip(AFTER_A_STOP).endswith("!"))
+            if item and not greeted:                       # "Good morning!" announces no list
                 held, bullets, ends = "list", True, False
             elif breaks > 1:
                 # A list with no bullets goes on over the blank lines between its items.
