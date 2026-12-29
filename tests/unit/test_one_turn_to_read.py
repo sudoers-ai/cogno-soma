@@ -142,6 +142,23 @@ async def test_the_same_turn_with_the_source_READ_is_one_pass(stub_embedder, stu
     assert ctx.stop_reason == STOP_JUDGE_EXHAUSTED
 
 
+async def test_NO_ACCESS_to_a_fact_nobody_looked_up_buys_the_pass_too(stub_embedder, stub_backend,
+                                                                     dispatcher):
+    """The other way to say it is not there: the executor called NOTHING and said it has no access
+    to the value, with the documents on the table. The pair is the same sentence about a means."""
+    ego = FakeEgo(tool_calls=[[], [READ_DOCS]], tools_offered=[OFFERED],
+                  drafts=["Não tenho acesso ao valor do aluguel da Vila Azul.", ANSWER])
+    ctx = await _run(stub_embedder, stub_backend, ego, approve_after=2, dispatcher=dispatcher)
+    assert ego.invocations == 2 and [t.tool for t in ctx.turn_executions] == [DOCS]
+    assert ctx.metadata[mk.EGO_CORRECTION]["reason"] == f"{CRITIQUE}\n\n{_note(DOCS)}"
+    assert ctx.metadata[mk.JUDGE_ATTEMPTS][0]["extra_pass"] == EXTRA_PASS_READ
+
+    ego = FakeEgo(tool_calls=[[]], tools_offered=[OFFERED],
+                  drafts=["Não tenho como abrir a planilha por aqui."])
+    ctx = await _run(stub_embedder, stub_backend, ego, dispatcher=dispatcher)
+    assert ego.invocations == 1 and ctx.stop_reason == STOP_JUDGE_EXHAUSTED
+
+
 # ── the controls ────────────────────────────────────────────────────────────────────────────
 async def test_a_the_read_was_MADE_and_found_nothing(stub_embedder, stub_backend, dispatcher):
     """(a) "nada relevante" out of the documents is a TRUE negative. It voices, as today."""
@@ -289,6 +306,10 @@ async def test_a_budget_of_two_keeps_the_critique_alone(stub_embedder, stub_back
     "Sem registros para o período.", "sem dados", "Sem informações sobre isso.",
     "There is no record of it.", "There are no entries.", "No records for that month.",
     "no data", "The file was not found.", "That figure is not available.",
+    "Não tenho acesso a esse número.", "Não tenho essa informação.", "Não tenho os dados dele.",
+    "Não disponho dessa informação.", "Não possuo registro disso.", "Não dispomos desses dados.",
+    "I don't have access to that number.", "I don’t have that information.",
+    "I do not have any record of it.", "I have no access to it.", "We have no data for May.",
 ])
 def test_the_absence_list_matches_every_listed_form(text):
     assert _asserts_absence(text) is True
@@ -298,6 +319,10 @@ def test_the_absence_list_matches_every_listed_form(text):
     ANSWER, "Há 4 registros de aluguel.", "Encontrei os valores nos documentos.",
     "O total é R$ 900,00.", "There are four entries.", "Records found: 4.",
     "Não havia pendências?",   # a question about the past, no listed form
+    "Tenho acesso aos documentos.", "Tenho os dados aqui.", "I have access to it.",
+    "Do you have that information?", "I have the records.",
+    # something the speaker cannot do, or is sure of: nothing is said to be missing
+    "Não tenho como enviar por aqui.", "Não tenho dúvida: são R$ 900,00.", "I don't have to ask.",
     "", None,
 ])
 def test_the_absence_list_does_not_match_an_answer(text):

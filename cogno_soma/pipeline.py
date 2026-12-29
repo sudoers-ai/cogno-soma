@@ -369,11 +369,19 @@ def _owes_an_action(ctx: PipelineContext, dispatcher) -> bool:
 # ONE definition, with its own twin (`test_the_absence_list_*`). Plural and gender inflections
 # of the listed words match (the left edge is a word boundary, the right edge is not, where the
 # word inflects), because "não existem registros" is the same claim as "não existe registro".
+#
+# "I do not have access to that" is the same claim, made about the speaker: with the source on the
+# table and unread, nobody looked. Only over what a source holds (access, information, data, a
+# record): a means the speaker lacks ("não tenho como enviar") says nothing about what exists.
 _ABSENCE = re.compile(
     r"\bnão\s+(?:há\b|existe|encontrei\b|consta|temos\b|está\s+disponível\b"
     r"|estão\s+disponíveis\b)"
     r"|\bnenhum"
     r"|\bsem\s+(?:registro|dado|informaç)"
+    r"|\bnão\s+(?:tenho|disponho|dispomos|possuo|possuímos)\s+(?:\w+\s+){0,2}"
+    r"(?:acesso|informaç|dado|registro)"
+    r"|\bdo(?:n['’]?t|\s+not)\s+have\s+(?:\w+\s+){0,2}(?:access|information|data|records?)\b"
+    r"|\bhave\s+no\s+(?:access|information|data|records?)\b"
     r"|\bthere\s+(?:is|are)\s+no\b"
     r"|\bno\s+(?:records?|entry|entries|data)\b"
     r"|\bnot\s+(?:found|available)\b",
