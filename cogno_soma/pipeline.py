@@ -350,6 +350,9 @@ def _owes_an_action(ctx: PipelineContext, dispatcher) -> bool:
 # knowledge read on the table). With the declared set of ONE tool the host starts with, the
 # production reach is 0, and the rehearsal tenant's is 4 of 4.
 #
+# The count is of the list as it was then. "I have no access to it" joined it later, and its reach
+# is not measured.
+#
 # What the extra pass carries: the critique PLUS one closed sentence of this module that NAMES
 # the tool (`_READ_OWED_NOTE`). Without it the executor receives only the critique, and the
 # measured critique told it to repeat the negative.
@@ -371,17 +374,33 @@ def _owes_an_action(ctx: PipelineContext, dispatcher) -> bool:
 # word inflects), because "não existem registros" is the same claim as "não existe registro".
 #
 # "I do not have access to that" is the same claim, made about the speaker: with the source on the
-# table and unread, nobody looked. Only over what a source holds (access, information, data, a
-# record): a means the speaker lacks ("não tenho como enviar") says nothing about what exists.
+# table and unread, nobody looked. It is read for the SPEAKER only ("you don't have access yet" is
+# an answer), and only over what a source holds: access, information, data, a record.
+#
+# What may stand between the verb and that noun is closed as well (`_SLOT_PT`, `_SLOT_EN`), because
+# any other word there makes another sentence: a means ("não tenho como enviar dados"), a certainty
+# ("não tenho dúvida dos dados"), a duty ("I don't have to access it"). English takes ONE free word,
+# the one that says which data it is ("attendance records"). A bare "dado" is a participle ("não
+# tenho dado conta"), so the singular is read only with an article or the like before it.
+#
+# The list reads the claim and not its object: "I have no access to the internet, but the document
+# says 30 days" is read, as "there is no internet" always was. Over a document nobody opened this
+# turn that is a read owed too, and over one that was opened condition 2 has already said no.
+_SLOT_PT = (r"(?:(?:d?[ao]s?|de|d?ess[ae]s?|d?est[ae]s?|d?aquel[ae]s?|uma?|seus?|suas?|qualquer"
+            r"|quaisquer|outr[ao]s?|tod[ao]s?|muit[ao]s?|mais|maiores|suficientes?|ainda|aqui)\s+)")
+_SLOT_EN = (r"(?:(?:an?|any|all|the|th(?:is|at|ese|ose)|my|our|your|his|her|its|their|enough|much"
+            r"|more)\s+)?(?:(?!to\b)\w+\s+)?")
 _ABSENCE = re.compile(
     r"\bnão\s+(?:há\b|existe|encontrei\b|consta|temos\b|está\s+disponível\b"
     r"|estão\s+disponíveis\b)"
     r"|\bnenhum"
     r"|\bsem\s+(?:registro|dado|informaç)"
-    r"|\bnão\s+(?:tenho|disponho|dispomos|possuo|possuímos)\s+(?:\w+\s+){0,2}"
-    r"(?:acesso|informaç|dado|registro)"
-    r"|\bdo(?:n['’]?t|\s+not)\s+have\s+(?:\w+\s+){0,2}(?:access|information|data|records?)\b"
-    r"|\bhave\s+no\s+(?:access|information|data|records?)\b"
+    r"|\bnão\s+(?:tenho|possuo|possuímos|disponho|dispomos)\s+" + _SLOT_PT + r"{0,2}"
+    r"(?:acessos?|informaç(?:ão|ões)|dados|registros?"
+    r"|(?:d?(?:o|esse|este|aquele)|de|um|seu|outro|qualquer)\s+dado)\b"
+    r"|\b(?:i|we)\s+(?:\w+\s+)?(?:do\s+not|don['’]?t)\s+have\s+" + _SLOT_EN +
+    r"(?:access|information|data|records?)\b"
+    r"|\b(?:i|we)\s+(?:\w+\s+)?have\s+no\s+(?:access|information)\b"
     r"|\bthere\s+(?:is|are)\s+no\b"
     r"|\bno\s+(?:records?|entry|entries|data)\b"
     r"|\bnot\s+(?:found|available)\b",

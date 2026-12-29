@@ -188,6 +188,17 @@
   - A block with no row, a condition no row asks for, or a value that is no text (a half of a `split.Block`
     too) is an error before a byte is written.
 
+### Fixed
+
+- **"I have no access to it" asserts absence, as "there is none" does.** A rejected information request
+  whose draft says so, with a declared source read on the table that nobody called, gets the one more
+  executor pass that "there is no X" already got (`_owes_a_read`). The ceiling is the same, two passes in all.
+  - Read, in Portuguese and in English: the agent says of itself that it has no access to something, does
+    not have the information or the data, or holds no record of it.
+  - Not read: what it cannot do ("não tenho como enviar os dados"), is sure of ("I have no doubt") or need
+    not do ("I don't have to access it"), and what somebody else does not have.
+  - No text a model reads changed, and a host changes nothing.
+
 ### Changed
 
 - **The floor of `cogno-anima` is 0.1.13** (it was 0.1.9), the first version whose prompt guard
