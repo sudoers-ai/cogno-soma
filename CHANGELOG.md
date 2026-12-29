@@ -193,11 +193,12 @@
 - **"I have no access to it" asserts absence, as "there is none" does.** A rejected information request
   whose draft says so, with a declared source read on the table that nobody called, gets the one more
   executor pass that "there is no X" already got (`_owes_a_read`). The ceiling is the same, two passes in all.
-  - Read, in Portuguese and in English: the agent says of itself that it has no access to something, does
-    not have the information or the data, or holds no record of it.
+  - Read, in Portuguese, Spanish and English, with or without accents: the agent says of itself that it has
+    no access to something, does not have the information or the data, or holds no record of it. The other
+    forms of the list stay Portuguese and English.
   - Not read: what it cannot do ("não tenho como enviar os dados"), is sure of ("I have no doubt") or need
     not do ("I don't have to access it"), and what somebody else does not have.
-  - No text a model reads changed, and a host changes nothing.
+  - No text a model reads changed, and a host has nothing to change.
 
 ### Changed
 

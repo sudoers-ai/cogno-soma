@@ -338,7 +338,7 @@ def _owes_an_action(ctx: PipelineContext, dispatcher) -> bool:
 #      called ANY of them: `cogno_anima.types.source_reads_not_called`, over the anima's shared
 #      execution walk (the consult included), never re-derived here and never guessed from a
 #      tool name;
-#   3. the draft asserts ABSENCE, by one closed PT/EN list (`_ABSENCE`).
+#   3. the draft asserts ABSENCE, by one closed list (`_ABSENCE`).
 #
 # Plus the guard the sibling already carries: a turn that COMMITTED gets nothing, because
 # re-running after a write commits a second time, whatever the intent class said.
@@ -375,10 +375,12 @@ def _owes_an_action(ctx: PipelineContext, dispatcher) -> bool:
 #
 # "I do not have access to that" is the same claim, made about the speaker: with the source on the
 # table and unread, nobody looked. It is read for the SPEAKER only ("you don't have access yet" is
-# an answer), and only over what a source holds: access, information, data, a record.
+# an answer), and only over what a source holds: access, information, data, a record. The noun is a
+# whole word ("accesorios" is not "acceso"). This claim is read in Portuguese, Spanish and English,
+# with or without accents. The other forms of the list are Portuguese and English, as written.
 #
-# What may stand between the verb and that noun is closed as well (`_SLOT_PT`, `_SLOT_EN`), because
-# any other word there makes another sentence: a means ("não tenho como enviar dados"), a certainty
+# What may stand between the verb and that noun is closed as well (`_SLOT_*`), because any other
+# word there makes another sentence: a means ("não tenho como enviar dados"), a certainty
 # ("não tenho dúvida dos dados"), a duty ("I don't have to access it"). English takes ONE free word,
 # the one that says which data it is ("attendance records"). A bare "dado" is a participle ("não
 # tenho dado conta"), so the singular is read only with an article or the like before it.
@@ -388,6 +390,9 @@ def _owes_an_action(ctx: PipelineContext, dispatcher) -> bool:
 # turn that is a read owed too, and over one that was opened condition 2 has already said no.
 _SLOT_PT = (r"(?:(?:d?[ao]s?|de|d?ess[ae]s?|d?est[ae]s?|d?aquel[ae]s?|uma?|seus?|suas?|qualquer"
             r"|quaisquer|outr[ao]s?|tod[ao]s?|muit[ao]s?|mais|maiores|suficientes?|ainda|aqui)\s+)")
+_SLOT_ES = (r"(?:(?:el|l[ao]s?|una?|del?|es[ae]|es[ao]s|est[ae]|est[ao]s|aquel(?:l[ao]s?)?|sus?"
+            r"|cualquier|ning[úu]n|ninguna|otr[ao]s?|tod[ao]s?|much[ao]s?|m[áa]s|mayor(?:es)?"
+            r"|suficientes?|a[úu]n|todav[íi]a|aqu[íi])\s+)")
 _SLOT_EN = (r"(?:(?:an?|any|all|the|th(?:is|at|ese|ose)|my|our|your|his|her|its|their|enough|much"
             r"|more)\s+)?(?:(?!to\b)\w+\s+)?")
 _ABSENCE = re.compile(
@@ -395,9 +400,11 @@ _ABSENCE = re.compile(
     r"|estão\s+disponíveis\b)"
     r"|\bnenhum"
     r"|\bsem\s+(?:registro|dado|informaç)"
-    r"|\bnão\s+(?:tenho|possuo|possuímos|disponho|dispomos)\s+" + _SLOT_PT + r"{0,2}"
-    r"(?:acessos?|informaç(?:ão|ões)|dados|registros?"
+    r"|\bn[ãa]o\s+(?:tenho|possuo|possu[íi]mos|disponho|dispomos)\s+" + _SLOT_PT + r"{0,3}"
+    r"(?:acessos?|informa[çc](?:[ãa]o|[õo]es)|dados|registros?"
     r"|(?:d?(?:o|esse|este|aquele)|de|um|seu|outro|qualquer)\s+dado)\b"
+    r"|\bno\s+(?:tengo|tenemos|poseo|poseemos|dispongo|disponemos)\s+" + _SLOT_ES + r"{0,3}"
+    r"(?:accesos?|informaci(?:[óo]n|ones)|datos?|registros?)\b"
     r"|\b(?:i|we)\s+(?:\w+\s+)?(?:do\s+not|don['’]?t)\s+have\s+" + _SLOT_EN +
     r"(?:access|information|data|records?)\b"
     r"|\b(?:i|we)\s+(?:\w+\s+)?have\s+no\s+(?:access|information)\b"

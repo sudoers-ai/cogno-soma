@@ -50,6 +50,8 @@ MUTATIONS (each named in the PR with what died):
   * drop either `extra_pass` stamp             -> the twin / (e) and the shared-ceiling test die.
 """
 
+import unicodedata
+
 import pytest
 
 from cogno_anima import metakeys as mk
@@ -145,12 +147,16 @@ async def test_the_same_turn_with_the_source_READ_is_one_pass(stub_embedder, stu
     assert ctx.stop_reason == STOP_JUDGE_EXHAUSTED
 
 
+@pytest.mark.parametrize("draft", [
+    "Não tenho acesso ao valor do aluguel da Vila Azul.",
+    "No tengo acceso al valor del alquiler de Vila Azul.",
+    "I don't have access to the rent of Vila Azul.",
+], ids=["portuguese", "spanish", "english"])
 async def test_NO_ACCESS_to_a_fact_nobody_looked_up_buys_the_pass_too(stub_embedder, stub_backend,
-                                                                     dispatcher):
+                                                                     dispatcher, draft):
     """The other way to say it is not there: the executor called NOTHING and said it has no access
     to the value, with the documents on the table. The pair is the same sentence about a means."""
-    ego = FakeEgo(tool_calls=[[], [READ_DOCS]], tools_offered=[OFFERED],
-                  drafts=["Não tenho acesso ao valor do aluguel da Vila Azul.", ANSWER])
+    ego = FakeEgo(tool_calls=[[], [READ_DOCS]], tools_offered=[OFFERED], drafts=[draft, ANSWER])
     ctx = await _run(stub_embedder, stub_backend, ego, approve_after=2, dispatcher=dispatcher)
     assert ego.invocations == 2 and [t.tool for t in ctx.turn_executions] == [DOCS]
     assert ctx.metadata[mk.EGO_CORRECTION]["reason"] == f"{CRITIQUE}\n\n{_note(DOCS)}"
@@ -352,9 +358,40 @@ async def test_a_budget_of_two_keeps_the_critique_alone(stub_embedder, stub_back
     "Não tenho mais acesso a isso.", "Não tenho esse dado.", "Não disponho de outras informações.",
     "We don't have the attendance records.", "I currently don't have that information.",
     "We still have no information about it.",
+    # …in Spanish too, and typed without accents
+    "No tengo acceso a ese número.", "No tengo esa información.", "No poseo registro de eso.",
+    "No dispongo aún de esos datos.", "No tenemos ningún registro de octubre.",
+    "Nao tenho acesso a esse numero.", "Nao possuimos essas informacoes.",
+    "Não disponho de todas as informações.", "No disponemos de mas informacion.",
 ])
 def test_the_absence_list_matches_every_listed_form(text):
     assert _asserts_absence(text) is True
+
+
+def _without_accents(text):
+    return "".join(c for c in unicodedata.normalize("NFD", text) if not unicodedata.combining(c))
+
+
+@pytest.mark.parametrize("claim, verbs, before, nouns", [
+    ("Não {} {} {} sobre isso.", "tenho, possuo, possuímos, disponho, dispomos",
+     "o, as, do, das, de, essa, desses, esta, destes, aquela, daqueles, um, uma, seu, suas, qualquer, "
+     "quaisquer, outra, todos, muitas, mais, maiores, suficiente, ainda, aqui",
+     "acesso, acessos, informação, informações, dados, registro, registros, o dado, desse dado, "
+     "este dado, aquele dado, de dado, um dado, seu dado, outro dado, qualquer dado"),
+    ("No {} {} {} sobre eso.", "tengo, tenemos, poseo, poseemos, dispongo, disponemos",
+     "el, las, un, una, de, del, esa, esos, este, estas, aquel, aquellos, su, sus, cualquier, ningún, "
+     "ninguna, otro, todas, mucha, más, mayor, mayores, suficiente, aún, todavía, aquí",
+     "acceso, accesos, información, informaciones, dato, datos, registro, registros"),
+    ("I {} have {} attendance {} on that.", "do not, don't, don’t",
+     "a, an, any, all, the, this, that, these, those, my, our, your, his, her, its, their, enough, much, more",
+     "access, information, data, record, records"),
+], ids=["portuguese", "spanish", "english"])
+def test_the_absence_list_reads_every_verb_word_and_noun_of_the_claim(claim, verbs, before, nouns):
+    """Every closed word of "I have no access to it": each verb with each word and each noun
+    (agreement aside), and the same sentence typed without accents."""
+    said = [claim.format(verb, word, noun) for verb in verbs.split(", ")
+            for word in before.split(", ") for noun in nouns.split(", ")]
+    assert [s for s in said if not (_asserts_absence(s) and _asserts_absence(_without_accents(s)))] == []
 
 
 @pytest.mark.parametrize("text", [
@@ -370,6 +407,11 @@ def test_the_absence_list_matches_every_listed_form(text):
     "Não tenho que pedir acesso.", "Não tenho dado conta de tudo.", "Não tenho ainda dado a resposta.",
     "I have no doubt about the data.", "I don't have doubts about records.",
     "I don't have to access it again.", "We do not have to share records.",
+    "No tengo cómo enviar datos por aquí.", "No tengo dudas sobre los datos.",
+    "No tengo duda de los datos.", "No tengo que pedir acceso.", "Tengo acceso a los documentos.",
+    # a word that only begins like a noun of the list
+    "Não tenho acessórios para esse modelo.", "Nao tenho acessorios para esse modelo.",
+    "No tengo accesorios para ese modelo.", "I don't have a database.",
     # what somebody else does not have is an answer, not a claim about the sources
     "You don't have access to the portal yet.", "Visitors have no access to the storage room.",
     "If they don't have the data, ask at the front desk.",
