@@ -411,10 +411,14 @@ can never add up to a third:
   `ToolPolicyDispatcher`; without one, no pass is granted.
 - **"there is no X" over a source nobody read** (`_owes_a_read`): an INFORMATION_REQUEST whose
   draft asserts absence (one closed PT/EN list, `_ABSENCE`), while a source read you DECLARE was
-  offered and no pass of the turn called any of them. Declare the names per turn in
-  `ctx.metadata[mk.SOURCE_READS]`, from your catalog; the core never guesses them from a tool's
-  name. The extra pass receives the critique plus one closed sentence naming the tool it did not
-  call, because a critique alone can tell the executor to repeat the negative.
+  offered and no pass of the turn called any of them. "I have no access to it", "I do not have that
+  information" and "I hold no record of it" assert absence as "there is none" does, when the agent
+  says them of itself. These three are read in Spanish too, and with or without accents. What the
+  agent cannot do ("I have no way to send it") and what somebody else does not have ("you don't have
+  access yet") assert none. Declare the names per turn in `ctx.metadata[mk.SOURCE_READS]`, from your
+  catalog; the core never guesses them from a tool's name. The extra pass receives the critique plus
+  one closed sentence naming the tool it did not call, because a critique alone can tell the executor
+  to repeat the negative.
 - **a rejected CONVERSATIONAL turn** (`_owes_a_rewrite`, asked LAST): a turn you declared
   conversational (`mk.JUDGE_CONVERSATIONAL`, the persona with no tool to execute) whose draft the
   judge rejected, with nothing committed. The missing thing is a better draft, and the EGO

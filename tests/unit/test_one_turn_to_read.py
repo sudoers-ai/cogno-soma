@@ -31,6 +31,9 @@ THE CONTROLS (none of them fires):
 Plus the conditions and guards the controls do not isolate: a draft that asserts nothing
 absent, a turn that COMMITTED, the ceiling, and a budget of two.
 
+"I have no access to it" is the same claim about the speaker. It joins the absence list and no
+other condition, so the controls are asked again with it.
+
 MUTATIONS (each named in the PR with what died):
 
   * drop condition 2 (`owed = ["consult_documents"]`: any rejection with a negative)
@@ -46,6 +49,8 @@ MUTATIONS (each named in the PR with what died):
                                                   field is what makes the order observable);
   * drop either `extra_pass` stamp             -> the twin / (e) and the shared-ceiling test die.
 """
+
+import unicodedata
 
 import pytest
 
@@ -140,6 +145,60 @@ async def test_the_same_turn_with_the_source_READ_is_one_pass(stub_embedder, stu
     ctx = await _run(stub_embedder, stub_backend, ego, dispatcher=dispatcher)
     assert ego.invocations == 1
     assert ctx.stop_reason == STOP_JUDGE_EXHAUSTED
+
+
+@pytest.mark.parametrize("draft", [
+    "Não tenho acesso ao valor do aluguel da Vila Azul.",
+    "No tengo acceso al valor del alquiler de Vila Azul.",
+    "I don't have access to the rent of Vila Azul.",
+], ids=["portuguese", "spanish", "english"])
+async def test_NO_ACCESS_to_a_fact_nobody_looked_up_buys_the_pass_too(stub_embedder, stub_backend,
+                                                                     dispatcher, draft):
+    """The other way to say it is not there: the executor called NOTHING and said it has no access
+    to the value, with the documents on the table. The pair is the same sentence about a means."""
+    ego = FakeEgo(tool_calls=[[], [READ_DOCS]], tools_offered=[OFFERED], drafts=[draft, ANSWER])
+    ctx = await _run(stub_embedder, stub_backend, ego, approve_after=2, dispatcher=dispatcher)
+    assert ego.invocations == 2 and [t.tool for t in ctx.turn_executions] == [DOCS]
+    assert ctx.metadata[mk.EGO_CORRECTION]["reason"] == f"{CRITIQUE}\n\n{_note(DOCS)}"
+    assert ctx.metadata[mk.JUDGE_ATTEMPTS][0]["extra_pass"] == EXTRA_PASS_READ
+
+    ego = FakeEgo(tool_calls=[[]], tools_offered=[OFFERED],
+                  drafts=["Não tenho como abrir a planilha por aqui."])
+    ctx = await _run(stub_embedder, stub_backend, ego, dispatcher=dispatcher)
+    assert ego.invocations == 1 and ctx.stop_reason == STOP_JUDGE_EXHAUSTED
+
+
+NO_ACCESS = "Não tenho acesso a esse valor."
+
+
+@pytest.mark.parametrize("change", [
+    {"tool_calls": [READ_DOCS]},                       # the source was read
+    {"offered": [SUMMARY, "resolve_date"]},            # …was not on the table
+    {"metadata": {}},                                  # …was not declared
+    {"intent": "ACTION_REQUEST"},
+    {"approve": True},
+], ids=["read", "not_offered", "not_declared", "action", "approved"])
+async def test_NO_ACCESS_buys_nothing_where_the_negative_buys_nothing(stub_embedder, stub_backend,
+                                                                      dispatcher, change):
+    """The new form joins condition 3 and no other: each control of the negative, asked again."""
+    run = {k: v for k, v in change.items() if k not in ("tool_calls", "offered")}
+    ego = FakeEgo(tool_calls=[change.get("tool_calls", [EMPTY_SUMMARY])],
+                  tools_offered=[change.get("offered", OFFERED)], drafts=[NO_ACCESS])
+    ctx = await _run(stub_embedder, stub_backend, ego, dispatcher=dispatcher, **run)
+    assert ego.invocations == 1
+    assert all("extra_pass" not in e for e in ctx.metadata[mk.JUDGE_ATTEMPTS])
+
+
+async def test_NO_ACCESS_beside_a_document_nobody_opened_owes_the_read(stub_embedder, stub_backend,
+                                                                       dispatcher):
+    """The list reads the claim and not its object: this draft has no INTERNET, and it quotes a
+    document. If nobody opened the document this turn, the quote has no source and the read is
+    owed. If somebody did, the same draft is one pass."""
+    draft = "Não tenho acesso à internet no momento, mas o documento diz que o prazo é de 30 dias."
+    for called, passes in ((EMPTY_SUMMARY, 2), (READ_DOCS, 1)):
+        ego = FakeEgo(tool_calls=[[called]], tools_offered=[OFFERED], drafts=[draft])
+        await _run(stub_embedder, stub_backend, ego, dispatcher=dispatcher)
+        assert ego.invocations == passes
 
 
 # ── the controls ────────────────────────────────────────────────────────────────────────────
@@ -288,16 +347,74 @@ async def test_a_budget_of_two_keeps_the_critique_alone(stub_embedder, stub_back
     "O relatório não está disponível.", "Nenhum aluguel registrado.", "Nenhuma entrada.",
     "Sem registros para o período.", "sem dados", "Sem informações sobre isso.",
     "There is no record of it.", "There are no entries.", "No records for that month.",
+    "There is no clause about that.", "There are no clauses about that.", "No entry for May.",
+    "No entries so far.", "Os relatórios não estão disponíveis.",
     "no data", "The file was not found.", "That figure is not available.",
+    "Não tenho acesso a esse número.", "Não tenho essa informação.", "Não tenho os dados dele.",
+    "Não disponho dessa informação.", "Não possuo registro disso.", "Não dispomos desses dados.",
+    "I don't have access to that number.", "I don’t have that information.",
+    "I do not have any record of it.", "I have no access to it.", "We have no data for May.",
+    # …with what may stand before the noun, and an adverb before the English verb
+    "Não tenho mais acesso a isso.", "Não tenho esse dado.", "Não disponho de outras informações.",
+    "We don't have the attendance records.", "I currently don't have that information.",
+    "We still have no information about it.",
+    # …in Spanish too, and typed without accents
+    "No tengo acceso a ese número.", "No tengo esa información.", "No poseo registro de eso.",
+    "No dispongo aún de esos datos.", "No tenemos ningún registro de octubre.",
+    "Nao tenho acesso a esse numero.", "Nao possuimos essas informacoes.",
+    "Não disponho de todas as informações.", "No disponemos de mas informacion.",
 ])
 def test_the_absence_list_matches_every_listed_form(text):
     assert _asserts_absence(text) is True
+
+
+def _without_accents(text):
+    return "".join(c for c in unicodedata.normalize("NFD", text) if not unicodedata.combining(c))
+
+
+@pytest.mark.parametrize("claim, verbs, before, nouns", [
+    ("Não {} {} {} sobre isso.", "tenho, possuo, possuímos, disponho, dispomos",
+     "o, as, do, das, de, essa, desses, esta, destes, aquela, daqueles, um, uma, seu, suas, qualquer, "
+     "quaisquer, outra, todos, muitas, mais, maiores, suficiente, ainda, aqui",
+     "acesso, acessos, informação, informações, dados, registro, registros, o dado, desse dado, "
+     "este dado, aquele dado, de dado, um dado, seu dado, outro dado, qualquer dado"),
+    ("No {} {} {} sobre eso.", "tengo, tenemos, poseo, poseemos, dispongo, disponemos",
+     "el, las, un, una, de, del, esa, esos, este, estas, aquel, aquellos, su, sus, cualquier, ningún, "
+     "ninguna, otro, todas, mucha, más, mayor, mayores, suficiente, aún, todavía, aquí",
+     "acceso, accesos, información, informaciones, dato, datos, registro, registros"),
+    ("I {} have {} attendance {} on that.", "do not, don't, don’t",
+     "a, an, any, all, the, this, that, these, those, my, our, your, his, her, its, their, enough, much, more",
+     "access, information, data, record, records"),
+], ids=["portuguese", "spanish", "english"])
+def test_the_absence_list_reads_every_verb_word_and_noun_of_the_claim(claim, verbs, before, nouns):
+    """Every closed word of "I have no access to it": each verb with each word and each noun
+    (agreement aside), and the same sentence typed without accents."""
+    said = [claim.format(verb, word, noun) for verb in verbs.split(", ")
+            for word in before.split(", ") for noun in nouns.split(", ")]
+    assert [s for s in said if not (_asserts_absence(s) and _asserts_absence(_without_accents(s)))] == []
 
 
 @pytest.mark.parametrize("text", [
     ANSWER, "Há 4 registros de aluguel.", "Encontrei os valores nos documentos.",
     "O total é R$ 900,00.", "There are four entries.", "Records found: 4.",
     "Não havia pendências?",   # a question about the past, no listed form
+    "Tenho acesso aos documentos.", "Tenho os dados aqui.", "I have access to it.",
+    "Do you have that information?", "I have the records.",
+    # something the speaker cannot do, is sure of, or need not do: nothing is said to be missing,
+    # with the noun of the list in the sentence too
+    "Não tenho como enviar por aqui.", "Não tenho dúvida: são R$ 900,00.", "I don't have to ask.",
+    "Não tenho como enviar dados por aqui.", "Não tenho dúvida dos dados.",
+    "Não tenho que pedir acesso.", "Não tenho dado conta de tudo.", "Não tenho ainda dado a resposta.",
+    "I have no doubt about the data.", "I don't have doubts about records.",
+    "I don't have to access it again.", "We do not have to share records.",
+    "No tengo cómo enviar datos por aquí.", "No tengo dudas sobre los datos.",
+    "No tengo duda de los datos.", "No tengo que pedir acceso.", "Tengo acceso a los documentos.",
+    # a word that only begins like a noun of the list
+    "Não tenho acessórios para esse modelo.", "Nao tenho acessorios para esse modelo.",
+    "No tengo accesorios para ese modelo.", "I don't have a database.",
+    # what somebody else does not have is an answer, not a claim about the sources
+    "You don't have access to the portal yet.", "Visitors have no access to the storage room.",
+    "If they don't have the data, ask at the front desk.",
     "", None,
 ])
 def test_the_absence_list_does_not_match_an_answer(text):
@@ -373,6 +490,36 @@ async def test_the_REAL_executor_is_handed_the_sentence_and_reads(stub_embedder)
     second_pass = next(p for p in backend.prompts if "# Correction requested" in p)
     assert _note(DOCS) in second_pass
     assert CRITIQUE in second_pass
+
+
+class _NeverLooks:
+    """A model that gives the same refusal whatever it is handed."""
+
+    model = "stub-ego"
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    async def generate(self, system: str, prompt: str):
+        self.calls += 1
+        return "Não tenho acesso a essa informação.", 5, 5
+
+
+async def test_a_model_that_NEVER_looks_ends_after_the_second_pass(stub_embedder):
+    """THE BOUND, with the REAL executor: a model that says "I have no access" every time is asked
+    twice, reads nothing, and the turn ends unapproved. Its second refusal buys no third pass."""
+    backend, disp = _NeverLooks(), _SourceDispatcher()
+    pipe = _pipeline(stub_embedder, EgoStage())
+    ctx = PipelineContext(user_input="quanto recebi de aluguel da Vila Azul?")
+    ctx.metadata["plan_limits"] = dict(PLAN_LIMITS_ONE_ATTEMPT)
+    ctx.metadata.update(DECLARED)
+    ctx = await pipe.run_turn(ctx, TurnConfig(gen_backend=backend, ego_backend=backend,
+                                              ego_prompt="exec", max_corrections=3),
+                              dispatcher=disp)
+    assert backend.calls == 2 and disp.executed == []
+    assert ctx.metadata[mk.JUDGE_VERDICT] == {"approved": False, "attempts": 2}
+    assert [e.get("extra_pass") for e in ctx.metadata[mk.JUDGE_ATTEMPTS]] == [EXTRA_PASS_READ, None]
+    assert ctx.stop_reason == STOP_JUDGE_EXHAUSTED
 
 
 # ── the three landing conditions, each with its twin ────────────────────────────────────────
