@@ -895,25 +895,29 @@ judge refused something, so a reply they cannot check is replaced, whole, by a s
 `ship_unchecked=True` to send it anyway. A turn with no verdict is checked against everything it read,
 and `trust_unjudged=True` leaves it alone.
 
-**What the business declared stands, and what the contact wrote stands only while nobody refused it.** A
+**What the business declared stands, and what the contact wrote does not.** A
 price in the persona's declared values or rules needs no read. A value the judge refused needs one, and
-the contact having said it is not one. With no verdict to go by theirs still loses to a read that has
-another value of that kind, and to the prices you declared, but their own telephone stays where nobody
-speaks of a payment. A link, and in a reply about a payment, whichever sentence says so, an
+the contact having said it is not one. With no verdict to go by it is not one either: "I was told it is $ 10" is not
+the price. Only their own telephone stays then, where nobody speaks of a payment. `trust_the_contact=True` lets every
+value they GAVE stay in a reply nobody judged, unless a read has another one of its kind or it is a price and you
+declared yours. It is for a reply that repeats what they said ("I noted the $ 150 you paid"), and it lets out a price
+they made up. A link, and in a reply about a payment, whichever sentence says so, an
 e-mail address, a telephone, a document, an account or a random key, needs a read or your own declaration
 every time, whatever the judge cited. An address that a write of the turn answered with, and was not given, is one more
 source: the link of the room it has just made. The context you write is not one of them, because its lines may repeat what
 the contact wrote. `trust_context_links=True` lets a link of `mk.EGO_CONTEXT` stay while the judge refused no
 address. Two arguments are a MUST when you adopt the withholding:
 
-- `contact` (and `session`): the contact's own words. They are read when there is no critique to go by.
+- `contact` (and `session`): the contact's own words. They are read when there is no critique to go by, for their
+  telephone, and for all they gave with `trust_the_contact=True`.
 - `known_names`: the contact's name, the persona's, the company's. Without them "Hi, Bia!" leaves the
   reply when the judge's reason has the name in it.
 
 **When the judge does not answer, a reply is withheld value by value.** The values a read or your
 configuration holds stay, the others go, and the person gets the rest and your note. That costs something
 where the values live in the head of the person asking. Measured on 20 legitimate replies to a company's own
-STAFF and 20 to its CLIENTS, a sentence was lost in 5 of the first and in 9 of the second. With a critique to
+STAFF and 20 to its CLIENTS, with `trust_the_contact=True`, a sentence was lost in 5 of the first and in 9 of the second;
+without it, whatever only the contact said goes too. With a critique to
 go by it was 3 of 200 and 4 of 200. Of 864 correct hours 44 were cut, in sentences
 that say "à noite".
 `trust_unjudged=True` does not avoid it, because a judge that was asked and

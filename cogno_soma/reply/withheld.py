@@ -33,10 +33,10 @@ something could not be confirmed.
   only for $ 95", "That day there is no class at 14h").
 * **What the application declared stays too**: the price in the persona's configuration, the clock.
   ``known_names`` are the names the application vouches for.
-* **What the contact wrote is no source of a value the judge refused.** They may say "$ 10" where the
-  read says "$ 60", and the judge had both in view. With no critique to go by nobody has refused the
-  value, and one the contact GAVE then stays: the amount they said they paid, their own telephone. Never against a read:
-  where one has an amount, theirs is no source of another, and neither is it of a price where the
+* **What the contact wrote is no source of a value.** They may say "$ 10" where the read says "$ 60", and "I was told it is
+  $ 10" where nothing was read. Their own telephone stays, with no critique to go by: it is theirs to give. With
+  ``trust_the_contact``, and no critique, so does any value they GAVE: the amount they said they paid, the day they asked for.
+  Never against a read: where one has an amount, theirs is no source of another, and neither is it of a price where the
   application declares prices. A value they only ASKED about ("is it
   $ 95?") was not given.
 * **A link, and a key money is sent to, are never confirmed on the contact's word**: an e-mail address, a
@@ -169,6 +169,9 @@ class WithholdingSpec:
     * ``trust_unjudged``: leave a reply alone when the turn has NO verdict. It lets out every value
       an application with a failing judge never checked. Only ``True`` turns it on, and a judge that
       was asked and did not answer is not covered by it;
+    * ``trust_the_contact``: with no critique to go by, a value the contact GAVE stays where no read has another one of its kind: the
+      amount they said they paid, the day they asked for. Nobody checked it, and "I was told it is $ 10" gives a price. Their own
+      telephone stays without this. Only ``True`` turns it on;
     * ``trust_context_links``: a link that only your own context has (``mk.EGO_CONTEXT``) stays while the judge refused no
       address. Those lines may repeat what the contact wrote, and nothing here can tell. Only ``True`` turns it on;
     * ``says_nothing``: does a text say nothing of its own ("Good morning!", "Anything else?")? It is
@@ -188,6 +191,7 @@ class WithholdingSpec:
     max_chars: int
     ship_unchecked: bool = False
     trust_unjudged: bool = False
+    trust_the_contact: bool = False
     trust_context_links: bool = False
     says_nothing: "Optional[Callable[[str], bool]]" = None
     nothing_left: str = ""
@@ -672,15 +676,15 @@ class _OneThing:
 
 
 class _Known(_Read):
-    """What the turn has to say a value is true: the reads, what the application declared, and, with
-    no critique, what the contact ``gave`` that no read speaks against. ``also``: more texts that hold a value, and that the
-    application did not declare.
+    """What the turn has to say a value is true: the reads and what the application declared. ``also``: more texts that hold a value,
+    and that the application did not declare. ``theirs``: what the contact gave, with no critique to go by. Their telephone is in it,
+    and, ``trusted``, every value that no read speaks against.
 
     No piece of a date, of an hour, of a telephone, of a document or of a random key holds a number here. A day or an hour holds the
     number that its sentence has as one (:meth:`without_what_it_holds`)."""
 
     def __init__(self, texts: "Sequence[tuple[str, bool]]", reader: ValueReader, *, also: "Sequence[tuple[str, bool]]" = (),
-                 gave: "Sequence[str]" = (), evidence: str = "") -> None:
+                 theirs: "Sequence[str]" = (), trusted: bool = False, evidence: str = "") -> None:
         super().__init__([*texts, *also], reader, twelve=False)
         self._declares_a_price = any(key[0] == "money" for source in self._sources[1:len(texts)] for key in source.keys)
         self._holds_keys({_payment_key(key) for text, _ in self._written for key in _A_KEY.findall(text)})
@@ -701,16 +705,18 @@ class _Known(_Read):
         self._their_telephones: "set[str]" = set()
         self.mail_given: "set[str]" = set()
         self._gave: "Optional[_Read]" = None
-        if gave:
-            said, found = _Read([(text, True) for text in gave], reader, twelve=False), _Read([(evidence, True)], reader)
+        if not theirs:
+            return
+        said = _Read([(text, True) for text in theirs], reader, twelve=False)
+        self._their_telephones = {_payment_key(key) for text, _ in said._written for key in _A_KEY.findall(text) if _A_TELEPHONE.fullmatch(key)}
+        if trusted:
+            found = _Read([(evidence, True)], reader)
             self._gave, self._read_kinds = said, {_hour_or(key) for key in found.keys}
             stands = [key for key in said.keys if _hour_or(key) not in self._read_kinds]
             against = [key for key in said.keys if _hour_or(key) in self._read_kinds]
             self.numbers |= (said.numbers - _numbers(against)) | _day_and_hour(stands)
             self.days |= {day for day in said.days if day[0] not in {kind for kind, _ in found.days}}
             self.mail_given = {address for address in said.addresses if not _is_link(address)}
-            self._their_telephones = {_payment_key(key) for text, _ in said._written for key in _A_KEY.findall(text)
-                                      if _A_TELEPHONE.fullmatch(key)}
 
     def _holds_keys(self, keys: "set[str]") -> None:
         self.payment_keys = keys
@@ -958,12 +964,13 @@ def _weigh(reply: str, texts: "list[str]", *, cited: "_Cited | _CitedElsewhere",
 
 
 def _screen(reply: str, critique: "Optional[str]", evidence: str,
-            declared: "list[tuple[str, bool]]", gave: "list[str]", known_names: "Iterable[str]",
-            reader: ValueReader, links: "set[str]") -> "tuple[str, int]":
+            declared: "list[tuple[str, bool]]", theirs: "list[str]", known_names: "Iterable[str]",
+            reader: ValueReader, links: "set[str]", trusted: bool) -> "tuple[str, int]":
     """``(what is left of the reply, how many passages the check withheld)``. With no critique,
     every value is contested."""
     cited = _Cited(critique, reader)
-    known = _Known([(evidence, True), *declared], reader, also=[(name, False) for name in known_names], gave=gave, evidence=evidence)
+    known = _Known([(evidence, True), *declared], reader, also=[(name, False) for name in known_names], theirs=theirs, trusted=trusted,
+                   evidence=evidence)
     known.addresses |= links
     names = _names(cited, known, reply, [critique or "", evidence, *(text for text, _ in declared)])
     parts = passages(reply)                    # what stays keeps the white space after it
@@ -985,7 +992,8 @@ def withhold_rejected_claims(ctx: Any, spec: WithholdingSpec, *, already_replace
 
     ``contact`` is what the contact wrote this turn, ``""`` when the agent opened it, and ``session``
     what they wrote before (:func:`~cogno_soma.reply.provenance.session_contact_lines`). Never what
-    the assistant answered. They are read only when there is no critique. ``known_names`` are names no
+    the assistant answered. They are read only when there is no critique, for their telephone, and for every value they gave with
+    ``spec.trust_the_contact``. ``known_names`` are names no
     result has to confirm: the contact's, the persona's, the company's. Without them a greeting by
     name goes when the critique uses the name.
     Never raises."""
@@ -1011,9 +1019,10 @@ def withhold_rejected_claims(ctx: Any, spec: WithholdingSpec, *, already_replace
         reader, scan = spec.reader, spec.reader.scan()
         declared = [(scan.take(text, reader.limits.source)[0], machine) for _, text, machine
                     in declared_texts(ctx, contact="", reader=reader)]
-        gave = [scan.take(_given(line), reader.limits.source)[0] for line in (contact, *session)] if critique is None else []
-        kept, withheld = _screen(reply, critique, evidence, declared, gave, known_names, reader,
-                                 spec.links_of_the_context(meta, [critique]) | _given_back(ctx, spec.executions))
+        theirs = [scan.take(_given(line), reader.limits.source)[0] for line in (contact, *session)] if critique is None else []
+        kept, withheld = _screen(reply, critique, evidence, declared, theirs, known_names, reader,
+                                 spec.links_of_the_context(meta, [critique]) | _given_back(ctx, spec.executions),
+                                 spec.trust_the_contact is True)
         nothing = withheld > 0 and spec.leaves_nothing(kept)
     except Exception as exc:  # noqa: BLE001 - the turn goes on, and the contested reply does not
         logger.warning("withheld_check_failed error=%s", type(exc).__name__)

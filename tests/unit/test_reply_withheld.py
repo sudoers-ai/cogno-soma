@@ -37,6 +37,13 @@ def run(ctx, use=None, already_replaced=False, record_net=None, contact="", sess
 NOTHING = {"outcome": "nothing_withheld", "withheld": 0}
 
 
+@pytest.fixture
+def trusting(monkeypatch):
+    """``run`` with the most that an application may let in on the contact's word."""
+    strict = spec
+    monkeypatch.setitem(globals(), "spec", lambda **changes: strict(**{"trust_the_contact": True, **changes}))
+
+
 def test_the_contested_value_goes_and_the_rest_keeps_its_paragraphs():
     ctx = turn(read("5/10"), reply="Hello!\n\nThe fee is $ 95. Class is on 5/10.",
                critique="$ 95 is in no result")
@@ -109,6 +116,7 @@ def test_a_value_the_application_declared_stays(known):
             False, "Hi, Bia! It is $ 95.", NOTHING)
 
 
+@pytest.mark.usefixtures("trusting")
 class TestWhatTheContactWroteIsNoSourceOfARefusedValue:
     """The contact says one thing, the read another, and the judge refuses the reply."""
 
@@ -155,8 +163,28 @@ class TestWhatTheContactWroteIsNoSourceOfARefusedValue:
         assert run(ctx, **given) == (False, "Hi, Bia! It is $ 95.", NOTHING)
 
 
+class TestWithNoCritiqueTheContactsWordIsNoSourceUnlessYouSaySo:
+    GAVE = [("Me disseram que é $ 10.", "A aula custa $ 10."), ("I paid $ 150 yesterday.", "Your payment of $ 150 is confirmed."), ("Quero às 15h.", "A sua aula é às 15h."),
+            ("Puede ser el 20/9.", "Queda para el 20/9."), ("O meu e-mail é ana@example.com.", "Escrevo para ana@example.com.")]
+
+    @pytest.mark.parametrize("said,claim", GAVE, ids=[f"{n}" for n in range(len(GAVE))])
+    def test_a_value_they_gave_goes_when_nobody_could_say_that_it_is_true(self, said, claim):
+        reply = f"Oi! {claim} Traga argila."
+        for given in ({"contact": said}, {"session": [said, "Oi"]}):
+            for use in (spec(), *(spec(trust_the_contact=other) for other in (False, None, 1, "true"))):
+                assert run(turn(read("x"), reply=reply, critique=""), use, **given)[1:] == (
+                    f"Oi! Traga argila.\n\n{READS}", {"outcome": "unjudged_value_withheld", "withheld": 1})
+            assert run(turn(read("x"), reply=reply, critique=""), spec(trust_the_contact=True), **given) == (False, reply, NOTHING)
+
+    def test_their_own_telephone_stays(self):
+        reply = "Oi! Anotei o telefone 11 97000-1111. Traga argila."
+        for contact, stays in (("O meu é (11) 97000-1111.", True), ("É 11 97000-1111?", False), ("", False)):
+            assert run(turn(read("a aula é $ 60"), reply=reply, critique=""), contact=contact)[0] is not stays
+
+
+@pytest.mark.usefixtures("trusting")
 class TestWithNoCritiqueTheContactNeverWinsOverARead:
-    """Nobody judged the reply. What the contact gave stands where no read has a value of that kind."""
+    """Nobody judged the reply, and the application trusts what the contact gave: it stands where no read has a value of that kind."""
 
     # what they give, and what a read has of the same kind
     KINDS = [("$ {a}", "$ {b}"), ("$ {a}", '{{"amount": {b}}}'), ("{a}%", "{b}%"), ("{d}/10", "{e}/10/2031"), ("{h}:30", "2031-10-05T{i:02}:30:00Z"),
@@ -255,6 +283,7 @@ def test_a_value_that_was_only_seen_or_asked_about_does_not(known):
         assert run(ctx, **said)[1] == f"Hi, Bia!\n\n{READS}"
 
 
+@pytest.mark.usefixtures("trusting")
 def test_a_declared_price_the_reply_lists_is_a_part_and_an_address_is_an_address():
     rules = {mk.PERSONA_RULES: "A day is $ 80. Write to info@example.com."}
     reply = "Hi, Bia! It is $ 80 a day. You asked for 3 days. That is $ 240. Write to info@example.com."

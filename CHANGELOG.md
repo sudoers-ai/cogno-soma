@@ -152,8 +152,7 @@
     "Não!" refused. What was done to the reader's own thing ("Seu corte foi cancelado.") stays. Values are
     compared however they are written, in Portuguese, English and Spanish, and a number confirms only a
     number of its kind: the 10 of "5/10" or of "2031-10-06" is no price, and "9 in the morning" is not 21:00. A total is the sum of all its
-    parts. What the contact wrote is no source of a value the judge refused, nor of one a read speaks
-    against, but for their own telephone. A link and a payment key always need a source, whatever the critique
+    parts. What the contact wrote is no source of a value, but for their own telephone. A link and a payment key always need a source, whatever the critique
     cites and whichever sentence speaks of the payment. With no verdict
     to go by every value is contested;
     `trust_unjudged=True` leaves such a turn alone. A reply that cannot be checked is replaced by the
@@ -165,9 +164,10 @@
       a declaration or a write that was done holds it. A text its own judge approved keeps what that judge had in
       front of it, and a verdict nobody could read refuses what its own pass wrote and nothing else. The application
       hands in the passes and says which words are the voice's: a sentence of its own is never cut.
-    - `WithholdingSpec` has four optional fields. `says_nothing`, `nothing_left` and `not_done` are for a reply with
+    - `WithholdingSpec` has five optional fields. `says_nothing`, `nothing_left` and `not_done` are for a reply with
       nothing left that answers, and `nothing_was_left` tells the application, which may then send nothing.
-      `trust_context_links=True` keeps a link that only the application's own context has.
+      `trust_context_links=True` keeps a link that only the application's own context has, and `trust_the_contact=True` a
+      value the contact gave, in a reply nobody judged.
   - `cuts`: `passages`, `without_numbering`, `with_what_goes`, `names_a_day`, `announces`, `only_courtesy`. The
     rules `withheld` cuts by, for a rule of the application's: where a reply may be cut, which sentences go
     with the one that goes, and whether what is left says anything. With `offer_is_courtesy=True`, an offer of
@@ -234,6 +234,9 @@
     and no longer by a piece of a day, of an hour, of a telephone, of a document or of a random id. "7 places left" went out
     over a read that only had 7/8, "dia 20" over "20 places", and "$ 90" over an id with "8f90" in it. A day the judge refused
     needs a day. What a sentence has as a day or an hour stays: "dias 5, 6 e 7" over three dates, "das 9 às 18h" over 09:00.
+  - `reply.withheld.withhold_rejected_claims` takes no value on the contact's word when there is no critique to go by. "I was told it is
+    $ 10" let a reply that no judge had read say "The class is $ 10". Their own telephone still stays, and
+    `trust_the_contact=True` is the answer of before.
   - `reply.withheld.withhold_rejected_claims` keeps an address that a write of the turn answered with and was not given ("The room is
     ready: https://…"). It took the link out whenever the judge had refused anything else.
   - `reply.withheld`: a total goes with any part of it that goes, unless a read holds it. With "$ 80" refused, "The kit is $ 40. In
