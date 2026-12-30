@@ -808,8 +808,40 @@ picks nobody when a word or a number of the message is not that name's, or is al
 one ("sim, a 2" over "Sala 2" and "Sala 1"): ask again. So it does for a label no option has ("turma b" with
 only a "Turma A"), and for a no before the choice ("n é a 2").
 
-**Clocks.** The records of `choice` and `nothing_held` are read inside `ttl_s`. Zero, a negative number,
-infinity and NaN read nothing. `clock.NO_CLOCK` reads a record of any age, and is unsafe: a yes said
+**A recipient nobody has.** When you refuse to hold a message because its recipient fits nobody, and ask "did
+you mean X?", the answer has to find the message again (`suggestion`):
+
+1. The turn that refused stamps `refused_stamp(request, place, names, call, max_names=…)` and saves
+   `refused_record` under `suggestion.STATE_KEY`. `place` is where in the request the name was typed, or `None`.
+   `acted=True` when the turn also executed something: nothing is kept, for the request may run again.
+   One message only, and only for a contact who may read the names of your directory.
+2. The next turn reads `pending_refused`, and never when your agent opened the turn, when a proposal is
+   waiting for its yes, or when something else asked a question since. `picked` gives the ONE registered name the
+   message says, with nothing beside it but the little words of an answer, however generous your `search_name` is:
+   "a irmã da Ana" and "a Ana já sabe" pick nobody, and neither does a number that may only count them ("1"). With
+   none, `picks_nobody` says whether to ask again (save `asked_again`); any other message is a new one, and the
+   record is gone.
+3. `answer(rec, who_is_who(rec, name, …), said=message, …)` gives the request to run, with the registered name
+   where the first one was typed, or after the answer when none was, and what to do with the text:
+   `HELD_AGAIN` has the `call` to hold, which goes through every gate a new one passes (`call_again` checks the
+   persona and the table); `WRITTEN_AGAIN` runs the request, with the registered name in it, through the
+   executor; and `NOT_SURE` proposes nothing: say so, and ask for the message.
+4. Before you judge or show ANY call of that turn, and after every rule that changes a held text, ask
+   `may_propose(call, answer, facts=…)`. The executor still has the first name in the conversation. What it wrote
+   now may name others only while the refused name may be the person's own, misspelt ("Valkiria", for Valquiria);
+   for anybody else its text has to be proved as well.
+
+The text was written for the first name. It is held again only when `cogno_soma.reply.addressee` PROVES that it
+names nobody, or only the person who was picked, or that it opens by calling them ("Carla, Pedro is late"). A doubt
+is no proof: a nickname, a name misspelt, a capital on a word no list knows, a common word where a name would stand
+("Marque, ..."), and any word no list knows in a text that writes with no capitals or that was refused for a role.
+What it does not see is listed in its docstring: read it before you wire it, for the person who says yes is the
+last to read the text. `others` are the other names of your directory, or `None` when you could not read it, and
+then nothing is proved. `alike` says whether two words may be one name misspelt. Make it generous: a yes costs a
+question, and a misspelt name in lower case that it does not see is shown to somebody else.
+
+**Clocks.** The records of `choice`, `suggestion` and `nothing_held` are read inside `ttl_s`. Zero, a negative
+number, infinity and NaN read nothing. `clock.NO_CLOCK` reads a record of any age, and is unsafe: a yes said
 days later is taken for the answer to a question nobody has on screen. Three have NO deadline of their
 own: a held action (you say it in `fresh`), the request of `carry` and the date of `date_resume`. Ask
 `clock.inside` with the time you saved the session at, and leave the state out when it is past your

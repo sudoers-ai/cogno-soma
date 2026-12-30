@@ -58,6 +58,10 @@
   - `choice` reads the answer to "which of these did you mean?", and finds a name through the
     application's `search_name`; without one, only an exact name counts. A number is compared whole, and
     a name that is also the place of another picks nobody. So does a label that is no option ("turma b").
+  - `suggestion` reads the answer to "nobody has that name, did you mean X?", and takes it back to the message
+    that was refused. The stored message is held again only when its text is proved to name nobody, or only the
+    person who was picked; if it is not proved, the request runs again with the registered name in it, or the
+    application asks for the message. `may_propose` is asked of every call of that turn.
   - `nothing_held` is a yes with nothing to release, and it has three answers (`nothing_held_case`): the
     proposal they saw had expired, and the reply says so and offers to prepare it again (`ExpiredTexts`); they
     answered a question of the assistant's own, and the turn asks for one more step, once

@@ -203,6 +203,7 @@ line carries").
 - `cogno_soma.holds.immediacy`
 - `cogno_soma.holds.proposals`
 - `cogno_soma.holds.short_reply`
+- `cogno_soma.holds.suggestion`
 - `cogno_soma.hooks`
 - `cogno_soma.judge_shadow`
 - `cogno_soma.opening`
