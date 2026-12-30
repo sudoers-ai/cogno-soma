@@ -164,7 +164,8 @@
       ANY of them does not go out in the text of another, the discarded and the dead ones among them, unless a read,
       a declaration or a write that was done holds it. A text its own judge approved keeps what that judge had in
       front of it, and a verdict nobody could read refuses what its own pass wrote and nothing else. The application
-      hands in the passes and says which words are the voice's: a sentence of its own is never cut.
+      hands in the passes and says which words are the voice's: a sentence of its own is never cut. Where it does not
+      know them, every word of that reply counts as the voice's.
     - `WithholdingSpec` has five optional fields. `says_nothing`, `nothing_left` and `not_done` are for a reply with
       nothing left that answers, and `nothing_was_left` tells the application, which may then send nothing.
       `trust_context_links=True` keeps a link that only the application's own context has, and `trust_the_contact=True` a

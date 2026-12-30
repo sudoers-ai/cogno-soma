@@ -193,6 +193,13 @@ def test_it_refuses_nothing_that_another_pass_wrote():
     assert after(a_pass(f"{TRUE} {PRICE} The kit is $ 90."), lost, other) == f"{TRUE} {PRICE}"
 
 
+def test_when_nobody_knows_which_words_of_that_pass_are_the_voices_its_whole_reply_is_what_it_wrote():
+    lost = a_pass("It is $ 45.", LOST)
+    for heard, left in ((None, TRUE), ("It is $ 45.", TRUE), ("", f"{TRUE} {PRICE}")):
+        lost.metadata["voice"] = heard
+        assert after(a_pass(f"{TRUE} {PRICE}"), lost) == left, heard
+
+
 # ── what stays ────────────────────────────────────────────────────────────────────────────────
 
 LISTING = read("single class: $ 45")

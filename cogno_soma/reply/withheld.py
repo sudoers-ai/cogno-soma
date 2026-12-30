@@ -1101,8 +1101,12 @@ def _refused(ctx: Any, turn: "Iterable[Any]", *, approved: bool) -> "list[tuple[
 
 
 def _all_it_wrote(one: Any, voiced: "Callable[[Any], Optional[str]]") -> str:
-    """What the pass ``one`` wrote: the draft its judge was given, and the words of its voice when it got that far."""
-    return f"{getattr(getattr(one, 'ego_result', None), 'draft', '') or ''}\n{voiced(one) or ''}"
+    """What the pass ``one`` wrote: the draft its judge was given, and the words of its voice when it got that far. When nobody
+    knows which are the voice's, its whole reply."""
+    said = voiced(one)
+    if said is None:
+        said = getattr(getattr(one, "superego_result", None), "response", None)
+    return f"{getattr(getattr(one, 'ego_result', None), 'draft', '') or ''}\n{said or ''}"
 
 
 def _days_and_hours(text: str, reader: ValueReader) -> str:
@@ -1143,8 +1147,8 @@ def withhold_what_another_pass_refused(ctx: Any, passes: "Sequence[Any]", spec: 
     What you bring, besides ``spec``:
 
     * ``voiced``: what the voice wrote in a pass, before a rule of yours put a sentence beside its own or in the place of them.
-      Those words are weighed, and only they may go. ``None`` for ``ctx`` says that you do not know, and every sentence of the
-      reply is weighed;
+      Those words are weighed, and only they may go. ``None`` says that you do not know: every sentence of the reply is weighed
+      then, and the whole reply of another pass is what that pass wrote;
     * ``contact``: what the contact wrote this turn, ``""`` when the agent opened it;
     * ``action_asked``: did they ask for something to be DONE? An amount they gave is then the one to use, and in a question it
       is nobody's word;
