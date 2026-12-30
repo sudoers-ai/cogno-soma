@@ -6,6 +6,7 @@ be stale. These modules are the rules of that reading. Each one is imported by i
 nothing in the pipeline calls it:
 
 * :mod:`~cogno_soma.holds.decision`: release, carry or drop the held action;
+* :mod:`~cogno_soma.holds.proposals`: which proposal is in front of whom, and since when;
 * :mod:`~cogno_soma.holds.immediacy`: "now" said over an action scheduled for later;
 * :mod:`~cogno_soma.holds.choice`: the answer to "which of these did you mean?";
 * :mod:`~cogno_soma.holds.date_resume`: the answer to "which day did you mean?";

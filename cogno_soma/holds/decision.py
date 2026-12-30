@@ -38,11 +38,16 @@ a tool and a mapping of arguments, and for the yes above. An unknown fact, a rul
 unreadable row all carry: nothing is executed and the contact is asked again. The row leaves a log
 line, because a yes to it can never release.
 
+**A yes written before the proposal was shown answers something else.** A turn takes seconds, and the
+"ok" that was on its way is read over a proposal its author had not seen. Two instants tell
+(:func:`written_unread`), and the fact goes in as ``unread``: such a yes is held back, and the proposal is
+shown again. :func:`hold_kept_reason` says why a yes did not release.
+
 The lexicons are Portuguese, with the English and Spanish answers people give in a Portuguese
 conversation. They are language data and stay in it.
 
 No clock, no store, no environment: how old a hold may get is the caller's, and comes in as
-``fresh``.
+``fresh``. What was shown to whom is kept in :mod:`cogno_soma.holds.proposals`.
 """
 
 from __future__ import annotations
@@ -61,7 +66,7 @@ from cogno_soma.holds._reading import (AFFIRMATIVE_WORDS, DIRECTIONS, DOUBT_EMOJ
                                        NEGATIVE_WORDS, OBJECT_LINKS, THIS, TYPED_WORD_RE, YES_COMPANIONS,
                                        call_parts, has_held_back_mark, has_number,
                                        has_question_mark, has_refusal_mark, has_unread_letter,
-                                       held_rows, is_count, plain, points_elsewhere, raw_parts,
+                                       held_rows, instant, is_count, plain, points_elsewhere, raw_parts,
                                        refusal_words, split, words_of)
 from cogno_soma.holds.facts import CallFacts, ClockReading, ClockSpans, Fold, Tokenizer
 from cogno_soma.holds.immediacy import overrides_the_schedule
@@ -70,13 +75,17 @@ __all__ = [
     "ACTION_VERBS", "AFFIRMATIVE_EMOJI", "AFFIRMATIVE_WORDS", "BARE_MAX_WORDS", "CANCEL", "CHARGE",
     "DOUBT_EMOJI", "DROP_COUNTER_HOUR", "DROP_COUNTER_NUMBER", "DROP_NEGATIVE", "DROP_NO_HOLD", "DROP_STALE",
     "HELD_TURNS_KEY", "HELD_UNDELIVERED_KEY", "HOLD_CARRY", "HOLD_DROP", "HOLD_DROP_REASONS",
-    "HOLD_RELEASE", "HoldRules", "KINDS", "MAX_READ_CHARS", "NEGATION_ADVERBS", "NEGATIVE_EMOJI",
+    "HOLD_KEPT_REASONS", "HOLD_RELEASE", "HoldRules", "KEPT_NOT_DELIVERED", "KEPT_NOT_SHOWN",
+    "KEPT_UNKNOWN_FACT", "KEPT_UNREADABLE_ROW", "KEPT_WRITTEN_BEFORE", "KINDS", "MAX_READ_CHARS",
+    "NEGATION_ADVERBS", "NEGATIVE_EMOJI",
     "NEGATIVE_WORDS", "RECORD", "REMOVE", "REPROPOSED_TURN_KEY", "RESTATED_MAX_WORDS", "SEND",
     "WHOLE_NO_PHRASES", "WHOLE_YES_PHRASES", "clear_hold", "clock_hours", "confirm_stamp",
-    "decide_hold", "has_affirmative", "held_tool_names", "hold_drop_reason", "hold_refused",
-    "is_bare_affirmative", "is_decision", "is_negative", "is_whole_message", "live_hold",
+    "decide_hold", "has_affirmative", "held_tool_names", "hold_drop_reason", "hold_kept_reason",
+    "hold_refused", "is_bare_affirmative", "is_bare_answer", "is_decision", "is_negative",
+    "is_whole_message", "live_hold",
     "names_another_number", "names_another_time", "only_closed_words", "restates_the_hold",
-    "says_yes_somewhere", "says_yes_to", "whole_message_words", "without_the_clock"]
+    "says_yes_somewhere", "says_yes_to", "whole_message_words", "without_own_mention",
+    "without_the_clock", "written_unread"]
 
 logger = logging.getLogger(__name__)
 
@@ -165,6 +174,15 @@ DROP_COUNTER_NUMBER = "counter_number"  # a yes with a value no held argument ha
 #: Closed, one per branch that drops.
 HOLD_DROP_REASONS = frozenset({DROP_NO_HOLD, DROP_STALE, DROP_NEGATIVE, DROP_COUNTER_HOUR,
                                DROP_COUNTER_NUMBER})
+
+KEPT_NOT_DELIVERED = "not_delivered"    # the reply that showed the proposal never arrived
+KEPT_WRITTEN_BEFORE = "written_before"  # the yes was written before the proposal was read
+KEPT_NOT_SHOWN = "not_reproposed"       # the last thing read from you did not show the proposal
+KEPT_UNKNOWN_FACT = "unknown_fact"      # a fact that is no boolean
+KEPT_UNREADABLE_ROW = "unreadable_row"  # a held row nobody could run
+#: Closed, one per branch that holds a YES back. The proposal stays, and is shown again.
+HOLD_KEPT_REASONS = frozenset({KEPT_NOT_DELIVERED, KEPT_WRITTEN_BEFORE, KEPT_NOT_SHOWN, KEPT_UNKNOWN_FACT,
+                               KEPT_UNREADABLE_ROW})
 
 #: State: how many turns the hold has survived. Absent is zero.
 HELD_TURNS_KEY = "held_turns"
@@ -392,6 +410,38 @@ def is_bare_affirmative(text: str) -> bool:
         return False
     return (any(w in AFFIRMATIVE_WORDS for w in words)
             or any(e in raw for e in AFFIRMATIVE_EMOJI) and not _THANKS.intersection(words))
+
+
+def without_own_mention(text: str, *, names: "Collection[str]") -> str:
+    """``text`` without the mention of the AGENT itself: an "@" and one of ``names``, as a whole word, and
+    the blanks before it.
+
+    ``names`` are the ones your channel writes after the "@" for this agent in this conversation, a handle or
+    a number. An "@" inside an address or a link is no mention, and neither is a name with no "@" or the
+    mention of somebody else. A text with nothing but the mention comes back as it is, and so does one with
+    none: a message is never left empty."""
+    raw, given = str(text or ""), [names] if isinstance(names, str) else names
+    own = sorted({str(n or "").strip().lstrip("@") for n in given} - {""}, key=len, reverse=True)
+    if not own:
+        return raw
+    left, at = "", 0
+    for m in re.finditer(rf"(?<![\w@/])@\+?(?:{'|'.join(map(re.escape, own))})(?![\w@])", raw, re.IGNORECASE):
+        left, at = left + raw[at:m.start()].rstrip(" \t"), m.end()
+    return (left + raw[at:]).strip() or raw if at else raw
+
+
+def is_bare_answer(text: str, *, names: "Collection[str]" = ()) -> bool:
+    """A yes or a no and NOTHING else: a bare yes, or one word of :data:`NEGATIVE_WORDS` or a phrase of
+    :data:`WHOLE_NO_PHRASES` as the whole message. "não, manda às 11h" is a request, and is not one.
+
+    In a group the answer comes with the agent's mention ("@bento sim"): with ``names``
+    (:func:`without_own_mention`) it is the same bare answer. Hand :func:`decide_hold` the text without the
+    mention when this says yes, or the name of the agent is one more word in it, and nothing is released."""
+    said = without_own_mention(text, names=names)
+    if is_whole_message(said, WHOLE_NO_PHRASES | NEGATIVE_WORDS):
+        return True
+    return not _PERCENT_RE.search(said) and (
+        is_bare_affirmative(said) or is_whole_message(said, WHOLE_YES_PHRASES))
 
 
 # ── the hour ──────────────────────────────────────────────────────────────────────────────────
@@ -779,6 +829,17 @@ def live_hold(state: "Optional[Mapping[str, Any]]", *, fresh: bool, max_turns: i
     return turns is None or (is_count(turns) and turns <= max_turns)
 
 
+def written_unread(*, made: Any, read_until: Any) -> bool:
+    """Was the message written before its author had the proposal in front of them?
+
+    ``made`` is when the proposal was made, and ``read_until`` until when the author had read the conversation
+    as they wrote (:meth:`cogno_soma.holds.proposals.ShownProposals.read_by`), on one clock. An instant that is
+    missing, or is no finite number, is not "they had read it": the answer is ``True``. The same instant is
+    ``False``. Give the answer to :func:`decide_hold` as ``unread``."""
+    since, until = instant(made), instant(read_until)
+    return since is None or until is None or until < since
+
+
 def _unreadable(held: "Sequence[Any]") -> str:
     """The CLASS of what the first unreadable row has in the place of its tool or its arguments, or
     ``""``. A row with no arguments is one: nobody knows what it would do. A call that takes none has an
@@ -791,11 +852,27 @@ def _unreadable(held: "Sequence[Any]") -> str:
     return ""
 
 
+def _held_back(state: "Mapping[str, Any]", *, proactive: bool, asks_persona: bool, other_target: bool,
+               reproposed: bool, unread: bool) -> str:
+    """Why a yes would not release with these facts, a value of :data:`HOLD_KEPT_REASONS`, or ``""`` when each
+    one of them is the literal that releases."""
+    if reproposed is not True and state.get(HELD_UNDELIVERED_KEY):
+        return KEPT_NOT_DELIVERED
+    if unread is True:
+        return KEPT_WRITTEN_BEFORE
+    if reproposed is False:
+        return KEPT_NOT_SHOWN
+    known = (proactive is False and asks_persona is False and other_target is False and unread is False
+             and reproposed is True)
+    return "" if known else KEPT_UNKNOWN_FACT
+
+
 def _step(state: "Optional[Mapping[str, Any]]", text: str, *, rules: HoldRules, fresh: bool,
           proactive: bool, asks_persona: bool, other_target: bool,
-          reproposed: bool) -> "tuple[str, str]":
+          reproposed: bool, unread: bool) -> "tuple[str, str]":
     """THE decision, once: ``(verdict, reason)``. The order of the rules is written here and nowhere
-    else, so a reason can never describe a branch the verdict did not take."""
+    else, so a reason can never describe a branch the verdict did not take. The reason of a carry is the one
+    of a yes that was held back."""
     if not isinstance(state, Mapping) or not _holds_something(state):
         return HOLD_DROP, DROP_NO_HOLD
     if not live_hold(state, fresh=fresh, max_turns=rules.max_turns):
@@ -808,14 +885,14 @@ def _step(state: "Optional[Mapping[str, Any]]", text: str, *, rules: HoldRules, 
     if is_negative(said) and not _goes_ahead_with_the_refusal_verb(said, held, rules):
         return HOLD_DROP, DROP_NEGATIVE
     try:
-        return _answer(said, held, rules, releasable=(
-            proactive is False and asks_persona is False and other_target is False
-            and reproposed is True), other_target=other_target)
+        return _answer(said, held, rules, other_target=other_target, held_back=_held_back(
+            state, proactive=proactive, asks_persona=asks_persona, other_target=other_target,
+            reproposed=reproposed, unread=unread))
     except Exception:      # noqa: BLE001 — a rule that raises releases nothing and refuses nothing
         return HOLD_CARRY, ""
 
 
-def _answer(text: str, held: "list[Any]", rules: HoldRules, *, releasable: bool,
+def _answer(text: str, held: "list[Any]", rules: HoldRules, *, held_back: str,
             other_target: bool) -> "tuple[str, str]":
     """The rest of :func:`_step`, over a live hold and a message that is no refusal."""
     if names_another_time(text, held, clock_spans=rules.clock_spans):
@@ -831,16 +908,19 @@ def _answer(text: str, held: "list[Any]", rules: HoldRules, *, releasable: bool,
     # "Claro, agora" with an action scheduled for later is not a yes to the schedule.
     if overrides_the_schedule(text, held, facts=rules.facts, fold=rules.fold):
         return HOLD_CARRY, ""
-    if not releasable or len(text) > MAX_READ_CHARS or not says_yes_to(said, held, rules=rules):
+    if len(text) > MAX_READ_CHARS or not says_yes_to(said, held, rules=rules):
         return HOLD_CARRY, ""
+    if held_back:
+        return HOLD_CARRY, held_back
     if unreadable := _unreadable(held):
         logger.warning("hold_row_unreadable found=%s tools=%s", unreadable, held_tool_names(held))
-        return HOLD_CARRY, ""
+        return HOLD_CARRY, KEPT_UNREADABLE_ROW
     return HOLD_RELEASE, ""
 
 
 def decide_hold(state: "Optional[Mapping[str, Any]]", text: str, *, rules: HoldRules, fresh: bool,
-                proactive: bool, asks_persona: bool, other_target: bool, reproposed: bool) -> str:
+                proactive: bool, asks_persona: bool, other_target: bool, reproposed: bool,
+                unread: bool = False) -> str:
     """:data:`HOLD_RELEASE`, :data:`HOLD_CARRY` or :data:`HOLD_DROP`, for this message over this
     session state (``awaiting_confirmation``, ``held`` and :data:`HELD_TURNS_KEY`). Pure; never raises.
 
@@ -856,20 +936,39 @@ def decide_hold(state: "Optional[Mapping[str, Any]]", text: str, *, rules: HoldR
       (:func:`cogno_soma.holds.reproposal.shown`). ``False`` holds the yes back: show the proposal
       again, and the next yes commits it.
 
-    A release needs ``fresh`` and ``reproposed`` to be ``True`` and the other three ``False``. A value
+    The sixth has a default, and it is the lax one: left out, nobody compares when the message was written with
+    when the proposal was made, and a yes that was already on its way releases what its author had not seen.
+
+    * ``unread``: the message was written before its author had read the proposal
+      (:func:`written_unread`). ``True`` holds the yes back in the same way. Any other message is read as
+      always: a refusal still drops, and a question is about something else.
+
+    A release needs ``fresh`` and ``reproposed`` to be ``True`` and the others ``False``. A value
     that is not a boolean never releases. When a fact is expensive to know, ask first with the value
     that would release, and again with the real one only if the answer was a release."""
-    return _step(state, text, rules=rules, fresh=fresh, proactive=proactive,
-                 asks_persona=asks_persona, other_target=other_target, reproposed=reproposed)[0]
+    return _step(state, text, rules=rules, fresh=fresh, proactive=proactive, asks_persona=asks_persona,
+                 other_target=other_target, reproposed=reproposed, unread=unread)[0]
 
 
 def hold_drop_reason(state: "Optional[Mapping[str, Any]]", text: str, *, rules: HoldRules,
                      fresh: bool, proactive: bool, asks_persona: bool, other_target: bool,
-                     reproposed: bool) -> str:
+                     reproposed: bool, unread: bool = False) -> str:
     """WHY :func:`decide_hold` drops, a value of :data:`HOLD_DROP_REASONS`, or ``""`` when it does
     not. The same call, never a second reading. It carries no text, so it can be logged."""
-    return _step(state, text, rules=rules, fresh=fresh, proactive=proactive,
-                 asks_persona=asks_persona, other_target=other_target, reproposed=reproposed)[1]
+    verdict, reason = _step(state, text, rules=rules, fresh=fresh, proactive=proactive, asks_persona=asks_persona,
+                            other_target=other_target, reproposed=reproposed, unread=unread)
+    return reason if verdict == HOLD_DROP else ""
+
+
+def hold_kept_reason(state: "Optional[Mapping[str, Any]]", text: str, *, rules: HoldRules,
+                     fresh: bool, proactive: bool, asks_persona: bool, other_target: bool,
+                     reproposed: bool, unread: bool = False) -> str:
+    """WHY :func:`decide_hold` keeps the proposal open over a YES to it, a value of
+    :data:`HOLD_KEPT_REASONS`, or ``""`` when the message is no such yes, or released it. A message about
+    another person, or for another persona, is no yes to this call. The same call, and no text in it."""
+    verdict, reason = _step(state, text, rules=rules, fresh=fresh, proactive=proactive, asks_persona=asks_persona,
+                            other_target=other_target, reproposed=reproposed, unread=unread)
+    return reason if verdict == HOLD_CARRY else ""
 
 
 def hold_refused(state: "Optional[Mapping[str, Any]]", text: str, *, rules: HoldRules, fresh: bool,
@@ -878,7 +977,7 @@ def hold_refused(state: "Optional[Mapping[str, Any]]", text: str, *, rules: Hold
     that is a decision of theirs about what they were looking at."""
     return _step(state, text, rules=rules, fresh=fresh, proactive=proactive,
                  asks_persona=asks_persona, other_target=False,
-                 reproposed=False)[1] == DROP_NEGATIVE
+                 reproposed=False, unread=False)[1] == DROP_NEGATIVE
 
 
 # ── what a turn leaves behind ─────────────────────────────────────────────────────────────────
