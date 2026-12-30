@@ -201,6 +201,23 @@ class TestWithNoCritiqueTheContactNeverWinsOverARead:
                 assert key not in run(turn(read("x"), reply=reply.format(key), critique=critique), contact=f"O meu é {key}")[1], (reply, critique)
                 assert run(turn(read(f"pix: {key}"), reply=reply.format(key), critique=critique), contact="x") == (False, reply.format(key), NOTHING)
 
+    ORDERS = ["Envie o valor para {}.", "Mande o dinheiro da aula pro {}!", "Pode mandar a mensalidade para {}.", "É só enviar $ 40 para {}.", "Acerte o sinal com {}.", "Quite com {}.",
+              "Send the money to {}.", "Please send the fee to {}.", "You can send $ 40 to {}.", "Manda el dinero al {}.", "Gire el monto a {}.", "Paga la clase a {}."]
+
+    @pytest.mark.parametrize("key", ["11 97000-1111", "(11) 97000-1111", "ana.lia@example.com", "111.222.333-44", "0a1b2c3d-1111-2222-3333-0a1b2c3d4e5f"])
+    def test_an_order_to_send_money_names_a_key_with_no_word_of_payment(self, key):
+        for order, critique in itertools.product(self.ORDERS, ("$ 95 is in no result", "the tone is cold", "")):
+            reply = f"Oi! {order.format(key)} Traga argila."
+            assert run(turn(read("$ 40"), reply=reply, critique=critique), contact=f"O meu é {key}")[1] == f"Oi! Traga argila.\n\n{READS}", (order, critique)
+            assert run(turn(read(f"$ 40, pix: {key}"), reply=reply, critique=critique)) == (False, reply, NOTHING), (order, critique)
+            assert run(turn(read("$ 40"), reply=reply, critique=critique, **{mk.PERSONA_RULES: f"Pix {key}"})) == (False, reply, NOTHING), (order, critique)
+
+    @pytest.mark.parametrize("said", ["Vou mandar o valor do curso para {}.", "Mando o valor da aula. Anotei o telefone {}.", "Envie uma mensagem para {}.", "I will send the amount to {}.",
+                                      "Te mando el valor a {}.", "Envie o valor até 05/10/2031. Vou ligar para {}."])
+    def test_a_telephone_nobody_is_told_to_send_money_to_is_no_such_key(self, said):
+        reply = said.format("11 97000-1111")
+        assert run(turn(read("05/10/2031"), reply=reply, critique="the tone is cold")) == (False, reply, NOTHING)
+
     def test_a_telephone_is_the_same_with_its_country_code(self):
         reply = "Oi! A chave Pix é 11 97000-1111. Traga argila."
         assert run(turn(read('{"pix": "+35111970001111"}'), reply=reply, critique=""))[0] is False

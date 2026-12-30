@@ -484,6 +484,17 @@ _A_KEY = re.compile(
     r"(?<![\w-])(?<![$€])(?<![$€]\s)(?:[0-9a-f]{8}(?:-?[0-9a-f]{4}){3}-?[0-9a-f]{12}|[a-z]{2}\d{2}(?:[^\S\n]?[a-z\d]{4}){3,7}(?:[^\S\n]?[a-z\d]{1,3})?|"
     r"\+?\(?\d(?:(?:[()/-]|\.(?!\s)|[^\S\n]){0,2}\d){4,24})(?![\w-])", re.IGNORECASE)
 
+# …and an order to send money, with the rest of its sentence, where a key may be: "Envie o valor para 11 9…", "You can send the fee
+# to ana@…", "Paga la clase a …". "Vou mandar o valor para …" and "I will send it to …" tell nobody to. Without accents.
+_SEND = (r"(?:\b(?:envi[ae]|mand[ae]|remeta|passe|faca|efetue|realize|acerte|haga|haz|gir[ae]|pase)|"
+         r"(?:(?:^|[.!?:;,\n)][^\S\n]{0,3})|\b(?:pode[sm]?|puede[sn]?|e so|es solo|solo|basta|deve|debe[sn]?|precisa|favor|favor de|and|"
+         r"please|just|you (?:can|may|must|should|need to|have to))\s)(?:enviar|mandar|passar|fazer|efetuar|realizar|acertar|hacer|girar|"
+         r"send|make|transfer))\s")
+_THE_MONEY = (r"(?:\b(?:valor|dinheiro|quantia|sinal|parcela|mensalidade|taxa|reais|money|amount|fee|dollars|dinero|monto|importe|cuota|"
+              r"sena|pesos|dolares|euros)\b|[$€£])")
+_SENDS_MONEY = re.compile(
+    rf"(?:{_SEND}[^.!?,;\n]{{0,20}}?{_THE_MONEY}|\b(?:paga|quite|quitar|abon(?:e|a|ar))\s)((?:[^.!?,;\n]|[.,](?=\w)){{0,100}})")
+
 # A telephone as one is written, and no date and no amount: eight digits or more, the last four or more together.
 _A_TELEPHONE = re.compile(r"\+?(?=(?:\D{0,2}\d){8,15}$)[\d() -]*\d{3,5}[ -]?\d{4}")
 # "$ 60-80": two prices, and no date.
@@ -515,6 +526,14 @@ def _is_one_thing(written: str, reader: ValueReader) -> bool:
         return len(written) >= 10
     return _AN_AMOUNT.fullmatch(written) is None and (
         _A_TELEPHONE.fullmatch(written) is not None or not re.sub(r"\s", "", written).isdigit())
+
+
+def _pays(reply: str, reader: ValueReader) -> bool:
+    """Does any sentence of ``reply`` speak of a payment, or tell somebody to send money to a key? "Use 11 97000-1111. É a nossa chave
+    Pix." does."""
+    said = plain(reply)
+    return _A_PAYMENT.search(said) is not None or any(
+        "@" in order[1] or any(_is_one_thing(one, reader) for one in _A_KEY.findall(order[1])) for order in _SENDS_MONEY.finditer(said))
 
 
 def _whole_things(text: str, reader: ValueReader) -> "set[str]":
@@ -820,7 +839,7 @@ def _weigh(reply: str, texts: "list[str]", *, cited: "_Cited | _CitedElsewhere",
     say something else without those. ``only_if_named``: nothing goes unless the critique itself names something that goes.
     The links and the payment keys no source has are contested whatever it names, but not on their own."""
     listed = [[(key, known.says("", key, bare=False)) for key in reader.grammar.value_keys(_written(text))] for text in texts]
-    pays = _A_PAYMENT.search(plain(reply)) is not None       # "Use 11 97000-1111. É a nossa chave Pix."
+    pays = _pays(reply, reader)
     totals = _Totals(listed, reader.grammar.value_keys(_written(evidence)), known.times(), reader)
 
     def contested(at: int, named: bool = False) -> bool:

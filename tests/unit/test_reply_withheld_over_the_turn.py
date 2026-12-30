@@ -71,6 +71,13 @@ def test_a_price_refused_in_a_pass_that_was_discarded_does_not_go_out_in_the_tex
                                                  contact="", action_asked=False) == (before, TRUE)
 
 
+@pytest.mark.parametrize("order", ["Envie o valor para {}.", "Send the fee to {}.", "Manda el dinero al {}."])
+def test_the_key_of_an_order_to_send_money_goes_with_what_the_judge_refused(order):
+    sent, refused = order.format("11 97000-1111"), a_pass("", attempt(REFUSED))
+    assert after(a_pass(f"{TRUE} {PRICE} {sent}"), refused) == TRUE
+    assert after(a_pass(f"{TRUE} {PRICE} {sent}", calls=[read("pix: 11 97000-1111")]), refused) == f"{TRUE} {sent}\n\n{NOTE}"
+
+
 def test_a_pass_that_died_is_heard_too_and_the_order_of_the_passes_says_nothing():
     died = a_pass("", attempt(REFUSED), draft="It is $ 45.")
     died.superego_result = None

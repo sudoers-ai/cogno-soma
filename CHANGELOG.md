@@ -224,10 +224,12 @@
 ### Changed
 
 - **`cogno_soma.holds` and `cogno_soma.reply`, for a host that already imports them.** Everything added to
-  them above does nothing until it is given its facts, and three answers changed:
+  them above does nothing until it is given its facts, and these answers changed:
   - `reply.withheld.withhold_rejected_claims` finds a telephone, a document or a key that the critique cites
     however either one spaces it. A reply that said one the judge refused kept it, and loses it now. Each ends
     where its sentence or its line does: a number that starts the next one is no more taken for its last digits.
+  - `reply.withheld` reads an order to send money as a payment ("Envie o valor para 11 9…", "Send the fee to ana@…"),
+    in Portuguese, English and Spanish. The key in it needs a source; it went out when the critique cited another value.
   - `reply.cuts.without_numbering` takes out only the numbers that count the items, one after the other. In
     "1. A aula custa 45. 2. O kit custa 90." the 45 is a value, and stays.
   - `reply.dictated` reads more titles with a dot ("Exma.", "Ilmo.", "Sta.", "Profs.", "Adv."): none of them
