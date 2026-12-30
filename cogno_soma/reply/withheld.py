@@ -10,7 +10,8 @@ something could not be confirmed.
   duas da tarde" its 14h and "sexta" its Friday (``_in_digits``). A number the critique cites is
   contested under any unit, and a NAME it cites is contested when nothing the turn has says it.
 * **A number confirms only a number of its kind.** The 10 of "5/10", of "10:00", of "10 days" or of
-  "room 10" does not make a price of $ 10 true.
+  "room 10" does not make a price of $ 10 true. A day, an hour, a telephone and a random key are ONE thing: the 7 of "7/8" is no
+  "7 places left", and "dia 20" is held by a day and never by "20 places". The 9 of "das 9 às 18h" is held by the 09:00 of a read.
 * **The critique is read for its set of values, never for its meaning.** Telling an endorsement
   from an objection is not something a deterministic rule reads safely. A value the critique cites
   and a read holds STAYS, whatever the critique says about it.
@@ -82,7 +83,7 @@ from cogno_anima.verdict import VERDICT_BOOLEAN
 
 from cogno_soma.blocks.split import context_text
 from cogno_soma.pipeline import LEDGER_REPAIRS, LEDGER_VERDICT_READ
-from cogno_soma.reply._in_digits import (announced_prices, day_names, days_of, hours_meant,
+from cogno_soma.reply._in_digits import (A_TIME_FIELD, announced_prices, day_names, days_of, hours_meant,
                                          in_digits, visible, without_other_kinds)
 from cogno_soma.reply._name_words import NOT_A_NAME
 from cogno_soma.reply._passages import ABBREVIATIONS, passages, plain, without_numbering
@@ -505,6 +506,23 @@ _AN_AMOUNT = re.compile(r"\d+(?:[.,]\d+)?|\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d{1,3}(?
 # A day of the month on its own: "dia 23", "day 23", "the 23rd". The 3 of "15 days\n3 months" is none.
 _A_DAY = re.compile(r"(?<!\d[^\S\n])\b(?:dias?|d[ií]as?|days?)[^\S\n]+(\d{1,2})(?![\d%/:-]|[.,]\d)|"
                     r"(?<![\d.,/])(\d{1,2})(?:st|nd|rd|th)\b", re.IGNORECASE)
+# ...as a field says it, and an hour: ``"day": 23``, ``due_day=23``, ``"hour": 9``. ``"days": 23`` is a length of time.
+_A_DAY_FIELD, _AN_HOUR_FIELD = (re.compile(rf"(?:{name})[\"']?\s*[:=]\s*[\"']?(\d{{1,2}})(?![\d%/:-]|[.,]\d)", re.IGNORECASE)
+                                for name in ("dia|d[ií]a|day", "hora|hour"))
+# ...and in a row: each one of "dias 5, 6 e 7" and of ``"days": [5, 6, 7]``, and the 5 of "de 5 a 10/5".
+_COUNTS_NOTHING = r"(?![\d%/:]|[.,]\d|[^\S\n]+(?:[^\W\d_]{3,}s|people)\b)"                   # "das 9 às 18h", and not "9 turmas"
+_NTH = rf"(?:0?[1-9]|[12]\d|3[01]){_COUNTS_NOTHING}"
+_AND_ON = r"(?:[^\S\n]*(?:,|[-–])[^\S\n]*|[^\S\n]+(?:e|y|and|ao?|al|to|às|as|at[eé]|hasta)[^\S\n]+)"
+_DAYS_IN_A_ROW = re.compile(
+    rf"\b(?:dias|d[ií]as|days)(?:[^\S\n]+{_NTH}(?:{_AND_ON}{_NTH}){{1,12}}|[\"']?\s*[:=]\s*\[[\d\s,\"']{{1,200}}\])|"
+    rf"\b(?:de|do|del|desde|from|between|entre|the)[^\S\n]+{_NTH}(?={_AND_ON}\d{{1,2}}/\d{{1,2}}(?![\d/]))", re.IGNORECASE)
+# An hour with nothing written on it: the 9 of "das 9 às 18h" and of "a turma das 9", both of "from 9 to 5". "Até 18-10" is a day.
+_AN_HOUR = rf"(?:[01]?\d|2[0-4]){_COUNTS_NOTHING}(?!-\d{{1,2}}(?!\d|[^\S\n]?h|:))"
+_HOURS_ALONE = re.compile(
+    rf"\b(?:d?as|de|desde|entre|at[eé]|from|between|until|till|after|before|by|hasta)[^\S\n]+{_AN_HOUR}(?:{_AND_ON}{_AN_HOUR}){{0,3}}", re.IGNORECASE)
+# "08-03", which no grammar reads: a day and its month, and not "2-3 alunos".
+_A_DAY_AND_MONTH = re.compile(rf"(?<![\d.,:/-])(\d{{1,2}})-(\d{{1,2}})(?!-){_COUNTS_NOTHING}")
+_DIGITS = re.compile(r"\d+")
 
 
 def _of_a_name(field: str) -> "list[str]":
@@ -553,7 +571,8 @@ def _joined(text: str, reader: ValueReader) -> "set[str]":
 
 
 def _days_said(text: str) -> "set[int]":
-    return {int(day or nth) for day, nth in _A_DAY.findall(text)}
+    return {int(day or nth) for day, nth in _A_DAY.findall(text)}.union(
+        map(int, _A_DAY_FIELD.findall(text)), *(map(int, _DIGITS.findall(row[0])) for row in _DAYS_IN_A_ROW.finditer(text)))
 
 
 def _with_no_pieces(text: str, reader: ValueReader) -> str:
@@ -614,16 +633,48 @@ class _Read:
         return out
 
 
+class _OneThing:
+    """What a text writes with digits and is ONE thing: the telephones, the documents and the keys, the digits written together that
+    say nothing by pieces ("2031-000123"), and the days of the month."""
+
+    def __init__(self, written: str, keys: "Iterable[ValueKey]", reader: ValueReader) -> None:
+        self._reader, self._long, self._joined = reader, _whole_things(written, reader), _joined(written, reader)
+        self._month_days = _days_said(written) | {int(str(key[1])) for key in keys if key[0] == "date"}
+
+    def any_in(self, written: str) -> bool:
+        """Does ``written`` have one of them, spaced as it may be?"""
+        return (any(_is_one_of(_payment_key(one), self._long) for one in _A_KEY.findall(written))
+                or not self._joined.isdisjoint(_joined(written, self._reader))
+                or not self._month_days.isdisjoint(_days_said(written)))
+
+
 class _Known(_Read):
     """What the turn has to say a value is true: the reads, what the application declared, and, with
-    no critique, what the contact ``gave`` that no read speaks against."""
+    no critique, what the contact ``gave`` that no read speaks against. ``also``: more texts that hold a value, and that the
+    application did not declare.
 
-    def __init__(self, texts: "Sequence[tuple[str, bool]]", reader: ValueReader, *,
+    No piece of a date, of an hour, of a telephone, of a document or of a random key holds a number here. A day or an hour holds the
+    number that its sentence has as one (:meth:`without_what_it_holds`)."""
+
+    def __init__(self, texts: "Sequence[tuple[str, bool]]", reader: ValueReader, *, also: "Sequence[tuple[str, bool]]" = (),
                  gave: "Sequence[str]" = (), evidence: str = "") -> None:
-        super().__init__(texts, reader, twelve=False)
-        self.numbers |= _day_and_hour(self.keys)
-        self._declares_a_price = any(key[0] == "money" for source in self._sources[1:] for key in source.keys)
+        super().__init__([*texts, *also], reader, twelve=False)
+        self._declares_a_price = any(key[0] == "money" for source in self._sources[1:len(texts)] for key in source.keys)
         self._holds_keys({_payment_key(key) for text, _ in self._written for key in _A_KEY.findall(text)})
+        whole = [(_with_no_pieces(_DAYS_IN_A_ROW.sub(" ", A_TIME_FIELD.sub(" ", text)), reader), machine) for text, machine in self._written]
+        self._sources = [reader.source_from_text("text", text, machine=False) for text, _ in self._written] + [
+            reader.source_from_text("text", text, machine=machine) for text, machine in whole]
+        numbers = [counted | amounts for counted, amounts, _ in (_amounts_of(text, reader) for text, _ in whole)]
+        self._declared = set().union(*numbers[1:len(texts)])             # neither what was read nor ``also``
+        dates = [key for key in self.keys if key[0] == "date"]
+        self.numbers = self._declared.union(*(some for some, (_, machine) in zip(numbers, whole) if machine),
+                                            {Decimal(int(str(key[3]))) for key in dates if key[3] is not None})        # "em 2031"
+        hours = {int(str(key[1])) for key in self.keys if key[0] == "time" and not key[2]}.union(
+            *(map(int, _AN_HOUR_FIELD.findall(text)) for text, _ in self._written))
+        self.hours = hours | {hour % 12 for hour in hours}
+        self.dates = {(int(str(key[1])), int(str(key[2]))) for key in dates}
+        self.month_days = {day for day, _ in self.dates}.union(*(_days_said(text) for text, _ in self._written))
+        self.joined = set().union(*(_joined(text, reader) for text, _ in self._written))
         self._their_telephones: "set[str]" = set()
         self.mail_given: "set[str]" = set()
         self._gave: "Optional[_Read]" = None
@@ -657,7 +708,11 @@ class _Known(_Read):
 
     def without_what_it_holds(self, written: str) -> str:
         """``written`` without what is one thing in it and is held whole: its pieces are no values."""
-        return written
+        written = _JOINED.sub(lambda one: " " if one[0] in self.joined else one[0], written)
+        written = _A_DAY_AND_MONTH.sub(lambda one: " " if (int(one[1]), int(one[2])) in self.dates else one[0], written)
+        for row, held in ((_DAYS_IN_A_ROW, self.month_days), (_HOURS_ALONE, self.hours)):
+            written = row.sub(lambda some: _DIGITS.sub(lambda one: " " if int(one[0]) in held else one[0], some[0]), written)
+        return _A_DAY.sub(lambda day: " " if int(day[1] or day[2]) in self.month_days else day[0], written)
 
     def is_their_telephone(self, written: str) -> bool:
         """The contact's own, as they gave it. Whatever a read has, it is no amount that speaks against it."""
@@ -675,8 +730,8 @@ class _Known(_Read):
 
     def says(self, literal: str, key: ValueKey, *, bare: bool,
              meant: "Callable[[int], tuple[int, ...]]" = hours_meant("")) -> bool:
-        """``bare``: the value is a number that does not say of what ("on the 5th"), and a number of
-        any kind will do. A price is held by an amount, and never by a day or an hour. An hour is held by
+        """``bare``: the value is a number that does not say of what ("7 vagas"), and an amount or a count of
+        anything will do. A price is held by an amount, and never by a count. An hour is held by
         one its sentence may mean (:func:`~cogno_soma.reply._in_digits.hours_meant`)."""
         if bare and _numbers([key]) & self.numbers:
             return True
@@ -691,23 +746,13 @@ class _Known(_Read):
 
 
 class _KnownToTheTurn(_Known):
-    """What may hold a value refused in ANOTHER text. No piece of a date, of an hour, of a telephone or of a document holds
-    one here.
+    """What may hold a value refused in ANOTHER text.
 
-    ``also`` is what the judge that approved this text had in front of it, and ``""`` when none did. It holds a value and it is
+    ``shown_too`` is what the judge that approved this text had in front of it, and ``""`` when none did. It holds a value and it is
     no read: a total does not add it up. What the contact wrote (``said``) is no source of a key money is sent to."""
 
-    def __init__(self, texts: "Sequence[tuple[str, bool]]", reader: ValueReader, *, also: str, said: str) -> None:
-        super().__init__([*texts, (also, True)], reader)
-        whole = [(_with_no_pieces(text, reader), machine) for text, machine in self._written]
-        self._sources = [reader.source_from_text("text", text, machine=False) for text, _ in self._written] + [
-            reader.source_from_text("text", text, machine=machine) for text, machine in whole]
-        numbers = [counted | amounts for counted, amounts, _ in (_amounts_of(text, reader) for text, _ in whole)]
-        self.numbers = set().union(*numbers)
-        self._declared = set().union(*numbers[1:-1])                     # neither what was read nor ``also``
-        self.joined = set().union(*(_joined(text, reader) for text, _ in self._written))
-        self.month_days = {int(str(key[1])) for key in self.keys if key[0] == "date"}.union(
-            *(_days_said(text) for text, _ in self._written))
+    def __init__(self, texts: "Sequence[tuple[str, bool]]", reader: ValueReader, *, shown_too: str, said: str) -> None:
+        super().__init__(texts, reader, also=[(shown_too, True)])
         theirs = {_payment_key(key) for key in _A_KEY.findall(_written(said))}
         read, shown = ({_payment_key(key) for text, _ in part for key in _A_KEY.findall(text)}
                        for part in (self._written[:-1], self._written[-1:]))
@@ -723,10 +768,6 @@ class _KnownToTheTurn(_Known):
         """A number written with no unit says none, "It costs 45." too, so any number the application declared holds it."""
         return literal.isdigit() and bool(_numbers([key]) & self._declared) or super().says(literal, key, bare=bare, meant=meant)
 
-    def without_what_it_holds(self, written: str) -> str:
-        written = _JOINED.sub(lambda one: " " if one[0] in self.joined else one[0], written)
-        return _A_DAY.sub(lambda day: " " if int(day[1] or day[2]) in self.month_days else day[0], written)
-
 
 class _Cited(_Read):
     """What the critique cites. With no critique, everything."""
@@ -734,7 +775,7 @@ class _Cited(_Read):
     def __init__(self, critique: "Optional[str]", reader: ValueReader) -> None:
         super().__init__([(critique or "", True)], reader)
         self.everything = critique is None
-        self.whole = _whole_things(self._written[0][0], reader)
+        self._whole = _OneThing(self._written[0][0], self.keys, reader)
         said = _prose(critique or "")
         self.hosts = {_host(address) for address in self.addresses}
         self.named = _capitals(said)
@@ -747,8 +788,8 @@ class _Cited(_Read):
                 or bool(_numbers([key]) & self.numbers))
 
     def names_whole(self, written: str) -> bool:
-        """Does ``written`` have a telephone, a document or a key that the critique names, spaced as it may be?"""
-        return bool(self.whole) and any(_is_one_of(_payment_key(one), self.whole) for one in _A_KEY.findall(written))
+        """Does ``written`` have, whole, something that is one thing and that the critique names?"""
+        return self._whole.any_in(written)
 
     def an_address(self, address: str) -> bool:
         return self.everything or _host(address) in self.hosts
@@ -768,8 +809,7 @@ class _CitedElsewhere:
         self._reader, self._approved = reader, approved
         self._stated = reader.source_from_text("text", _PRICES_JOINED.sub(r"\1\2 \1\3", written), machine=False)
         self._addresses = _addresses("\n".join(critiques))
-        self._whole, self._joined = _whole_things(written, reader), _joined(written, reader)
-        self._month_days = _days_said(written) | {int(str(key[1])) for key in self._stated.keys if key[0] == "date"}
+        self._whole = _OneThing(written, self._stated.keys, reader)
         _, self._amounts, self._alone = _amounts_of(_with_no_pieces(written, reader), reader)
 
     def says(self, literal: str, key: ValueKey) -> bool:
@@ -783,10 +823,8 @@ class _CitedElsewhere:
         return hour is not None and not self._approved and bool({Decimal(int(str(hour))), Decimal(int(str(hour)) % 12)} & self._alone)
 
     def names_whole(self, written: str) -> bool:
-        """Does ``written`` have, whole, a telephone, a document, a key, a protocol or a day of the month that is cited?"""
-        return (any(_is_one_of(_payment_key(one), self._whole) for one in _A_KEY.findall(written))
-                or not self._joined.isdisjoint(_joined(written, self._reader))
-                or not self._month_days.isdisjoint(_days_said(written)))
+        """Does ``written`` have, whole, something that is one thing and that the critique names?"""
+        return self._whole.any_in(written)
 
     def an_address(self, address: str) -> bool:
         return address in self._addresses
@@ -900,8 +938,7 @@ def _screen(reply: str, critique: "Optional[str]", evidence: str,
     """``(what is left of the reply, how many passages the check withheld)``. With no critique,
     every value is contested."""
     cited = _Cited(critique, reader)
-    known = _Known([(evidence, True), *declared, *((name, False) for name in known_names)], reader,
-                   gave=gave, evidence=evidence)
+    known = _Known([(evidence, True), *declared], reader, also=[(name, False) for name in known_names], gave=gave, evidence=evidence)
     known.addresses |= links
     names = _names(cited, known, reply, [critique or "", evidence, *(text for text, _ in declared)])
     parts = passages(reply)                    # what stays keeps the white space after it
@@ -1109,7 +1146,7 @@ def withhold_what_another_pass_refused(ctx: Any, passes: "Sequence[Any]", spec: 
             raise _TooLong
         declared = [(scan.take(text, reader.limits.source)[0], machine) for _, text, machine
                     in declared_texts(ctx, contact="", reader=reader)]
-        known = _KnownToTheTurn([(evidence, True), *declared], reader, also=also, said=contact)
+        known = _KnownToTheTurn([(evidence, True), *declared], reader, shown_too=also, said=contact)
         known.addresses |= spec.links_of_the_context(meta, critiques)
         pieces = whose_words(reply, voiced(ctx))
         hers = [at for at, (_, _, is_hers) in enumerate(pieces) if is_hers]

@@ -381,6 +381,8 @@ _PART = (rf"\b(?:(?:dia|d[ií]a|day|data|date|fecha){_SAYS}(?:0?[1-9]|[12]\d|3[0
          rf"|(?:hora|hour){_SAYS}(?:[01]?\d|2[0-4])|(?:minuto|minute){_SAYS}[0-5]?\d"
          rf"|(?:ano|a[nñ]o|year){_SAYS}\d{{4}})(?:[/-]\d{{1,4}}){{0,6}}(?![\d%]|[.,/-]\d)")
 _A_RATE = r"(?<!por )(?<!per )(?<!cada )(?<!each )(?<!/)"
+#: A field that is a part of a date or of an hour on its own: ``"hour": 8``, ``"day": 20``, ``month=10``.
+A_TIME_FIELD = re.compile(_A_RATE + _PART, re.IGNORECASE)
 # "10/mai", "10 a 12 de maio", "10-12/5", "May 9, 10 and 11", "sexta, 10", "el 10", "10-5", "10/2031", "2031-10".
 _SHORT_MONTH = (rf"(?:{_MONTH}|(?:jan|fev|feb|mar|abr|apr|mai|jun|jul|ago|aug|set|sept?|out|oct|nov|dez|dec|ene|dic)\b\.?)")
 _MORE_DAYS = rf"(?:\s*(?:,|[-–]|\b(?:e|y|and|ao?|al|to|at[eé])\b)\s*{_A_DAY}(?![%:h]|[.,]\d))"

@@ -304,6 +304,44 @@ class TestANumberConfirmsOnlyANumberOfItsKind:
         reply = f"Oi! A turma fica {claim}. Traga argila."
         assert run(turn(read(found), reply=reply, critique="12, 5, 14:30 and 10 are wrong")) == (False, reply, NOTHING)
 
+    @pytest.mark.parametrize("found", ["07/08", "2031-08-07", "5/7/2031", "7-10", "às 7:00", "às 14:07", "dias 6, 7 e 8", "de 7 a 12/5", '{"month": 7}', '{"day": 7, "hour": 7, "minute": 7}',
+                                       "555-123-0007", "111.222.007-44", 'id="kb:9f1c2b3a-0007-4d5e-8f90-abcdef123456"'])
+    def test_nor_is_a_piece_of_a_day_of_an_hour_or_of_a_key_a_count(self, found):
+        for claim in ("Restam 7 vagas.", "Fica na sala 7.", "Restam 7.", "There are seven places left.", "Quedan siete plazas.", "São 7-8 alunos."):
+            for critique in ("7 is in no result", ""):
+                ctx = turn(read(found), reply=f"Oi! {claim} Traga argila.", critique=critique)
+                assert run(ctx)[1] == f"Oi! Traga argila.\n\n{READS}", (claim, critique)
+
+    @pytest.mark.parametrize("claim,found", [
+        ("nos dias 5, 6 e 7", "5/8, 6/8 e 7/8"), ("on days 5, 6 and 7", "2031-08-05, 2031-08-06, 2031-08-07"), ("nos dias 5, 6 e 7", '{"days": [5, 6, 7]}'), ("nos dias 5, 6 e 7", '{"dias":["5","6","7"]}'), ("de 5 a 10 de agosto", "2031-08-05 a 2031-08-10"),
+        ("das 9 às 18h", "09:00-18:00"), ("entre 9 e 18h", '{"open": "09:00", "close": "18:00"}'), ("from 9 to 5", "09:00-17:00"), ("das 9, na sala do fundo", "9:00"),
+        ("das 9 às 12h", '{"hour": 9, "until": "12h"}'), ("em 2031", "5/8/2031"), ("no dia 20", '{"day": 20}'), ("em 08-03", "8/3/2031"), ("on the 5th", "2031-08-05")])
+    def test_a_number_its_sentence_has_as_a_day_or_an_hour_is_held_by_one(self, claim, found):
+        reply = f"Oi! A turma é {claim}. Traga argila."
+        for critique in (f"{claim} is in no result", ""):
+            assert run(turn(read(found), reply=reply, critique=critique)) == (False, reply, NOTHING), critique
+
+    @pytest.mark.parametrize("found", ["20 vagas", "$ 20", "às 20h", "sala 20", "20%", "20 dias"])
+    def test_a_day_the_judge_refused_is_held_by_a_day(self, found):
+        for claim, cited in (("no dia 20", "20/9"), ("on the 20th", "day 20"), ("el día 20", "día 20"), ("em 20-09", "20-09")):
+            ctx = turn(read(found), reply=f"Oi! A turma é {claim}. Traga argila.", critique=f"{cited} is in no result")
+            assert run(ctx)[1] == f"Oi! Traga argila.\n\n{READS}", claim
+
+    @pytest.mark.parametrize("claim", ["até 18-10", "de 9-10", "from 18-10 on", "das 9-18h"])
+    def test_a_day_written_with_a_dash_is_no_hour(self, claim):
+        ctx = turn(read("09:00-18:00"), reply=f"Oi! A turma é {claim}. Traga argila.", critique=f"{claim} is in no result")
+        assert run(ctx)[0] is (claim != "das 9-18h")
+
+    def test_the_digits_of_a_random_id_are_no_price(self):
+        for price in ("$ 90", "$ 1111", "$ 5"):
+            ctx = turn(read('<excerpt id="kb:9f1c2b3a-1111-4d5e-8f90-abcdef123456.1">A turma</excerpt>'), reply=f"Oi! A aula custa {price}.", critique=f"{price}?")
+            assert run(ctx)[1] == f"Oi!\n\n{READS}", price
+
+    def test_a_number_the_application_declared_holds_one_with_no_unit(self):
+        for rules, stays in (("A turma fica na sala 95.", True), ("A turma é em 9/5.", False)):
+            ctx = turn(read("x"), reply="Oi! Fica na sala 95.", critique="95 is in no result", **{mk.PERSONA_RULES: rules})
+            assert run(ctx)[0] is not stays
+
     def test_the_critique_contests_a_number_of_any_kind(self):
         for critique in ("10/5 is not the day", "room 10 is not there", "10 de outubro?"):
             ctx = turn(read("x"), reply="Hi! It is $ 10.", critique=critique)
@@ -496,8 +534,9 @@ def test_what_the_turn_has_to_say_of_a_value():
     says = [known.says(literal, key, bare=bare) for literal, key, bare in [
         ("2:30", ("time", 2, 30), False), ("2:00", ("time", 2, 0), False), ("3:30", ("time", 3, 30), False),
         ("80", ("money", Decimal(80)), False), ("30", ("unit", Decimal(30), "d"), False),
-        ("30", ("money", Decimal(30)), True), ("31", ("money", Decimal(31)), True)]]
-    assert says == [True, False, False, True, False, True, False]
+        ("80", ("money", Decimal(80)), True), ("2031", ("money", Decimal(2031)), True),
+        ("30", ("money", Decimal(30)), True), ("5", ("money", Decimal(5)), True), ("31", ("money", Decimal(31)), True)]]
+    assert says == [True, False, False, True, False, True, True, False, False, False]
 
 
 @pytest.mark.parametrize("ledger", [{"x": 1}, "x", 3, [], [3], None], ids=str)

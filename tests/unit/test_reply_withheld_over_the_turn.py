@@ -252,11 +252,20 @@ def test_CONTROL_what_was_read_stays_in_whatever_form_each_one_writes_it(says, f
 
 
 @pytest.mark.parametrize("found", ["our key: 45.123.456/0001-95", "call (45) 900" "00-1111", "call 11 900" "45-0045", "number 2031-000045",
-                                   "open on 4/5 at 10:45", "the 45th edition"])
+                                   "open on 4/5 at 10:45", "the 45th edition", '{"hour": 4, "minute": 45}'])
 def test_a_read_that_only_has_the_digits_of_another_thing_holds_no_amount(found):
     """The document, the telephone and the day of somebody else have a "45" in them."""
     for says, critique in ((PRICE, REFUSED), ("The class is 45.", "Nothing read says 45.")):
         assert after(a_pass(f"{TRUE} {says}"), a_pass("", attempt(critique), calls=(read(found),))) == f"{TRUE}\n\n{NOTE}"
+
+
+def test_the_days_and_the_hour_of_a_read_are_no_price_and_no_count():
+    for found, critique, says in (("nos dias 13, 14 e 15", "Nothing read says 15.", "We have 15 students."), ("dias 13, 14 e 15", "$ 15 is in no read.", "It is $ 15."),
+                                  ("it opens at 15h30", "Nothing read says 15.", "We have 15 students.")):
+        assert after(a_pass(f"{TRUE} {says}"), a_pass("", attempt(critique), calls=(read(found),))) == f"{TRUE}\n\n{NOTE}", found
+    for says, stays in (("nos dias 14 e 15", True), ("nos dias 14 e 16", False)):
+        kept = after(a_pass(f"{TRUE} A prova é {says}."), a_pass("", attempt("days 14, 15 and 16 are in no read"), calls=(read("14/8, 15/8"),)))
+        assert kept == (f"{TRUE} A prova é {says}." if stays else f"{TRUE}\n\n{NOTE}")
 
 
 def test_a_key_the_judge_refused_is_not_the_one_of_another_company():
