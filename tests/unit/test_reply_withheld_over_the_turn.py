@@ -351,6 +351,9 @@ def test_a_link_only_your_context_has_stays_when_you_say_so_and_no_address_was_r
         assert after(a_pass(says, **where), a_pass("", attempt(refused)), use=use) == reads
         ctx = turn(reply=says, critique=refused, **where)
         assert wh.withhold_rejected_claims(ctx, use, already_replaced=False, contact="") and ctx.superego_result.response == reads
+    left_out = turn(reply=says, critique=REFUSED, **context)
+    assert wh.withhold_rejected_claims(left_out, spec(), already_replaced=False, contact="") and left_out.superego_result.response == TRUE
+    assert after(a_pass(says, **context), a_pass("", attempt(REFUSED)), use=spec()) == TRUE
     nobody_said = turn(reply=says, critique=None, **context)
     assert wh.withhold_rejected_claims(nobody_said, spec(trust_context_links=True), already_replaced=False, contact="")
     assert nobody_said.superego_result.response == TRUE, "nobody can say what was refused"

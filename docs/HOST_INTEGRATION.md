@@ -901,7 +901,8 @@ the contact having said it is not one. With no verdict to go by theirs still los
 another value of that kind, and to the prices you declared, but their own telephone stays where nobody
 speaks of a payment. A link, and in a reply about a payment, whichever sentence says so, an
 e-mail address, a telephone, a document, an account or a random key, needs a read or your own declaration
-every time, whatever the judge cited. The context you write is not one of them, because its lines may repeat what
+every time, whatever the judge cited. An address that a write of the turn answered with, and was not given, is one more
+source: the link of the room it has just made. The context you write is not one of them, because its lines may repeat what
 the contact wrote. `trust_context_links=True` lets a link of `mk.EGO_CONTEXT` stay while the judge refused no
 address. Two arguments are a MUST when you adopt the withholding:
 

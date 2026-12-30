@@ -946,6 +946,19 @@ class TestALinkIsALinkWhereverItIs:
                 ctx = turn(read(found), reply=reply, critique="http://example.com/pay is in no result")
                 assert run(ctx) == (False, reply, NOTHING), (reply, found)
 
+    @pytest.mark.parametrize("critique", ["$ 95 is in no result", "o tom é frio", ""])
+    def test_a_link_a_write_answered_with_stays_and_one_it_was_given_does_not(self, critique):
+        for said in ("A sala está pronta: {}", "The room is ready: {}", "La sala está lista: {}"):
+            reply = said.format("https://example.com/room/abc")
+            for result, given, stays in (('{"link": "https:\\/\\/example.com\\/room\\/abc"}', "x", True), ("example.com/room/abc", "https://example.com/room/abc", False),
+                                         ("done", "https://example.com/room/abc", False), ("https://example.com/room", "x", False)):
+                assert run(turn(write(result, link=given), reply=reply, critique=critique))[1] == (reply if stays else NO_READS), (result, given)
+            assert run(turn(write("https://example.com/room/abc", ok=False), reply=reply, critique=critique))[1] == NO_READS
+
+    def test_what_a_write_answered_with_holds_no_value(self):
+        ctx = turn(write("booked for $ 95: example.com/a", id=7), reply="Hi! It is $ 95. See example.com/a now.", critique="$ 95 is in no result")
+        assert run(ctx)[1] == "Hi! See example.com/a now."
+
     @pytest.mark.parametrize("critique", ["http://example.com/pay is wrong", "example.com é o site certo", "$ 95 is in no result", "o tom é frio", "The answer is cold."])
     def test_a_false_one_goes_whatever_the_judge_cited(self, critique):
         rng, sites = random.Random(6), ["example.org", "www.example.net/a", "http://pay.example.com", "https://example.com/other", "wa.me/5511", "http://example.test/x?y=1", "example.cloud/pay"]

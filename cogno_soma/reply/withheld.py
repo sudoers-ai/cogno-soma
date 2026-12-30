@@ -44,7 +44,8 @@ something could not be confirmed.
 * **A link is a link wherever it is**: between quotes, in brackets, in JSON, in emphasis, with or
   without its scheme. EVERY link nothing the turn has holds is contested, and so is every payment key,
   whatever the critique cites: the judge that names the right one says nothing of the other. An e-mail
-  address that is no payment key is contested when the critique cites an address of its site.
+  address that is no payment key is contested when the critique cites an address of its site. A write holds no value, but the
+  link it answered with, and was not given, is one the turn has: the room it has just made.
 * For the rest, a rejection that cites no value (a matter of style, a rule) withholds nothing.
 * **When nobody can say what was contested, every value no read holds is.** That is a judge that did
   not answer or could not be understood, a rejection with no reason, and a turn with no verdict at
@@ -369,6 +370,13 @@ def _read_evidence(ctx: Any, executions: Executions) -> str:
                and getattr(call, "side_effect", False) is not True
                and getattr(call, "tool_mutating", None) is not True)
     return "\n".join(dict.fromkeys(r for r in results if r))         # the same read twice is one read
+
+
+def _given_back(ctx: Any, executions: Executions) -> "set[str]":
+    """The addresses that a call of the turn that worked answered with, and that were not in what it was given: the link of the room
+    that a write has just made. An address the write was given is nobody's word but the one who gave it."""
+    return set().union(*(_addresses(str(getattr(call, "result", "") or "")) - _addresses(_args_text(getattr(call, "arguments", None)))
+                         for call in executions(ctx) if getattr(call, "ok", None) is True))
 
 
 def _email_at(text: str, at: int, start: int) -> "Optional[tuple[int, int]]":
@@ -1005,7 +1013,7 @@ def withhold_rejected_claims(ctx: Any, spec: WithholdingSpec, *, already_replace
                     in declared_texts(ctx, contact="", reader=reader)]
         gave = [scan.take(_given(line), reader.limits.source)[0] for line in (contact, *session)] if critique is None else []
         kept, withheld = _screen(reply, critique, evidence, declared, gave, known_names, reader,
-                                 spec.links_of_the_context(meta, [critique]))
+                                 spec.links_of_the_context(meta, [critique]) | _given_back(ctx, spec.executions))
         nothing = withheld > 0 and spec.leaves_nothing(kept)
     except Exception as exc:  # noqa: BLE001 - the turn goes on, and the contested reply does not
         logger.warning("withheld_check_failed error=%s", type(exc).__name__)
