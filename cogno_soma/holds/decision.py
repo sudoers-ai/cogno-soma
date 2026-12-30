@@ -67,7 +67,7 @@ from cogno_soma.holds._reading import (AFFIRMATIVE_WORDS, DIRECTIONS, DOUBT_EMOJ
                                        call_parts, has_held_back_mark, has_number,
                                        has_question_mark, has_refusal_mark, has_unread_letter,
                                        held_rows, instant, is_count, plain, points_elsewhere, raw_parts,
-                                       refusal_words, split, words_of)
+                                       refusal_words, shown_with_a_warning, split, words_of)
 from cogno_soma.holds.facts import CallFacts, ClockReading, ClockSpans, Fold, Tokenizer
 from cogno_soma.holds.immediacy import overrides_the_schedule
 
@@ -354,6 +354,21 @@ def is_negative(text: str) -> bool:
     raw = str(text or "")
     return (has_refusal_mark(raw) or _is_whole_refusal(raw)
             or bool(refusal_words(raw) & NEGATIVE_WORDS))
+
+
+#: "Qual parte você não conseguiu conferir?": over a proposal shown with a warning, this "não" is the one of the
+#: warning itself. Portuguese alone: the "no" and the "not" of the other two refuse only as a whole message.
+_NOT_CHECKED_RE = re.compile(r"\bn[aã]o\s+(?:consegui(?:u|ram)?|deu\s+p(?:a)?ra|p[oô]de|foi\s+poss[ií]vel)\s+"
+                             r"(?:conferir|checar|verificar|confirmar|ver)\b", re.IGNORECASE)
+_IS_ASKED_RE = re.compile(r"\?|^\W*(?:e\s+)?(?:qual|quais|que|o\s+que|oq|por\s*qu[eê]|pq|como)\b", re.IGNORECASE)
+
+
+def _without_the_warnings_no(text: str, held: "Sequence[Any]") -> str:
+    """``text`` without the "não" of a question about the warning, when what is held was shown with one, and else
+    ``text`` itself. Any other "não" in it still refuses, and a question never releases."""
+    if not shown_with_a_warning(held) or not _IS_ASKED_RE.search(text):
+        return text
+    return _NOT_CHECKED_RE.sub(" ", text)
 
 
 def is_decision(text: str) -> bool:
@@ -882,7 +897,7 @@ def _step(state: "Optional[Mapping[str, Any]]", text: str, *, rules: HoldRules, 
     if proactive or asks_persona:
         return HOLD_CARRY, ""
     said, held = text if isinstance(text, str) else "", held_rows(state)
-    if is_negative(said) and not _goes_ahead_with_the_refusal_verb(said, held, rules):
+    if is_negative(_without_the_warnings_no(said, held)) and not _goes_ahead_with_the_refusal_verb(said, held, rules):
         return HOLD_DROP, DROP_NEGATIVE
     try:
         return _answer(said, held, rules, other_target=other_target, held_back=_held_back(

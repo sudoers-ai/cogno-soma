@@ -4,7 +4,18 @@ The confirmation gate asks its own question and ends the turn before the voice s
 asks "may I send it?" made a proposal nobody keeps, and the "sim" to it has nothing to release: the
 turn is read as small talk, the voice answers alone, and it may say that the thing was done.
 
-**The net.** :func:`apply_nothing_held_net` replaces such a reply with a fixed sentence of yours.
+**The net.** :func:`apply_nothing_held_net` replaces such a reply with a fixed sentence of yours. One
+sentence is not true of every such turn, so there are three cases (:func:`nothing_held_case`):
+
+* :data:`CASE_EXPIRED`: the proposal the contact answers was shown, and it is too old. The sentence says so
+  and offers to prepare it again, and the yes to THAT goes to the executor (:func:`text_proposal_record`);
+* :data:`CASE_ANSWER`: the contact answered a question of the assistant's own. The turn asks you for one more
+  step, through the executor, and once (:func:`wants_another_step`). The fixed sentence is already in the reply,
+  and is what goes out when there is no such step;
+* ``""``, everything else: nothing is waiting, and the sentence says that.
+
+A message that turns the matter down (:func:`refuses`) is never one of the first two: nobody sends an executor
+after a no, and nobody offers again what was just refused.
 
 **The facts.** A turn that ended by asking can leave one behind, in the session state, for ONE turn.
 Each has three functions: ``*_record`` writes it, ``pending_*`` reads it back checked (it comes from a
@@ -43,30 +54,32 @@ import re
 from dataclasses import dataclass
 from typing import Any, Collection, Iterable, Mapping, Optional, Sequence, Union
 
-from cogno_soma.holds._reading import (PERSONA_ID_RE, TOOL_NAME_RE, call_parts, closed_names,
-                                       found_by_name, instant, persona_of)
+from cogno_soma.holds._reading import (NEGATIVE_WORDS, PERSONA_ID_RE, TOOL_NAME_RE, call_parts, closed_names,
+                                       found_by_name, has_refusal_mark, instant, persona_of, refusal_words)
 from cogno_soma.holds.choice import ChoiceWords, chosen
 from cogno_soma.holds.clock import NoClock, inside
-from cogno_soma.holds.decision import (WHOLE_YES_PHRASES, HoldRules, is_bare_affirmative,
-                                       is_whole_message, says_yes_to, whole_message_words)
+from cogno_soma.holds.decision import (NEGATION_ADVERBS, WHOLE_YES_PHRASES, HoldRules, _is_whole_refusal,
+                                       is_bare_affirmative, is_whole_message, says_yes_to, whole_message_words)
 from cogno_soma.holds.facts import SearchName
 from cogno_soma.pipeline import _ends_as_a_question
 
 __all__ = [
-    "ARMED", "ASKED_STOP_REASON", "AWAITING_CONFIRMATION_KEY", "CHOICE_OUTCOMES", "EXECUTOR_ROUTE_TRACE_KEY",
+    "ARMED", "ASKED_STOP_REASON", "AWAITING_CONFIRMATION_KEY", "CASE_ANSWER", "CASE_EXPIRED", "CHOICE_OUTCOMES",
+    "EXECUTOR_ROUTE_TRACE_KEY", "EXPIRED_SAID_KEY", "ExpiredTexts",
     "FACT_READ_FIRST", "FACT_READ_OFFER", "FACT_TEXT_PROPOSAL", "FELL_THROUGH", "GATED_WRITES_KEY",
     "GROUP_CHOICE_MARKER_KEY", "GROUP_CHOICE_STATE_KEY", "GROUP_CHOICE_TRACE_KEY", "HOLD_CARRIED_KEY",
-    "NOTHING_HELD_TRACE_KEY", "NothingHeldTexts", "READ_FIRST_MARKER_KEY", "READ_FIRST_STATE_KEY",
-    "READ_FIRST_TRACE_KEY", "READ_OFFER_STATE_KEY", "READ_OFFER_TRACE_KEY", "RULE",
-    "SERVICE_CHOICE_MARKER_KEY", "SERVICE_CHOICE_STATE_KEY", "SERVICE_CHOICE_TRACE_KEY",
+    "NOTHING_HELD_CASES", "NOTHING_HELD_TRACE_KEY", "NothingHeldTexts", "READ_FIRST_MARKER_KEY",
+    "READ_FIRST_STATE_KEY", "READ_FIRST_TRACE_KEY", "READ_OFFER_STATE_KEY", "READ_OFFER_TRACE_KEY", "RULE",
+    "SERVICE_CHOICE_MARKER_KEY", "SERVICE_CHOICE_STATE_KEY", "SERVICE_CHOICE_TRACE_KEY", "STEP_AGAIN_KEY",
     "TEXT_PROPOSAL_MAX_WRITES", "TEXT_PROPOSAL_STATE_KEY", "TEXT_PROPOSAL_TRACE_KEY",
     "answers_read", "answers_text_proposal", "apply_nothing_held_net", "asks_to_confirm",
-    "draft_ends_asking", "empty_read_executed", "executor_route_fact", "executor_route_trace_section",
-    "gated_writes", "group_choice_rearm", "group_choice_record", "group_choice_seed",
-    "group_yes_with_nothing_held", "left_section", "nothing_held_trace_section", "outcome_section",
+    "asks_with_nothing_held", "draft_ends_asking", "empty_read_executed", "executor_route_fact",
+    "executor_route_trace_section", "gated_writes", "group_choice_rearm", "group_choice_record",
+    "group_choice_seed", "group_yes_with_nothing_held", "left_section", "nothing_held_case",
+    "nothing_held_trace_section", "outcome_section",
     "pending_group_choice", "pending_read_first", "pending_read_offer", "pending_service_choice",
-    "pending_text_proposal", "read_first_record", "read_offer_record", "service_choice_rearm",
-    "service_choice_record", "text_proposal_record"]
+    "pending_text_proposal", "read_first_record", "read_offer_record", "refuses", "service_choice_rearm",
+    "service_choice_record", "text_proposal_record", "wants_another_step"]
 
 logger = logging.getLogger(__name__)
 
@@ -79,6 +92,10 @@ HOLD_CARRIED_KEY = "_hold_carried"
 #: The net's trace stamp, and the one rule it names.
 NOTHING_HELD_TRACE_KEY = "_nothing_held"
 RULE = "confirmation_without_hold"
+#: True on a turn that asks you for one more step (:func:`wants_another_step`, which takes it out).
+STEP_AGAIN_KEY = "_nothing_held_step_again"
+#: The sentence of yours that said a proposal expired, on the turn that said it.
+EXPIRED_SAID_KEY = "_nothing_held_expired_said"
 
 #: State, and the stamp of the turn that left it.
 TEXT_PROPOSAL_STATE_KEY, TEXT_PROPOSAL_TRACE_KEY = "_text_proposal", "_text_proposal_trace"
@@ -101,6 +118,11 @@ FACT_TEXT_PROPOSAL = "text_proposal_without_hold"
 FACT_READ_OFFER = "read_offer_without_hold"
 FACT_READ_FIRST = "read_first_without_arm"
 
+#: What a yes with nothing held was about (:func:`nothing_held_case`). ``""``, neither, is the third case.
+CASE_EXPIRED = "expired"
+CASE_ANSWER = "answer"
+NOTHING_HELD_CASES = (CASE_EXPIRED, CASE_ANSWER)
+
 #: What became of a choice: the held call was armed again, or the message picked nothing.
 ARMED, FELL_THROUGH = "armed", "fell_through"
 CHOICE_OUTCOMES = (ARMED, FELL_THROUGH)
@@ -111,6 +133,50 @@ ASKED_STOP_REASON = "needs_clarification"
 TEXT_PROPOSAL_MAX_WRITES = 8
 #: The id of a catalog item, ``kind:slug``.
 _ITEM_ID_RE = re.compile(r"[a-z]+:[a-z0-9_]+")
+
+# ── what turns the matter down ────────────────────────────────────────────────────────────────
+
+#: Words that refuse a held action wherever they are, and that said with nothing held drop ONE thing and ask for
+#: another ("esquece a de ontem, é a de hoje"): here they refuse only as the whole message.
+_DROPS_ONE_THING = frozenset({"esquece", "esqueça", "esqueca", "desisto", "pare", "parem", "recuse"})
+_REFUSES_ANYWHERE = NEGATIVE_WORDS - _DROPS_ONE_THING | NEGATION_ADVERBS
+#: The "no" of English and Spanish. It is also the Portuguese "em + o" ("no grupo dos pais"), so where the
+#: conversation may be Portuguese it refuses only with nothing after it: "no, déjalo", "ahora no".
+_NO = re.compile(r"\bno[ \t]*(?:[,.;!…\n]|$)|\bnot\b|n['’]t\b", re.IGNORECASE)
+_NO_ANYWHERE = re.compile(r"\bno\b", re.IGNORECASE)
+#: What turns the matter down when it is ALL the message says: the "no" of a chat, and an idiom, in Portuguese,
+#: English and Spanish. Closed. "deixa eu ver, a das 9h" and "nada de recado, marca a consulta" are answers. A
+#: phrase missing here sends an executor after a no; one read wrongly costs a fixed sentence.
+_LETS_GO = NEGATIVE_WORDS | frozenset((
+    "n|nn|ñ|naum|nem|num quero|nem precisa|nem pensar|nem quero|de jeito nenhum|negado|nego|recusado|cancelado|"
+    "sem necessidade|vou pensar|deixa|deixe|deixa isso|deixa pra lá|"
+    "deixa pra la|deixa para lá|deixe pra lá|deixe para lá|deixa quieto|deixa assim|deixa como está|deixa estar|"
+    "pode deixar|pode deixar assim|pode esquecer|pode parar|esquece isso|esqueça isso|"
+    "desisti|dispenso|cancele|mudei de ideia|para|parar|para com isso|depois eu vejo|depois a gente vê|só isso|"
+    "só isso mesmo|era só isso|nada|nada disso|nada mais|nenhum|nenhuma|nenhum deles|nenhuma delas|nenhum dos dois|"
+    "nenhuma das duas|nope|nops|nah|no need|no way|maybe later|i changed my mind|never mind|nevermind|"
+    "forget it|forget about it|leave it|drop it|skip it|stop|"
+    "stop it|cancel|cancel it|cancel that|déjalo|dejalo|déjalo así|deja|olvídalo|olvidalo|olvida eso|cancélalo|"
+    "cancelalo|ni hablar|déjalo estar|para nada|nada más|ninguno|ninguna").split("|"))
+#: The words of courtesy around one ("ah, deixa", "esquece, obrigada"), and a "não" with letters to spare.
+_AROUND = frozenset("ah|ok|tá|ta|então|entao|bom|obrigado|obrigada|valeu|well|thanks|gracias".split("|"))
+_LONG_NO = re.compile(r"n+[aã]+o+")
+
+
+def refuses(text: str, *, lang: str) -> bool:
+    """Does the contact turn down what was asked, with nothing held? The one reader of this module.
+
+    A word that refuses or a negation adverb, a mark that does, a whole-message "no", or a whole message that
+    lets the matter go ("deixa pra lá", "never mind", "olvídalo"). ``lang`` is the language of the conversation:
+    in English or Spanish any "no" refuses, and in another one only a "no" with nothing after it does, because
+    "no grupo dos pais" is an answer. Over a held action the reader is
+    :func:`~cogno_soma.holds.decision.is_negative`."""
+    raw = str(text or "")
+    whole = " ".join(w for w in (whole_message_words(raw) or "").split() if w not in _AROUND)
+    return (has_refusal_mark(raw) or _is_whole_refusal(raw) or bool(refusal_words(raw) & _REFUSES_ANYWHERE)
+            or bool(_NO.search(raw)) or whole in _LETS_GO or bool(_LONG_NO.fullmatch(whole))
+            or str(lang or "")[:2].lower() in ("en", "es") and bool(_NO_ANYWHERE.search(raw)))
+
 
 # ── the net ───────────────────────────────────────────────────────────────────────────────────
 
@@ -161,36 +227,118 @@ class NothingHeldTexts:
         return self.texts.get(str(lang or "")[:2].lower()) or self.texts[self.default_lang]
 
 
-def apply_nothing_held_net(ctx: Any, *, texts: NothingHeldTexts, lang: str, exempt: bool) -> bool:
+@dataclass(frozen=True)
+class ExpiredTexts(NothingHeldTexts):
+    """Your sentence for a proposal that expired before it was answered (:data:`CASE_EXPIRED`): it says so, and
+    asks whether to prepare it AGAIN. The yes to it goes to the executor, so it has to END asking, and it may not
+    ask whether to send (:func:`asks_to_confirm`): nothing is held for that yes."""
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        if not all(draft_ends_asking(t) and not asks_to_confirm(t) for t in self.texts.values()):
+            raise ValueError("each sentence has to end asking whether to prepare it again, and not whether to send it")
+
+
+def nothing_held_case(said: Any, *, expired: bool, previous_reply: Any, agent_opened: bool, lang: str) -> str:
+    """What the message of a turn with nothing held was about: a value of :data:`NOTHING_HELD_CASES`, or ``""``.
+
+    ``expired`` says that this turn dropped a proposal as too old
+    (:data:`~cogno_soma.holds.decision.DROP_STALE`). ``previous_reply`` is the last reply the contact read, and a
+    question at its end is what they are answering. ``agent_opened`` is a turn nobody wrote: it answers nothing.
+    Neither does a message that refuses (:func:`refuses`)."""
+    words = said if isinstance(said, str) else ""
+    if agent_opened is not False or refuses(words, lang=lang):
+        return ""
+    if expired is True:
+        return CASE_EXPIRED
+    return CASE_ANSWER if words.strip() and draft_ends_asking(previous_reply) else ""
+
+
+def apply_nothing_held_net(ctx: Any, *, texts: NothingHeldTexts, lang: str, exempt: bool,
+                           expired_texts: "Optional[ExpiredTexts]" = None, expired: bool = False,
+                           previous_reply: str = "", agent_opened: bool = False, redone: bool = False,
+                           only_cut: bool = False) -> bool:
     """Replace a voiced reply that asks for a confirmation NOTHING is waiting for. ``True`` when it did.
 
     Only when the executor did not run (its own question may be a proposal, see the text proposal),
     nothing is held on this turn or carried from another, and no other net rewrote the reply
-    (``metadata["grounding_rewrite"]``). ``exempt`` is a turn whose replies are fixed sentences of
-    yours. Call it after your other nets. Never raises."""
+    (``metadata["grounding_rewrite"]``). ``only_cut`` says that what is there only took sentences OUT of it: what
+    is left is the voice's, and is read. ``exempt`` is a turn whose replies are fixed sentences of
+    yours. Call it after your other nets. Never raises.
+
+    The rest chooses WHAT is said, and never whether the reply is replaced; left out, it is always the sentence of
+    ``texts``. ``expired``, ``previous_reply`` and ``agent_opened`` are the facts of :func:`nothing_held_case`:
+
+    * :data:`CASE_EXPIRED`, only with ``expired_texts``: the reply is your sentence of a proposal that expired.
+      Then :func:`text_proposal_record` leaves the record for the yes to it;
+    * :data:`CASE_ANSWER`: the reply is the one of ``texts``, and the turn asks for one more step
+      (:func:`wants_another_step`). Not on a turn that was already ``redone``, nor over a reply another net
+      rewrote."""
     try:
         sr, meta = getattr(ctx, "superego_result", None), getattr(ctx, "metadata", None)
         meta = {} if meta is None else meta
+        rewritten = meta.get("grounding_rewrite")
         if (exempt or sr is None or getattr(sr, "blocked", False)
                 or getattr(ctx, "ego_result", None) is not None
                 or getattr(ctx, "turn_executions", None)
                 or meta.get(AWAITING_CONFIRMATION_KEY) or meta.get(HOLD_CARRIED_KEY)
-                or meta.get("grounding_rewrite")
+                or rewritten and only_cut is not True
                 or not asks_to_confirm(str(getattr(sr, "response", "") or ""))):
             return False
-        sr.response = texts.text(lang)
-        meta[NOTHING_HELD_TRACE_KEY] = {"rule": RULE, "replaced": True}
+        case = _case_of(ctx, expired=expired is True and expired_texts is not None, previous_reply=previous_reply,
+                        agent_opened=agent_opened, lang=lang)
+        sr.response = (expired_texts if expired_texts and case == CASE_EXPIRED else texts).text(lang)
+        meta[NOTHING_HELD_TRACE_KEY] = {"rule": RULE, "replaced": True, **({"case": case} if case else {})}
+        if case == CASE_EXPIRED:
+            meta[EXPIRED_SAID_KEY] = sr.response
+        elif case == CASE_ANSWER and not rewritten and redone is False:
+            meta[STEP_AGAIN_KEY] = True
     except Exception:      # noqa: BLE001 — a net never fails the turn it guards
         return False
     logger.warning("nothing_held_net rule=%s", RULE)
     return True
 
 
+def _case_of(ctx: Any, *, expired: bool, previous_reply: Any, agent_opened: bool, lang: str) -> str:
+    try:
+        return nothing_held_case(getattr(ctx, "user_input", ""), expired=expired, previous_reply=previous_reply,
+                                 agent_opened=agent_opened, lang=lang)
+    except Exception:      # noqa: BLE001 — facts nobody can read are neither case, and the reply still goes
+        return ""
+
+
+def wants_another_step(ctx: Any) -> bool:
+    """Does this turn ask to be run once more, through the executor? It answers ``True`` ONCE: the request goes
+    out of the metadata with the answer.
+
+    The contact answered a question of the assistant's own and the voice, alone, made a proposal of it that
+    nothing holds. Run the SAME message again and send it to the executor, with no correction (nobody rejected a
+    draft) and with no tool forced; its call goes through the confirmation gate. Hand the net ``redone=True`` on that
+    second pass, and when :func:`asks_with_nothing_held` says that it asks again, or when it fails, the reply of
+    the FIRST pass goes out: it is already your fixed sentence. A turn that wrote something is never run
+    again."""
+    meta = getattr(ctx, "metadata", None)
+    return isinstance(meta, dict) and meta.pop(STEP_AGAIN_KEY, None) is True
+
+
+def asks_with_nothing_held(ctx: Any, *, voiced: bool) -> bool:
+    """Does this turn end with the VOICE asking to confirm, and nothing held? Ask it of the second pass of
+    :data:`CASE_ANSWER`: the executor ran there, so the net does not read it. ``voiced`` says that the voice wrote
+    the reply; a question of your own ("I did not find that person. Shall I book with …?") says what is
+    missing, and is no phantom."""
+    meta = getattr(ctx, "metadata", None)
+    held = isinstance(meta, Mapping) and bool(meta.get(AWAITING_CONFIRMATION_KEY))
+    reply = getattr(getattr(ctx, "superego_result", None), "response", None)
+    return voiced is True and not held and asks_to_confirm(str(reply or ""))
+
+
 def nothing_held_trace_section(raw: Any) -> "dict[str, Any]":
-    """The trace block of :data:`NOTHING_HELD_TRACE_KEY`: the rule and ``replaced``, never a text."""
-    if isinstance(raw, Mapping) and raw.get("replaced") is True and raw.get("rule") == RULE:
-        return {"rule": RULE, "replaced": True}
-    return {}
+    """The trace block of :data:`NOTHING_HELD_TRACE_KEY`: the rule, ``replaced`` and, when it was one of
+    :data:`NOTHING_HELD_CASES`, the ``case``. Never a text."""
+    if not (isinstance(raw, Mapping) and raw.get("replaced") is True and raw.get("rule") == RULE):
+        return {}
+    case = raw.get("case")
+    return {"rule": RULE, "replaced": True, **({"case": case} if case in NOTHING_HELD_CASES else {})}
 
 
 def group_yes_with_nothing_held(*, said: str, held_at_start: bool, previous_reply: str) -> bool:
@@ -297,6 +445,12 @@ def _asked_and_was_read(ctx: Any, awaiting: bool, replaced: bool) -> Any:
     return ego
 
 
+def _said_it_expired(ctx: Any) -> bool:
+    """Is the reply of this turn the sentence that said a proposal expired? Another rule may have changed it."""
+    said = (getattr(ctx, "metadata", None) or {}).get(EXPIRED_SAID_KEY)
+    return isinstance(said, str) and said == getattr(getattr(ctx, "superego_result", None), "response", None)
+
+
 def text_proposal_record(ctx: Any, *, persona_id: str, gated: "Optional[Iterable[Any]]", awaiting: bool,
                          replaced: bool, exempt_personas: "Collection[str]",
                          now: float) -> "Optional[dict[str, Any]]":
@@ -305,13 +459,21 @@ def text_proposal_record(ctx: Any, *, persona_id: str, gated: "Optional[Iterable
     The turn ended by asking, the executor's draft did too (a question the voice added is nobody's
     proposal), and a gated write (:func:`gated_writes`) was on its table. ``awaiting`` says something
     is held on this turn, and ``replaced`` that one of your nets put another text in the place of the
-    reply. Only ``False`` in both leaves a record. ``exempt_personas`` never leave nor read one."""
+    reply. Only ``False`` in both leaves a record. ``exempt_personas`` never leave nor read one.
+
+    The turn that said a proposal EXPIRED (:data:`CASE_EXPIRED`) leaves one too, with every write of ``gated``: the
+    question is yours, no executor ran, and the yes to it is the yes to prepare the thing again. ``replaced`` is not
+    asked there: the sentence IS the text your net put in, and only the reply that is still that sentence counts.
+    The call that expired is not in the record: what the executor makes of it is proposed, and waits for its own
+    yes."""
     try:
-        ego = _asked_and_was_read(ctx, awaiting, replaced)
-        if ego is None or not draft_ends_asking(getattr(ego, "draft", None)):
+        expired = awaiting is False and _said_it_expired(ctx)
+        ego = None if expired else _asked_and_was_read(ctx, awaiting, replaced)
+        if not expired and (ego is None or not draft_ends_asking(getattr(ego, "draft", None))):
             return None
-        table = set(getattr(ego, "tools_offered", None) or ())
-        writes = sorted(n for n in set(gated or ()) & table if _tool(n))
+        offered = set(gated or ())
+        writes = sorted(n for n in (offered if expired else offered & set(getattr(ego, "tools_offered", None) or ()))
+                        if _tool(n))
         rec = _left_by(persona_id, now, exempt_personas)
         return {**rec, "writes": writes[:TEXT_PROPOSAL_MAX_WRITES]} if rec and writes else None
     except Exception:      # noqa: BLE001 — a turn nobody can read leaves nothing

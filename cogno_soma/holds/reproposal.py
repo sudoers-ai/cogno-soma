@@ -18,6 +18,10 @@ The order of a turn that carries a proposal:
    answers. An unmarked proposal is shown again before it is executed, which is the safe side;
 4. a message said outside a turn calls :func:`forget`.
 
+**A proposal shown with a warning keeps it.** When the check of a text did not approve it, and you show it all
+the same, the proposal says which part to look at. Mark its rows (:func:`mark_warned`) when you save them, and
+the line that shows it again is the one with the warning (:func:`line_of`). Nothing is marked unless you do it.
+
 The wording of the line is yours, and nothing here writes it.
 """
 
@@ -25,16 +29,18 @@ from __future__ import annotations
 
 import logging
 import re
-from typing import Any, Callable, Collection, Mapping, MutableMapping, Optional, Sequence
+from typing import Any, Callable, Collection, Iterable, Mapping, MutableMapping, Optional, Sequence
 
-from cogno_soma.holds._reading import call_parts, held_rows, is_count, questions_in
+from cogno_soma.holds._reading import (WARNED_KEY, call_parts, held_rows, is_count, questions_in,
+                                       shown_with_a_warning)
 from cogno_soma.holds.after_failure import strip_trailing_confirmation_asks
 from cogno_soma.holds.decision import REPROPOSED_TURN_KEY
 from cogno_soma.holds.facts import CallFacts, Fold
 
-__all__ = ["ADDED", "BLOCK", "LINE_KEY", "LINE_OUTCOMES", "REASONS", "SKIPPED", "TRACE_KEY", "UNMARKED",
-           "asks_something_else", "delivered", "drop_confirmation_question", "forget", "formed_arguments", "names_something",
-           "note", "place", "settle", "shown", "shown_again", "stamp", "trace_section"]
+__all__ = ["ADDED", "BLOCK", "LINE_KEY", "LINE_OUTCOMES", "REASONS", "SKIPPED", "TRACE_KEY", "UNMARKED", "WARNED_KEY",
+           "asks_something_else", "delivered", "drop_confirmation_question", "forget", "formed_arguments", "line_of",
+           "mark_warned", "names_something",
+           "note", "place", "settle", "shown", "shown_again", "shown_with_a_warning", "stamp", "trace_section"]
 
 logger = logging.getLogger(__name__)
 
@@ -106,6 +112,19 @@ def names_something(what: str, *, unnamed: str) -> bool:
     return bool(said) and said != unnamed
 
 
+def mark_warned(rows: "Optional[Iterable[Any]]") -> "list[Any]":
+    """The held rows, each one saying that its proposal was shown with a warning (:data:`WARNED_KEY`). Copies: save
+    these. The mark goes where the row goes, a carried hold and the calls a yes confirms among them."""
+    return [{**row, WARNED_KEY: True} if isinstance(row, Mapping) else row for row in rows or ()]
+
+
+def line_of(held: Any, *, line: str, warned: str) -> str:
+    """The line that shows what is ``held`` again: ``warned`` when its proposal was shown with a warning
+    (:func:`shown_with_a_warning`), and else ``line``. With several held, one marked row is enough. A marked
+    proposal with no ``warned`` line has none: the plain one would show it as if somebody had checked it."""
+    return warned if shown_with_a_warning(held) else line
+
+
 def place(reply: str, line: str) -> str:
     """The reply with the line below it, in a paragraph of its own. With no line, ``reply`` itself."""
     if not line:
@@ -122,21 +141,27 @@ _CONTINUES_THE_PENDING = re.compile(
     r"|\b(?:essa|esta|esse|este)\s+(?:notificacao|mensagem|recado|envio|agendamento|marcacao)\b")
 
 
-def _names_the_hold(question: str, line: str, fold: Fold, own_words: "Collection[str]") -> bool:
+def _names_the_hold(question: str, line: str, fold: Fold, own_words: "Collection[str]",
+                    openings: "Collection[str]" = ()) -> bool:
     """Does ``question`` have one of the proper nouns of ``line``: its capitalised words, folded, two
-    letters or more, minus ``own_words``?"""
-    names = {fold(w) for w in _WORDS.findall(line) if w[:1].isupper()}
+    letters or more, minus ``own_words``? The one of ``openings`` that the line starts with is not read."""
+    yours = [openings] if isinstance(openings, str) else openings
+    told = line[len(max((o for o in yours if o and line.startswith(o)), key=len, default="")):]
+    names = {fold(w) for w in _WORDS.findall(told) if w[:1].isupper()}
     names = {n for n in names if len(n) >= 2 and n not in own_words}
     return not names.isdisjoint(fold(w) for w in _WORDS.findall(question))
 
 
-def drop_confirmation_question(ctx: Any, *, fold: Fold, own_words: "Collection[str]") -> bool:
+def drop_confirmation_question(ctx: Any, *, fold: Fold, own_words: "Collection[str]",
+                               openings: "Collection[str]" = ()) -> bool:
     """On a turn that shows the line, cut from the END of the voiced reply the confirmation question the
     VOICE wrote about the same proposal. ``True`` when it did.
 
     It is about the proposal when it names what the line names, or asks to go on with what is pending.
     Any other stays: it is an offer of the voice's own, about something else. ``own_words`` are the
-    capitalised words of your line that are no name ("Ainda", "Posso"), folded. A reply that is nothing
+    capitalised words of your line that are no name ("Ainda", "Posso"), folded. ``openings`` are the fixed
+    beginnings of your lines, the one of the warning among them: a word there is yours, and the same word in what
+    is held is read. A reply that is nothing
     but the question stays too: an empty one reads as one nobody voiced. Never raises."""
     try:
         meta, sr = getattr(ctx, "metadata", None), getattr(ctx, "superego_result", None)
@@ -147,7 +172,8 @@ def drop_confirmation_question(ctx: Any, *, fold: Fold, own_words: "Collection[s
         after = strip_trailing_confirmation_asks(before)
         cut = before[len(after):]
         if not after.strip() or not (
-                _names_the_hold(cut, line, fold, own_words) or _CONTINUES_THE_PENDING.search(fold(cut))):
+                _names_the_hold(cut, line, fold, own_words, openings)
+                or _CONTINUES_THE_PENDING.search(fold(cut))):
             return False
         sr.response = after
     except Exception as exc:      # noqa: BLE001 — the reply stays as it was

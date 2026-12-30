@@ -139,6 +139,16 @@ def held_rows(state: "Mapping[str, Any]") -> "list[Any]":
     return list(held) if isinstance(held, (list, tuple)) else []
 
 
+#: On a held row: its proposal was shown with a warning (:mod:`cogno_soma.holds.reproposal`).
+WARNED_KEY = "shown_with_a_warning"
+
+
+def shown_with_a_warning(rows: Any) -> bool:
+    """Was the proposal of one of these held rows shown with a warning? Only the literal ``True`` says so."""
+    return any(isinstance(row, Mapping) and row.get(WARNED_KEY) is True
+               for row in (rows if isinstance(rows, (list, tuple)) else ()))
+
+
 def is_count(value: Any) -> "TypeGuard[int]":
     return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 
