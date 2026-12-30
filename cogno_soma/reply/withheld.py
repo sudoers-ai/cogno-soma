@@ -490,8 +490,8 @@ def _numbers(keys: "Iterable[ValueKey]", *, twelve: bool = True) -> "set[Decimal
             continue                                                       # no number, or not one
         number = Decimal(value)
         out.add(number.copy_abs())
-        if twelve and (key[0] == "time" or key[-1] == "h") and 12 < number < 24:
-            out.add(number - 12)
+        if twelve and (key[0] == "time" or key[-1] == "h") and (number == 0 or 12 < number < 24):
+            out.add(abs(number - 12))
     return out
 
 
@@ -547,8 +547,8 @@ _DAYS_IN_A_ROW = re.compile(
 _AN_HOUR = rf"(?:[01]?\d|2[0-4]){_COUNTS_NOTHING}(?!-\d{{1,2}}(?!\d|[^\S\n]?h|:))"
 _HOURS_ALONE = re.compile(
     rf"\b(?:d?as|de|desde|entre|at[eé]|from|between|until|till|after|before|by|hasta)[^\S\n]+{_AN_HOUR}(?:{_AND_ON}{_AN_HOUR}){{0,3}}", re.IGNORECASE)
-# "08-03", which no grammar reads: a day and its month, and not "2-3 alunos".
-_A_DAY_AND_MONTH = re.compile(rf"(?<![\d.,:/-])(\d{{1,2}})-(\d{{1,2}})(?!-){_COUNTS_NOTHING}")
+# "08-03", which no grammar reads: a day and its month, and not "2-3 alunos", "8-10h" or "$ 8-10".
+_A_DAY_AND_MONTH = re.compile(rf"(?<![\d.,:/$€-])(?<![$€]\s)(\d{{1,2}})-(0?[1-9]|1[0-2])(?!-|[^\S\n]?h){_COUNTS_NOTHING}")
 _DIGITS = re.compile(r"\d+")
 
 
@@ -669,10 +669,10 @@ class _OneThing:
         self._month_days = _days_said(written) | {int(str(key[1])) for key in keys if key[0] == "date"}
 
     def any_in(self, written: str) -> bool:
-        """Does ``written`` have one of them, spaced as it may be?"""
+        """Does ``written`` have one of them, spaced as it may be? The day of "08-03" is one, and no number that was read holds it."""
         return (any(_is_one_of(_payment_key(one), self._long) for one in _A_KEY.findall(written))
                 or not self._joined.isdisjoint(_joined(written, self._reader))
-                or not self._month_days.isdisjoint(_days_said(written)))
+                or not self._month_days.isdisjoint(_days_said(written).union(int(day) for day, _ in _A_DAY_AND_MONTH.findall(written))))
 
 
 class _Known(_Read):

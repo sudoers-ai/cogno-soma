@@ -51,8 +51,8 @@ def test_the_words_of_a_number_that_are_other_words_too(text, digits):
     ("May the third", "3/5"), ("the twenty-first of May", "the 21/5"), ("twenty-first", "21"),
     ("First, the second kiln", "First, the second kiln"), ("um de maio", "1/5"), ("31 de maio", "31/5"), ("32 de maio", "32 de maio"), ("May 1", "1/5"),
     ("May 31", "31/5"), ("May 32", "May 32"),
-    ("cada um de nós", "cada um de nós"), ("5.10.2031", "5/10/2031"),
-    ("5-10-2031", "5/10/2031"), ("version 1.10.2031.4", "version 1.10.2031.4"), ("45 de maio", "45 de maio"),
+    ("cada um de nós", "cada um de nós"), ("5.10.2031", "5/10/2031"), ("It is on 5.10.2031.", "It is on 5/10/2031."),
+    ("5-10-2031", "5/10/2031"), ("É em 05-10-2031.", "É em 05/10/2031."), ("version 1.10.2031.4", "version 1.10.2031.4"), ("45 de maio", "45 de maio"),
     ("May 95", "May 95"), ("October 14h", "October 14h"), ("may 5 times", "5/5 times"),
 ], ids=str)
 def test_the_dates(text, digits):

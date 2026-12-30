@@ -352,7 +352,7 @@ class TestANumberConfirmsOnlyANumberOfItsKind:
 
     @pytest.mark.parametrize("found", ["20 vagas", "$ 20", "às 20h", "sala 20", "20%", "20 dias"])
     def test_a_day_the_judge_refused_is_held_by_a_day(self, found):
-        for claim, cited in (("no dia 20", "20/9"), ("on the 20th", "day 20"), ("el día 20", "día 20"), ("em 20-09", "20-09")):
+        for claim, cited in (("no dia 20", "20/9"), ("on the 20th", "day 20"), ("el día 20", "día 20"), ("em 20-09", "20-09"), ("em 20-09", "20/9"), ("on 20-9", "day 20")):
             ctx = turn(read(found), reply=f"Oi! A turma é {claim}. Traga argila.", critique=f"{cited} is in no result")
             assert run(ctx)[1] == f"Oi! Traga argila.\n\n{READS}", claim
 
@@ -360,6 +360,25 @@ class TestANumberConfirmsOnlyANumberOfItsKind:
     def test_a_day_written_with_a_dash_is_no_hour(self, claim):
         ctx = turn(read("09:00-18:00"), reply=f"Oi! A turma é {claim}. Traga argila.", critique=f"{claim} is in no result")
         assert run(ctx)[0] is (claim != "das 9-18h")
+
+    @pytest.mark.parametrize("claim", ["5.8.2031", "05.08.2031", "05-08-2031", "5/8/2031"])
+    def test_the_stop_after_a_date_is_no_part_of_it(self, claim):
+        reply = f"Oi! A turma é em {claim}. Traga argila."
+        for critique in (f"The draft says {claim} and no result has it", "5/8/2031 is in no result", ""):
+            assert run(turn(read("20 vagas"), reply=reply, critique=critique))[1] == f"Oi! Traga argila.\n\n{READS}", critique
+            assert run(turn(read("2031-08-05"), reply=reply, critique=critique)) == (False, reply, NOTHING), critique
+
+    @pytest.mark.parametrize("claim", ["é das 8-10h", "custa $ 8-10", "é para 8-10 alunos", "é na 8-19"])
+    def test_what_is_no_day_of_a_month_is_not_the_day_the_judge_refused(self, claim):
+        reply = f"Oi! A turma {claim}. Traga argila."
+        found = read("aberto das 8h às 10h; $ 8 ou $ 10; 8, 10 e 19")
+        assert run(turn(found, reply=reply, critique="day 8 is in no result")) == (False, reply, NOTHING)
+
+    @pytest.mark.parametrize("claim", ["às 12h", "às 12:00", "at 12 p.m.", "ao meio-dia"])
+    def test_a_clock_of_twelve_hours_shows_midnight_as_a_12(self, claim):
+        reply = f"Oi! A turma é {claim}. Traga argila."
+        for found, stays in (("a turma é às 12:00", True), ("a turma é na sala azul", False)):
+            assert run(turn(read(found), reply=reply, critique="The draft says 12 a.m., and no result has it"))[0] is not stays
 
     def test_the_digits_of_a_random_id_are_no_price(self):
         for price in ("$ 90", "$ 1111", "$ 5"):
@@ -540,7 +559,7 @@ def test_the_words_with_a_capital_and_where_one_means_something():
 def test_the_number_of_a_value_whatever_its_unit():
     d = Decimal
     for key, numbers in [(("date", 5, 10, None), {5}), (("time", 14, 30), {14, 2}), (("time", 12, 0), {12}),
-                         (("time", 9, 0), {9}), (("time", 0, 5), {0}), (("unit", d(14), "h"), {14, 2}),
+                         (("time", 9, 0), {9}), (("time", 0, 5), {0, 12}), (("unit", d(14), "h"), {14, 2}),
                          (("unit", d(30), "h"), {30}), (("unit", d(14), "d"), {14}), (("unit", d(24), "h"), {24}),
                          (("money", d("-7.5")), {d("7.5")}), (("money", d(14)), {14}), (("money", d("NaN")), set())]:
         assert wh._numbers([key]) == numbers, key

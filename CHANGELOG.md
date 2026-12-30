@@ -235,7 +235,7 @@
   - `reply.withheld.withhold_rejected_claims` holds a number with no unit by an amount, a count or any number you declared,
     and no longer by a piece of a day, of an hour, of a telephone, of a document or of a random id. "7 places left" went out
     over a read that only had 7/8, "dia 20" over "20 places", and "$ 90" over an id with "8f90" in it. A day the judge refused
-    needs a day. What a sentence has as a day or an hour stays: "dias 5, 6 e 7" over three dates, "das 9 às 18h" over 09:00.
+    needs a day, "08-03" and "05.08.2031." too. What a sentence has as a day or an hour stays: "dias 5, 6 e 7" over three dates, "das 9 às 18h" over 09:00.
   - `reply.withheld.withhold_rejected_claims` takes no value on the contact's word when there is no critique to go by. "I was told it is
     $ 10" let a reply that no judge had read say "The class is $ 10". Their own telephone still stays, and
     `trust_the_contact=True` is the answer of before.

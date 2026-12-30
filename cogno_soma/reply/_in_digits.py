@@ -102,7 +102,7 @@ _DAY_MONTH = re.compile(
     re.IGNORECASE)
 _MONTH_DAY = re.compile(
     rf"\b({_MONTH})\s+(?:the\s+)?(\d{{1,2}})(?:st|nd|rd|th)?(?![\d:/%h]|[.,]\d){_YEAR}", re.IGNORECASE)
-_DOTTED_DATE = re.compile(r"(?<![\d./-])(\d{1,2})([.-])(\d{1,2})\2(\d{4})(?![\d./-])")
+_DOTTED_DATE = re.compile(r"(?<![\d./-])(\d{1,2})([.-])(\d{1,2})\2(\d{4})(?![\d/-]|\.\d)")
 # "2031-10-05T14:30:00.000-03:00": what a machine writes. The seconds and the zone are no hour.
 _STAMP = re.compile(
     r"(?<![\d.])(?<!\d-)(\d{4})([-/])(\d{2})\2(\d{2})(?:(T|\s)(\d{2}:\d{2})(?!\d)(?::\d{2}(?:[.,]\d{1,9})?"
