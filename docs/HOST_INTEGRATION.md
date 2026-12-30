@@ -734,8 +734,9 @@ on; a question that cannot be asked leaves the reply as it was.
 The confirmation gate holds a call and the contact is asked. On the next turn:
 
 1. **Decide.** `decision.decide_hold(state, text, rules=…, fresh=…, proactive=…, asks_persona=…,
-   other_target=…, reproposed=…)`. The five facts are yours and none has a default. A release needs
-   `fresh` and `reproposed` to be `True` and the other three `False`; any other value carries. When a
+   other_target=…, reproposed=…, unread=…)`. The facts are yours, and the first five have no default.
+   `unread` has one, `False`, and it is the lax side: see *A yes that was already on its way*. A release
+   needs `fresh` and `reproposed` to be `True` and the others `False`; any other value carries. When a
    fact is expensive, ask first with the value that would release, and again with the real one only if
    the answer was `release`.
 2. **On `release`**, put `decision.confirm_stamp(held)` in the turn's metadata and save
@@ -748,7 +749,8 @@ The confirmation gate holds a call and the contact is asked. On the next turn:
    first (`immediacy.reschedule_held_to_now`), from the call or calls it is about. When `immediacy.asks_which_now` is
    `True` there are several it could be: ask which, and change none. "Os dois", "todas" and a list of
    names change each one they say.
-4. **On `drop`**, `decision.hold_drop_reason` says why. It is a closed word and can be logged.
+4. **On `drop`**, `decision.hold_drop_reason` says why. `decision.hold_kept_reason` says why a YES did not
+   release. Both are closed words and can be logged.
 
 **`HoldRules`** is built once. `clock_spans` is `cogno_anima.explicit_values.clock_time_spans`
 (cogno-anima 0.1.15 or later). `tokens` must return something for every word: a word it drops makes the
@@ -817,6 +819,48 @@ bound. A state with no time is an old one.
 room and channel): `decide_hold` reads the state it is given, and one release belongs to one saved state.
 Two "sim" at the same moment, with no lock, run the call twice.
 
+**A yes that was already on its way.** A turn takes seconds, and the contact goes on writing: the "ok" they
+wrote to something else is read over a proposal they had not seen. Two instants tell, on one clock. Save the
+hour of the proposal with it, and keep one `proposals.ShownProposals(max_conversations=…)` in your process:
+
+```python
+shown.written(key, made=proposed_at)                      # BEFORE the state with the proposal is saved
+shown.handed_over(key, made=proposed_at, now=time())      # when the channel took the reply, and only then
+unread = decision.written_unread(made=proposed_at, read_until=shown.read_by(key, wrote=written_at))
+```
+
+`written_at` is when the message was written, if your channel says, and else when it reached you. A yes that
+comes out `unread` releases nothing and drops nothing: show the proposal again, and the next yes answers it. A
+missing instant counts as unread, so a hold you saved with no hour asks once more. A refusal is read as always.
+The record is of ONE process and in memory: after a restart, or for a conversation it had no room for, only the
+hour of the message is compared with the one of the proposal.
+
+**In a group the yes comes with your mention.** "@bento sim" has one word more than a yes, and releases
+nothing. Ask `decision.is_bare_answer(text, names=…)`, with the names your channel writes after the "@" for this
+agent; when it says yes, decide over `decision.without_own_mention(text, names=…)`.
+
+**A yes with nothing held has three answers.** `nothing_held.apply_nothing_held_net` puts a sentence of yours in
+the place of a reply that asks for a confirmation nobody is waiting for. "There is nothing for you to confirm" is
+not true of every such turn, so give it `expired` (this turn dropped the hold with `DROP_STALE`),
+`previous_reply`, `agent_opened`, and your sentence for the first case in `expired_texts`:
+
+- **the proposal expired.** The reply says so and asks whether to prepare it again. Save `text_proposal_record` as
+  on any turn: the yes to THAT question goes to the executor, which proposes again, and the new proposal waits for
+  its own yes. What expired is never released;
+- **they answered a question of yours.** `wants_another_step(ctx)` is `True`, once. Run the SAME message again and
+  send it to the executor, with no correction and no forced tool, and call the net with `redone=True`. If that
+  second pass fails, or `asks_with_nothing_held(ctx2, voiced=…)` says that it asks again over nothing, send the
+  first reply: it is your sentence already. A turn that wrote something is never run again;
+- **anything else:** the sentence of always. So is a message that refuses (`nothing_held.refuses`).
+
+Without these facts the net answers what it always answered.
+
+**A proposal you show with a warning** ("I could not check every part of this text") has to keep it when it is
+shown again. Save `reproposal.mark_warned(held)` in the place of the rows and build the line with
+`reproposal.line_of(held, line=…, warned=…)`. Give `drop_confirmation_question` the fixed beginnings of your
+lines in `openings`, so that a word of yours is not taken for a name that is held. Over a marked proposal, "which
+part could you not check?" refuses nothing.
+
 **What a caller may do with an answer.** `answers_text_proposal` chooses a route and confirms nothing.
 `answers_read` may force the READ it names, never a write. The call a `*_rearm` returns goes to the
 confirmation gate from the start.
@@ -831,7 +875,9 @@ Call each one where its question can still be answered:
 | before the voice reads the turn | `superseded.scrub_superseded_misses` | the text of a resolved miss, until the restore |
 | after the voice | `superseded.restore_superseded_originals`, always | the records, back to the tool's own words |
 | after the voice, before your rules about sends | `read_failure.drop_false_opening`, `withheld.withhold_rejected_claims` | the reply |
+| on the reply your repairs leave, before the session or a proposal keeps it | `withheld.withhold_what_another_pass_refused` | the reply |
 | before a held call is judged, proposed and confirmed | `dictated.restore_in_calls`, `dictated.restore_translated_in_calls`, `same_text.restore_in_calls` | the text argument of the call |
+| when a rule of yours compares a send with the request | `dictated.texts_to_send` | nothing: it lists the texts the request hands over whole |
 | when the reply is final | `SourceLine.strip_if_disabled`, then `SourceLine.cite` and `place` | one line of the reply |
 | last | `provenance.stamp_provenance` | nothing: it stamps a record on `ctx.metadata` |
 
@@ -844,8 +890,8 @@ required. A forgotten one is a `TypeError` on the first call, not a rule that is
 **A switch is a literal.** `enabled=True` turns the source line on, and `"1"` does not. `confirmed=False`
 is the only value that lets a held text be put back, and `None` is not "not yet".
 
-**A turn that cannot be read is left alone, with one exception.** `withhold_rejected_claims` acts on a
-reply the judge already refused, so a reply it cannot check is replaced by your note. Pass
+**A turn that cannot be read is left alone, with one exception.** The two rules of `withheld` act where the
+judge refused something, so a reply they cannot check is replaced, whole, by a sentence of yours. Pass
 `ship_unchecked=True` to send it anyway. A turn with no verdict is checked against everything it read,
 and `trust_unjudged=True` leaves it alone.
 
@@ -855,7 +901,9 @@ the contact having said it is not one. With no verdict to go by theirs still los
 another value of that kind, and to the prices you declared, but their own telephone stays where nobody
 speaks of a payment. A link, and in a reply about a payment, whichever sentence says so, an
 e-mail address, a telephone, a document, an account or a random key, needs a read or your own declaration
-every time, whatever the judge cited. Two arguments are a MUST when you adopt the withholding:
+every time, whatever the judge cited. The context you write is not one of them, because its lines may repeat what
+the contact wrote. `trust_context_links=True` lets a link of `mk.EGO_CONTEXT` stay while the judge refused no
+address. Two arguments are a MUST when you adopt the withholding:
 
 - `contact` (and `session`): the contact's own words. They are read when there is no critique to go by.
 - `known_names`: the contact's name, the persona's, the company's. Without them "Hi, Bia!" leaves the
@@ -870,6 +918,38 @@ that say "à noite".
 `trust_unjudged=True` does not avoid it, because a judge that was asked and
 did not answer is not a turn with no verdict. Decide it for your deployment, and count how often your judge
 fails before you do.
+
+**A turn of several passes.** You may run the pipeline more than once for one reply: a model that failed, a
+claim that was not true, a reply that repeated the last one. The contact reads the text of ONE pass, and the judge
+may have refused a value in another. `withhold_rejected_claims` reads the pass it is given. When the repairs are
+done, run the rule once more over the turn:
+
+```python
+changed = withhold_what_another_pass_refused(
+    ctx, passes, spec,                        # every context the turn took, the discarded and the dead ones too
+    voiced=lambda one: the_voices_words(one), # what the voice wrote in a pass, before a sentence of yours joined it
+    contact=ctx.user_input, action_asked=they_asked_for_something_to_be_done(ctx),
+    only_cut=the_reply_only_lost_a_sentence(ctx))
+if changed:
+    before, now = changed                     # put `now` wherever you had kept `before`
+```
+
+- It writes `ctx.superego_result.response` only, and says what it changed. The session and the question a
+  "yes" will answer have to hold the text the contact read. If a repair runs after it and brings the text of another
+  pass, run it again over that one.
+- A value goes when the judge refused it in ANY pass, and no read of any of them, nothing you declared and no write
+  that was done holds it. A text its OWN judge approved keeps what that judge had in front of it too: the context,
+  what the contact asked to be done, the days and the hours of the calls, what a failed call answered.
+- A verdict nobody could read refuses what ITS pass wrote, and only in a text whose own judge said nothing.
+- A name or a weekday in the critique of another pass takes nothing out: that critique was about another text.
+- A sentence of yours beside the words of the voice is neither weighed nor cut. `voiced` is how the rule tells: with
+  `None` for `ctx` it weighs every sentence, yours too.
+- When only courtesy is left (`spec.says_nothing`), the reply is your `spec.nothing_left`, or `spec.not_done` when a rule of
+  yours had already cut a claim out. For a message the agent opened, ask `nothing_was_left(ctx.metadata)`, after
+  either rule, and send nothing. It is `True` as well for a reply that was withheld whole because nobody could
+  check it.
+- A rule of yours that only took a sentence OUT of a reply did not replace it: do not pass `already_replaced=True` for it,
+  and pass `only_cut=True` here.
 
 **What it lets out by design.** Both of these have a source, and no rule that reads values can tell:
 

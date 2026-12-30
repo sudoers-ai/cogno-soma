@@ -41,21 +41,32 @@
 - **`cogno_soma.holds`: a held action and the words that answer it.** New sub-package, imported by
   path; nothing in the pipeline calls it.
   - `decision` releases, carries or drops a held call (`decide_hold`, `HoldRules`): a yes is the WHOLE
-    message, or a yes that names what is held, and the five facts of the turn are required and must be
-    literal booleans. Beside a refusal or a doubt (a word or a mark), another name, another time or
-    another amount, no yes releases. Neither does a sentence made of the words of a yes that is another
-    request: "confirma com a Ana", "a Ana confirma", "manda para a Ana" over what is no send to her,
-    "manda por email", "ok, já já", "isso é da Ana", "obrigada 🙏". A name is the held one from its first
-    word: "a Ana" is not "Mãe da Ana". With several actions held, one plain yes releases all of them.
+    message, or a yes that names what is held, and five facts of the turn are required and must be
+    literal booleans. A sixth, `unread`, holds back a yes that was written before the proposal was shown:
+    `written_unread` compares two instants of the application's, and a missing one is not "they had read it".
+    `hold_kept_reason` says why a yes did not release. `is_bare_answer` reads "@bento sim" as the bare yes it
+    is, for the names the agent answers to. Beside a refusal or a doubt (a word or a mark), another name,
+    another time or another amount, no yes releases. Neither does a sentence made of the words of a yes that
+    is another request: "confirma com a Ana", "a Ana confirma", "manda para a Ana" over what is no send to
+    her, "manda por email", "ok, já já", "isso é da Ana", "obrigada 🙏". A name is the held one from its
+    first word: "a Ana" is not "Mãe da Ana". With several actions held, one plain yes releases all of them.
+  - `proposals.ShownProposals`: which proposal is in front of whom, and since when. One bounded record in
+    memory, by conversation, with no clock of its own.
   - `immediacy` reads "now" over an action scheduled for later: it changes each call the message is about
     (the only one, the ones it names, "os dois", "todas"), and else it says to ask which.
   - `choice` reads the answer to "which of these did you mean?", and finds a name through the
     application's `search_name`; without one, only an exact name counts. A number is compared whole, and
     a name that is also the place of another picks nobody. So does a label that is no option ("turma b").
-  - `date_resume` and `carry` run a request one turn later. `nothing_held` is a yes with nothing to
-    release, and `after_failure` keeps a confirmation question out of a turn whose action failed.
-    `reproposal` lets a yes release only what the contact has just read, with no other question beside it.
-    `short_reply` records which rule read a short message. What the application declares about its tools comes in as a `CallFacts`.
+  - `nothing_held` is a yes with nothing to release, and it has three answers (`nothing_held_case`): the
+    proposal they saw had expired, and the reply says so and offers to prepare it again (`ExpiredTexts`); they
+    answered a question of the assistant's own, and the turn asks for one more step, once
+    (`wants_another_step`); anything else. `refuses` is its one reader of a refusal, in Portuguese, English
+    and Spanish, and "no grupo dos pais" is none.
+  - `date_resume` and `carry` run a request one turn later, and `after_failure` keeps a confirmation
+    question out of a turn whose action failed. `reproposal` lets a yes release only what the contact has
+    just read, with no other question beside it, and a proposal shown with a warning keeps it when it is
+    shown again (`mark_warned`, `line_of`). `short_reply` records which rule read a short message. What the
+    application declares about its tools comes in as a `CallFacts`.
 
 - **`Hooks.of(hooks)` and `Hooks.chain(field, fn, *, first=False)`** — several behaviours on one
   hook point, without wrapping by hand the callable that is already there.
@@ -149,6 +160,14 @@
     application's note; `ship_unchecked=True` sends it as it is. A condition or a debt that goes ("Falta pagar $ 95.")
     takes only a promise with it ("Vaga garantida."), and never a sentence with a day, an hour, a number or a name
     of its own.
+    - `withhold_what_another_pass_refused` is the rule over a turn of several passes. A value the judge refused in
+      ANY of them does not go out in the text of another, the discarded and the dead ones among them, unless a read,
+      a declaration or a write that was done holds it. A text its own judge approved keeps what that judge had in
+      front of it, and a verdict nobody could read refuses what its own pass wrote and nothing else. The application
+      hands in the passes and says which words are the voice's: a sentence of its own is never cut.
+    - `WithholdingSpec` has four optional fields. `says_nothing`, `nothing_left` and `not_done` are for a reply with
+      nothing left that answers, and `nothing_was_left` tells the application, which may then send nothing.
+      `trust_context_links=True` keeps a link that only the application's own context has.
   - `cuts`: `passages`, `without_numbering`, `with_what_goes`, `names_a_day`, `announces`, `only_courtesy`. The
     rules `withheld` cuts by, for a rule of the application's: where a reply may be cut, which sentences go
     with the one that goes, and whether what is left says anything. With `offer_is_courtesy=True`, an offer of
@@ -164,7 +183,9 @@
   - `dictated` and `same_text`: `HeldText` and the `restore_*` functions. A held message goes out in the
     words its author typed, now or before, unless the model's own words around them say something, or
     the earlier text speaks to somebody else. `confirmed` is required, and only the literal `False` lets a
-    text be put back. Portuguese requests.
+    text be put back. `texts_to_send` lists the texts a request hands over WHOLE: after a colon of the first
+    line, or in quotes, right after a sentence that orders a send, points at the text and asks for nothing else.
+    "I got this message:" and "send this and check:" hand over none. Portuguese requests.
   - `entity_focus`: `focus_from_executions`, `carry_focus`, `entity_block`. Which record of the
     application the conversation is about.
   - `protocols`: the shapes the application answers, `CallFacts` and `SearchName` among them.
@@ -202,6 +223,15 @@
 
 ### Changed
 
+- **`cogno_soma.holds` and `cogno_soma.reply`, for a host that already imports them.** Everything added to
+  them above does nothing until it is given its facts, and three answers changed:
+  - `reply.withheld.withhold_rejected_claims` finds a telephone, a document or a key that the critique cites
+    however either one spaces it. A reply that said one the judge refused kept it, and loses it now. Each ends
+    where its sentence or its line does: a number that starts the next one is no more taken for its last digits.
+  - `reply.cuts.without_numbering` takes out only the numbers that count the items, one after the other. In
+    "1. A aula custa 45. 2. O kit custa 90." the 45 is a value, and stays.
+  - `reply.dictated` reads more titles with a dot ("Exma.", "Ilmo.", "Sta.", "Profs.", "Adv."): none of them
+    ends a sentence of the author's.
 - **The floor of `cogno-anima` is 0.1.13** (it was 0.1.9), the first version whose prompt guard
   reserves the markers of the executor. `cogno_soma.blocks` relies on it.
 - **The prompt guard of `cogno_soma.blocks` stops at what a reserved word could reach.** Each block was read
