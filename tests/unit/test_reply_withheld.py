@@ -480,6 +480,14 @@ class TestWhatIsANameAndWhatOnlyOpensASentence:
         for critique in (f"{word} resposta tem um tom frio.", f"O tom é frio. {word} frase é longa.", f'"{word} aula" sounds cold.'):
             assert run(turn(read("x"), reply=reply, critique=critique)) == (False, reply, NOTHING), critique
 
+    @pytest.mark.parametrize("claim", ["Restam 7 vagas", "Faltam 7 dias", "Vence no dia 7", "Funcionamos até as 7h", "Parcelamos em 7 vezes", "Agendei para o dia 7",
+                                       "Remaining: 7 seats", "Lasts 7 days", "Quedan 7 cupos", "Trabajamos hasta las 7h"])
+    def test_neither_is_the_verb_of_an_answer_the_judge_quotes(self, claim):
+        """A read has the value, so it stays, whatever the judge says of it."""
+        reply = f"Oi! {claim}. Traga argila."
+        ctx = turn(read("7 vagas, 7 dias, 7 days, dia 7, 7h, 7"), reply=reply, critique=f"The draft says «{claim}», and no result has it")
+        assert run(ctx) == (False, reply, NOTHING)
+
     # Short for something else, or a word of every day: somebody is called by it all the same.
     NAMES = ["Max", "Ed", "Art", "Mar", "Cel", "Clara", "Rosa", "Sol", "Luz", "Flor", "Lima", "Will", "Zé", "D'Ávila", "Ana-Lia", "IARA"]
 

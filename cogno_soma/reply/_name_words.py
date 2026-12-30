@@ -80,7 +80,22 @@ _WHAT_A_BUSINESS_NAMES = (
     "reply response resposta respuesta judge result results resultado resultados tool tools ferramenta herramienta frase sentence claim "
     "primeira primeiro primera primer first segunda second ultima ultimo last proxima proximo next nova novo new nueva nuevo").split()
 
+# What an answer of a business often opens with, and a critique that quotes the answer too.
+_OPENS_AN_ANSWER = (
+    "resta restam falta faltam sobra sobram restante vence vencem venceu acaba acabam chega chegam sai saem cabe cabem existe existem acontece "
+    "acontecem dura duram valem atende atendemos funciona funcionamos trabalhamos aceitamos parcelamos cobramos oferecemos recebemos precisamos "
+    "preciso confirmamos marcamos recebi enviei mandei marquei agendei reservei registrei anotei cancelei alterei mudei criei fiz achei confirmei "
+    "entendi entendido combinado marcado marcada reservado cancelado cancelada alterado enviado enviada recebido aberto aberta fechado "
+    "disponivel disponiveis esgotado esgotada chegue ligue responda escreva clique digite correto exato prazo vencimento desconto cupom boleto "
+    "cartao pix whatsapp saldo reuniao reunioes compromisso compromissos lembrete tarefa tarefas quantidade "
+    "queda quedan faltan sobran vencen funcionan aceptamos trabajamos ofrecemos existen duran caben necesito necesitamos anote "
+    "cancele disponible disponibles agotado llame escriba correcto exacto plazo descuento cupon recordatorio tarea tareas cita "
+    "citas reunion reuniones cantidad recibido "
+    "remaining remain remains starts ends runs lasts closes includes added booked scheduled reserved created updated cancelled canceled sent noted "
+    "available deadline discount coupon due reminder reminders appointment appointments meeting meetings task tasks understood correct "
+    "exactly certainly definitely absolutely minimum maximum").split()
+
 #: The words a capital makes no name of.
 NOT_A_NAME = (WORDS_OF_VALUES | TITLES).union(
     _ARTICLES_AND_PREPOSITIONS, _CONJUNCTIONS_AND_ADVERBS, _PRONOUNS_AND_DETERMINERS, _VERBS, _COURTESIES,
-    _WHAT_A_BUSINESS_NAMES)
+    _WHAT_A_BUSINESS_NAMES, _OPENS_AN_ANSWER)
