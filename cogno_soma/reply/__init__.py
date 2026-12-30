@@ -21,6 +21,7 @@ module                 the rule
 ``pii_send``           a request to send that was stopped for its personal data is recognised
 ``dictated``           a held message goes out in the words its author dictated
 ``same_text``          a held message that repeats an earlier one goes out in the earlier words
+``addressee``          whom the text of a held message speaks to
 ``entity_focus``       which record of the application the conversation is about
 =====================  ===========================================================================
 """

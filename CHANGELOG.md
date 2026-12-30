@@ -140,7 +140,7 @@
     class of what was found and no text (`LOGGING.md`).
   - What has to find a name takes `search_name=None`. Without one only an exactly equal name counts,
     and nothing is suggested.
-- **`cogno_soma.reply`** — the reply against the facts of its turn: nine rules, each a module imported
+- **`cogno_soma.reply`** — the reply against the facts of its turn: ten rules, each a module imported
   by its path. Nothing in the pipeline calls one, and an existing host changes nothing. Tool names,
   sentences, ceilings and the comparison fold are parameters.
   - `provenance`: `ValueReader`, `ScanLimits`, `stamp_provenance`, `provenance_from_trace` and the
@@ -190,6 +190,10 @@
     text be put back. `texts_to_send` lists the texts a request hands over WHOLE: after a colon of the first
     line, or in quotes, right after a sentence that orders a send, points at the text and asks for nothing else.
     "I got this message:" and "send this and check:" hand over none. Portuguese requests.
+  - `addressee`: `addressee`, `addressee_of`, `WhoIsWho`. Whom the text of a held message speaks to: nobody by
+    name, the person it is for, somebody else, or in doubt. A name is anything with a capital that no list
+    knows, and a common word where a name would stand, so a nickname, a misspelt name and a name nobody has are
+    in doubt or somebody else's. What it does not see is in its docstring. Portuguese, English and Spanish.
   - `entity_focus`: `focus_from_executions`, `carry_focus`, `entity_block`. Which record of the
     application the conversation is about.
   - `protocols`: the shapes the application answers, `CallFacts` and `SearchName` among them.

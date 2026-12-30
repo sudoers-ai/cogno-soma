@@ -211,9 +211,11 @@ line carries").
 - `cogno_soma.reply._dictation_words`
 - `cogno_soma.reply._in_digits`
 - `cogno_soma.reply._name_words`
+- `cogno_soma.reply._notice_words`
 - `cogno_soma.reply._passages`
 - `cogno_soma.reply._references`
 - `cogno_soma.reply._whose_words`
+- `cogno_soma.reply.addressee`
 - `cogno_soma.reply.cuts`
 - `cogno_soma.reply.entity_focus`
 - `cogno_soma.self_reads`

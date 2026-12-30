@@ -215,6 +215,7 @@ any I/O, through the dispatcher you open for it.
 | `cogno_soma.reply.read_failure` | a false "I could not read it" leaves the head of the reply | what such an opening names |
 | `cogno_soma.reply.pii_send` | a request to send, stopped for its personal data, is recognised | the tools that send, and the words of a send |
 | `cogno_soma.reply.dictated`, `.same_text` | a held message goes out in its author's words; and which texts a request hands over whole, to be sent as they are | what each tool declares about the text it delivers |
+| `cogno_soma.reply.addressee` | whom the text of a held message speaks to: a text that calls one person is not shown as a message to another | the names in play, and whether two words may be the same name misspelt |
 | `cogno_soma.reply.entity_focus` | which record the conversation is about | the tools that touch one, and the keys of their result |
 
 How to wire each one: `docs/HOST_INTEGRATION.md` §7.
