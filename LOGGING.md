@@ -149,7 +149,9 @@ line carries a traceback.
 | `cogno_soma.reply.provenance` | `provenance_failed` (`error`) | WARNING | the record of where the reply's values came from could not be made; the turn carries `failed` instead |
 | `cogno_soma.reply.provenance` | `provenance_declare_failed` (`error`) | WARNING | a declared source could not be read, and grounds nothing on this turn |
 | `cogno_soma.reply.withheld` | `rejected_claim_withheld` (`withheld`, `judged`) | WARNING | sentences the judge contested and no read confirms were taken out of the reply; `withheld` is how many. `judged=False`: there was no critique to go by, so every value no read holds was contested |
+| `cogno_soma.reply.withheld` | `rejected_claim_withheld` (`withheld`, `judged`, `over=turn`) | WARNING | the same, for what the judge refused in ANOTHER pass of the turn. `judged=False`: no verdict of the turn could be read |
 | `cogno_soma.reply.withheld` | `withheld_check_failed` (`error`) | WARNING | a contested reply could not be checked; the note goes out in its place, unless the application chose to ship it |
+| `cogno_soma.reply.withheld` | `withheld_check_failed` (`error`, `over=turn`) | WARNING | the reply could not be weighed against the other passes of the turn; your sentence goes out in its place, unless the application chose to ship it |
 | `cogno_soma.reply.superseded` | `superseded_miss_suppressed` (`count`) | INFO | the misses that a later call resolved, taken out of what the voice reads |
 | `cogno_soma.reply.superseded` | `superseded_turn_unreadable` (`error`) | DEBUG | the turn's calls could not be read; nothing is taken out |
 | `cogno_soma.reply.superseded` | `superseded_record_unreadable` (`error`) | DEBUG | one call could not be read; it stays as it was |
@@ -211,6 +213,7 @@ line carries").
 - `cogno_soma.reply._name_words`
 - `cogno_soma.reply._passages`
 - `cogno_soma.reply._references`
+- `cogno_soma.reply._whose_words`
 - `cogno_soma.reply.cuts`
 - `cogno_soma.reply.entity_focus`
 - `cogno_soma.self_reads`
@@ -235,7 +238,7 @@ No message formats user text, a prompt, a tool argument or gathered data.
   A block, a name, a link or a message is never in them.
 - The lines of `cogno_soma.holds` carry closed tokens and the CLASS of an exception, never what it
   said: a rule that failed there was reading the contact's message.
-- The lines of `cogno_soma.reply` carry a count, an outcome of a closed list, or `error`: the CLASS
+- The lines of `cogno_soma.reply` carry a count, an outcome of a closed list, `over=turn`, or `error`: the CLASS
   of the exception. The values, titles and messages those rules compare are never written.
 - Three DEBUG lines carry a traceback. It is the exception of soma's own bookkeeping, and
   it says what that exception says.
