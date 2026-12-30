@@ -973,7 +973,8 @@ if changed:
   plain word.
 
 **A total is the sum of all its parts.** "$ 80, $ 40 and $ 80" is $ 200. A sum of some of them does not go out as
-the total, and when a total goes, the sums the reply made on the way to it go too. The parts a read holds stay.
+the total, and when a total goes, the sums the reply made on the way to it go too. A total goes with any part that goes,
+because it would still say how much that part was. The parts a read holds stay, and so does a total a read holds.
 
 **A rule of yours that takes a sentence out.** `reply.cuts` holds what the withholding cuts by. `passages(text)`
 gives the pieces and the space after each; decide which ones you refuse; `with_what_goes(texts, gone)` adds the ones

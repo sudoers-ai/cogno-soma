@@ -18,7 +18,8 @@ something could not be confirmed.
 * **A total stays when the arithmetic comes out**, over values written with the SAME unit: the sum
   of ALL the parts the reply lists and the turn holds, repeats included, or of all the ones that were
   read, in a sentence that says it is a total. A sum of some of the parts is no total, and when a
-  total goes, a sum the reply made of some of its parts goes with it. The parts a read holds stay.
+  total goes, a sum the reply made of some of its parts goes with it. A total goes with any part that goes: it would say
+  how much that part was. The parts a read holds stay, and so does a total a read holds.
   An amount the reply lists times the units of time it lists ("$ 80 an hour, 3 hours") counts too. A
   room number and a day are no price, whatever they add up to, and neither is a number with no unit.
 * **A sentence goes whole or stays whole**, and it only ends where that is sure (``_passages``): the
@@ -344,6 +345,20 @@ class _Parts:
                 for number, times in self._said.items()):
             return None
         return self._sum
+
+
+def _parts_said(at: int, amounts: "Sequence[Sequence[tuple[str, Decimal, bool]]]") -> "list[int]":
+    """The passages with the parts of the total that the passage ``at`` says and no read holds: the amounts of its unit right before it
+    or, when there are not two of them there, right after it."""
+    units = {unit for unit, _, held in amounts[at] if not held}
+    for step in (-1, 1):
+        run, one = [], at + step
+        while 0 <= one < len(amounts) and any(unit in units for unit, *_ in amounts[one]):
+            run.append(one)
+            one += step
+        if sum(unit in units for one in run for unit, *_ in amounts[one]) > 1:
+            return run
+    return []
 
 
 def _read_evidence(ctx: Any, executions: Executions) -> str:
@@ -920,16 +935,18 @@ def _weigh(reply: str, texts: "list[str]", *, cited: "_Cited | _CitedElsewhere",
     if only_if_named and not any(contested(at, named=True) for at in range(len(texts))):
         return 0, [False] * len(texts)
     rejected = [contested(at) for at in range(len(texts))]
-    gone = with_what_goes(texts, rejected)
-    # A total that goes leaves no sum of some of its parts behind, to be read as the total.
-    unread = [[quantity for key, held in values if not held and (quantity := _quantity(key, reader)) is not None] for values in listed]
-    taken = [total for text, values, out in zip(texts, unread, gone) if out and _A_TOTAL.search(plain(text)) for total in values]
-    left_over = [not out and any(unit == of and part < total for unit, part in values for of, total in taken)
-                 for values, out in zip(unread, gone)]
-    if any(left_over):
-        rejected = [no or partial for no, partial in zip(rejected, left_over)]
+    amounts = [[(*quantity, held) for key, held in values if (quantity := _quantity(key, reader)) is not None] for values in listed]
+    unread = [[(unit, number) for unit, number, held in values if not held] for values in amounts]
+    sums = {at: _parts_said(at, amounts) for at, text in enumerate(texts) if unread[at] and _A_TOTAL.search(plain(text))}
+    while True:
         gone = with_what_goes(texts, rejected)
-    return sum(rejected), list(gone)
+        # A total that goes leaves no sum of some of its parts behind, to be read as the total. One with a part that goes says what it was.
+        taken = [total for at in sums if gone[at] for total in unread[at]]
+        left_over = [not out and (any(unit == of and part < total for unit, part in unread[at] for of, total in taken)
+                                  or any(gone[part] for part in sums.get(at, ()))) for at, out in enumerate(gone)]
+        if not any(left_over):
+            return sum(rejected), list(gone)
+        rejected = [no or partial for no, partial in zip(rejected, left_over)]
 
 
 def _screen(reply: str, critique: "Optional[str]", evidence: str,

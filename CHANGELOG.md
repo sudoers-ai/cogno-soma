@@ -234,6 +234,8 @@
     and no longer by a piece of a day, of an hour, of a telephone, of a document or of a random id. "7 places left" went out
     over a read that only had 7/8, "dia 20" over "20 places", and "$ 90" over an id with "8f90" in it. A day the judge refused
     needs a day. What a sentence has as a day or an hour stays: "dias 5, 6 e 7" over three dates, "das 9 às 18h" over 09:00.
+  - `reply.withheld`: a total goes with any part of it that goes, unless a read holds it. With "$ 80" refused, "The kit is $ 40. In
+    all, $ 120." still said how much the refused price was.
   - `reply.cuts.without_numbering` takes out only the numbers that count the items, one after the other. In
     "1. A aula custa 45. 2. O kit custa 90." the 45 is a value, and stays.
   - `reply.dictated` reads more titles with a dot ("Exma.", "Ilmo.", "Sta.", "Profs.", "Adv."): none of them

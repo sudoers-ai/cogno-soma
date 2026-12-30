@@ -575,6 +575,30 @@ def test_a_part_no_read_holds_is_not_a_part():
     assert run(ctx)[1:] == (READS, {"outcome": "rejected_claim_withheld", "withheld": 2})
 
 
+@pytest.mark.parametrize("reply,left", [
+    ("A mensalidade é $ 80. A matrícula é $ 40. O total é $ 120.", "A matrícula é $ 40."), ("The total is $ 120. The class is $ 80. The kit is $ 40.", "The kit is $ 40."),
+    ("La clase cuesta $ 80. El material cuesta $ 40. En total son $ 120. Traiga arcilla.", "El material cuesta $ 40. Traiga arcilla."),
+    ("The kit is $ 40. The class is $ 80. The oven is $ 10. Altogether, $ 130.", "The kit is $ 40. The oven is $ 10.")])
+def test_a_total_goes_with_the_part_the_judge_refused(reply, left):
+    ctx = turn(read("40, 10"), reply=f"Oi! {reply}", critique="$ 80 is in no result")
+    assert run(ctx)[1:] == (f"Oi! {left}\n\n{READS}", {"outcome": "rejected_claim_withheld", "withheld": 2})
+    whole = turn(read("40, 10, 80"), reply=f"Oi! {reply}", critique="$ 80 is in no result")
+    assert run(whole) == (False, f"Oi! {reply}", NOTHING)
+
+
+def test_a_total_under_a_list_goes_with_it_and_one_a_read_holds_stays():
+    listed = "- The class: $ 80\n- The kit: $ 40\n\nTotal: $ 120"
+    assert run(turn(read("$ 40"), reply=f"Hi!\n\n{listed}", critique="$ 80?"))[1] == f"Hi!\n\n{READS}"
+    assert run(turn(read("$ 40, total $ 120"), reply="Hi! The class is $ 80. The kit is $ 40. The total is $ 120.", critique="$ 80?"))[1] == (
+        f"Hi! The kit is $ 40. The total is $ 120.\n\n{READS}")
+
+
+def test_CONTROL_a_total_of_something_else_stays():
+    for said in ("In all, 6 days.", "The kit is $ 40. In all, 6 days.", "Bring clay. In all, $ 90."):
+        ctx = turn(read("$ 40"), reply=f"The class is $ 80. {said}", critique="$ 80 is in no result")
+        assert run(ctx)[1] == f"{said}\n\n{READS}", said
+
+
 def test_a_total_of_what_was_read_stays_with_no_part_listed():
     ctx = turn(read("$ 12, $ 58 and $ 19"), reply="In all, $ 89.", critique="89 is not shown")
     assert run(ctx)[0] is False

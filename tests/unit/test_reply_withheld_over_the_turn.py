@@ -259,6 +259,11 @@ def test_a_read_that_only_has_the_digits_of_another_thing_holds_no_amount(found)
         assert after(a_pass(f"{TRUE} {says}"), a_pass("", attempt(critique), calls=(read(found),))) == f"{TRUE}\n\n{NOTE}"
 
 
+def test_a_total_goes_with_the_part_another_pass_was_refused():
+    ctx = a_pass(f"{TRUE} {PRICE} The kit is $ 40. In all, $ 85.", calls=[read("$ 40")])
+    assert after(ctx, a_pass("", attempt(REFUSED))) == f"{TRUE} The kit is $ 40.\n\n{NOTE}"
+
+
 def test_the_days_and_the_hour_of_a_read_are_no_price_and_no_count():
     for found, critique, says in (("nos dias 13, 14 e 15", "Nothing read says 15.", "We have 15 students."), ("dias 13, 14 e 15", "$ 15 is in no read.", "It is $ 15."),
                                   ("it opens at 15h30", "Nothing read says 15.", "We have 15 students.")):
