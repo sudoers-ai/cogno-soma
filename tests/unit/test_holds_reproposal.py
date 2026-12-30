@@ -8,8 +8,8 @@ from types import SimpleNamespace as NS
 import pytest
 
 from cogno_soma.holds import reproposal as r
-from cogno_soma.holds.decision import REPROPOSED_TURN_KEY as MARK
-from tests.unit._holds_kit import FACTS, fold
+from cogno_soma.holds.decision import HELD_UNDELIVERED_KEY, REPROPOSED_TURN_KEY as MARK, decide_hold
+from tests.unit._holds_kit import FACTS, POST, RULES, fold, state
 
 LINE = "Ainda falta confirmar: aviso para Runo Teske. Posso seguir?"
 OWN = {"ainda", "posso"}
@@ -47,6 +47,18 @@ def test_the_mark_is_written_and_struck():
     for turn_no in (None, True, "4", -1):
         clean: dict = {}
         assert not r.stamp(clean, turn=turn_no) and clean == {}
+
+
+def test_a_proposal_that_never_arrived_is_answered_by_no_yes_until_it_is_shown_again():
+    """The channel could not send the reply that had it, and whoever delivers says so in the state."""
+    held = {**state(POST), MARK: 4, HELD_UNDELIVERED_KEY: True}
+    facts = dict(rules=RULES, fresh=True, proactive=False, asks_persona=False, other_target=False, unread=False)
+    for shown in (True, r.shown(held, turn=4), False):
+        assert decide_hold(held, "sim", reproposed=shown, **facts) == "carry"
+    assert decide_hold(held, "não", reproposed=True, **facts) == "drop"
+    assert not r.stamp(held, turn=None) and held[HELD_UNDELIVERED_KEY] is True, "a turn with no number shows nothing"
+    assert r.stamp(held, turn=5) and HELD_UNDELIVERED_KEY not in held
+    assert decide_hold(held, "sim", reproposed=r.shown(held, turn=5), **facts) == "release"
 
 
 # ── the line ──────────────────────────────────────────────────────────────────────────────────

@@ -835,6 +835,11 @@ missing instant counts as unread, so a hold you saved with no hour asks once mor
 The record is of ONE process and in memory: after a restart, or for a conversation it had no room for, only the
 hour of the message is compared with the one of the proposal.
 
+**A reply that your channel could not deliver showed nothing.** Whoever delivers it learns that after the state was
+saved, so it writes `decision.HELD_UNDELIVERED_KEY: True` in the state, under the same lock. While the key is there no
+yes releases, whatever you say in `reproposed`; `reproposal.stamp` takes it out when a later reply shows the proposal
+again. If you show it with no `stamp`, take the key out yourself.
+
 **In a group the yes comes with your mention.** "@bento sim" has one word more than a yes, and releases
 nothing. Ask `decision.is_bare_answer(text, names=…)`, with the names your channel writes after the "@" for this
 agent; when it says yes, decide over `decision.without_own_mention(text, names=…)`.

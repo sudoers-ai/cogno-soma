@@ -189,8 +189,8 @@ HELD_TURNS_KEY = "held_turns"
 #: State: the number of the turn whose reply last showed the proposal
 #: (:mod:`cogno_soma.holds.reproposal`).
 REPROPOSED_TURN_KEY = "held_reproposed_turn"
-#: State: the reply that carried the proposal never reached the contact. Whoever delivers writes it;
-#: read it as ``reproposed=False``.
+#: State: the reply that carried the proposal never reached the contact. Whoever delivers writes it. While it is there
+#: no yes releases, whatever ``reproposed`` says, and :func:`cogno_soma.holds.reproposal.stamp` takes it out.
 HELD_UNDELIVERED_KEY = "held_undelivered"
 
 
@@ -871,7 +871,7 @@ def _held_back(state: "Mapping[str, Any]", *, proactive: bool, asks_persona: boo
                reproposed: bool, unread: bool) -> str:
     """Why a yes would not release with these facts, a value of :data:`HOLD_KEPT_REASONS`, or ``""`` when each
     one of them is the literal that releases."""
-    if reproposed is not True and state.get(HELD_UNDELIVERED_KEY):
+    if state.get(HELD_UNDELIVERED_KEY):
         return KEPT_NOT_DELIVERED
     if unread is True:
         return KEPT_WRITTEN_BEFORE
@@ -956,7 +956,8 @@ def decide_hold(state: "Optional[Mapping[str, Any]]", text: str, *, rules: HoldR
       two instants says ``False``, and a yes that was already on its way then releases what its author had not seen.
 
     A release needs ``fresh`` and ``reproposed`` to be ``True`` and the others ``False``. A value
-    that is not a boolean never releases. When a fact is expensive to know, ask first with the value
+    that is not a boolean never releases. Neither does a state that says the proposal was not delivered
+    (:data:`HELD_UNDELIVERED_KEY`), whatever you say of it. When a fact is expensive to know, ask first with the value
     that would release, and again with the real one only if the answer was a release."""
     return _step(state, text, rules=rules, fresh=fresh, proactive=proactive, asks_persona=asks_persona,
                  other_target=other_target, reproposed=reproposed, unread=unread)[0]

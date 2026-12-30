@@ -44,7 +44,8 @@
     message, or a yes that names what is held, and six facts of the turn are required and must be
     literal booleans. One of them, `unread`, holds back a yes that was written before the proposal was shown:
     `written_unread` compares two instants of the application's, and a missing one is not "they had read it".
-    `hold_kept_reason` says why a yes did not release. `is_bare_answer` reads "@bento sim" as the bare yes it
+    `hold_kept_reason` says why a yes did not release. A proposal whose reply was not delivered
+    (`HELD_UNDELIVERED_KEY`) releases on no yes, until it is shown again. `is_bare_answer` reads "@bento sim" as the bare yes it
     is, for the names the agent answers to. Beside a refusal or a doubt (a word or a mark), another name,
     another time or another amount, no yes releases. Neither does a sentence made of the words of a yes that
     is another request: "confirma com a Ana", "a Ana confirma", "manda para a Ana" over what is no send to

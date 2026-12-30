@@ -34,7 +34,7 @@ from typing import Any, Callable, Collection, Iterable, Mapping, MutableMapping,
 from cogno_soma.holds._reading import (WARNED_KEY, call_parts, held_rows, is_count, questions_in,
                                        shown_with_a_warning)
 from cogno_soma.holds.after_failure import strip_trailing_confirmation_asks
-from cogno_soma.holds.decision import REPROPOSED_TURN_KEY
+from cogno_soma.holds.decision import HELD_UNDELIVERED_KEY, REPROPOSED_TURN_KEY
 from cogno_soma.holds.facts import CallFacts, Fold
 
 __all__ = ["ADDED", "BLOCK", "LINE_KEY", "LINE_OUTCOMES", "REASONS", "SKIPPED", "TRACE_KEY", "UNMARKED", "WARNED_KEY",
@@ -72,11 +72,13 @@ def shown(state: "Optional[Mapping[str, Any]]", *, turn: "Optional[int]") -> boo
 
 
 def stamp(new_state: "MutableMapping[str, Any]", *, turn: "Optional[int]") -> bool:
-    """Mark in ``new_state`` that the reply of ``turn``, this one, shows the proposal. ``False``, and
+    """Mark in ``new_state`` that the reply of ``turn``, this one, shows the proposal, and take out the mark of an
+    earlier one that never arrived (:data:`~cogno_soma.holds.decision.HELD_UNDELIVERED_KEY`). ``False``, and
     nothing written, when the number cannot be read."""
     if not is_count(turn):
         return False
     new_state[REPROPOSED_TURN_KEY] = turn
+    new_state.pop(HELD_UNDELIVERED_KEY, None)
     return True
 
 

@@ -167,6 +167,7 @@ def test_why_a_yes_was_kept():
     assert asked("sim", reproposed=False)[2] == d.KEPT_NOT_SHOWN
     assert asked("sim", reproposed=False, unread=True)[2] == d.KEPT_WRITTEN_BEFORE
     assert asked("sim", st=undelivered, reproposed=False, unread=True)[2] == d.KEPT_NOT_DELIVERED
+    assert asked("sim", st=undelivered) == (d.HOLD_CARRY, "", d.KEPT_NOT_DELIVERED), "whatever the application says of it"
     for fact in ("proactive", "asks_persona", "other_target", "reproposed"):
         assert asked("sim", **{fact: None})[2] == d.KEPT_UNKNOWN_FACT
     assert asked("sim", {"tool": "post"})[2] == d.KEPT_UNREADABLE_ROW
