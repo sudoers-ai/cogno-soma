@@ -254,7 +254,7 @@ class Host:
 
     def turn(self, said, *, hours=0.0, voice=PHANTOM["pt"], lang="pt"):
         self.now += hours * 3600 + 1
-        facts = dict(rules=RULES, fresh=hours < 1, proactive=False, asks_persona=False, other_target=False, reproposed=True)
+        facts = dict(rules=RULES, fresh=hours < 1, proactive=False, asks_persona=False, other_target=False, reproposed=True, unread=False)
         verdict, why = (f(self.state, said, **facts) for f in (d.decide_hold, d.hold_drop_reason))
         pending = n.pending_text_proposal(self.state, now=self.now, ttl_s=1800, exempt_personas=())
         routed = n.answers_text_proposal(said, pending, persona_id="CLERK", live_hold=verdict != d.HOLD_DROP,

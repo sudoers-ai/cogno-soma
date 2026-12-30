@@ -75,10 +75,10 @@ def test_a_fact_that_is_not_a_boolean_never_releases(fact, value):
     assert step("sim", **{fact: value}) in (d.HOLD_CARRY, d.DROP_STALE)
 
 
-def test_every_fact_has_to_be_said():
-    with pytest.raises(TypeError):
-        d.decide_hold(state(POST), "sim", rules=RULES, fresh=True, proactive=False,
-                      asks_persona=False, other_target=False)
+@pytest.mark.parametrize("fact", list(LIVE))
+def test_every_fact_has_to_be_said(fact):
+    with pytest.raises(TypeError, match=fact):
+        d.decide_hold(state(POST), "sim", rules=RULES, **{one: value for one, value in LIVE.items() if one != fact})
 
 
 def test_a_refusal_holds_when_the_yes_would_not_be_read():

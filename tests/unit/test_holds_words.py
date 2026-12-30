@@ -41,7 +41,7 @@ NEVER_A_NAME = """no nem sem se mas porém talvez acho quase exceto menos espera
 
 
 def step(text, held=POST_NOW):
-    kw = dict(rules=RULES, fresh=True, proactive=False, asks_persona=False, other_target=False, reproposed=True)
+    kw = dict(rules=RULES, fresh=True, proactive=False, asks_persona=False, other_target=False, reproposed=True, unread=False)
     return d.hold_drop_reason(state(held), text, **kw) or d.decide_hold(state(held), text, **kw)
 
 

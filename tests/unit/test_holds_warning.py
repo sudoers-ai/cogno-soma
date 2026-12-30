@@ -13,7 +13,7 @@ from tests.unit._holds_kit import POST, RULES, call, fold, state
 LINE = "Ainda tenho algo pendente: aviso para a Sala Azul. Posso seguir?"
 WARNED = "Montei o recado, mas uma parte não deu para checar. Avise se algo não bate: aviso para a Sala Azul. Posso enviar assim?"
 OPENING = WARNED.partition("aviso para a Sala")[0]
-LIVE = dict(fresh=True, proactive=False, asks_persona=False, other_target=False, reproposed=True)
+LIVE = dict(fresh=True, proactive=False, asks_persona=False, other_target=False, reproposed=True, unread=False)
 
 
 def step(text, *held):

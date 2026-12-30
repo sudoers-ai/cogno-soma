@@ -41,8 +41,8 @@
 - **`cogno_soma.holds`: a held action and the words that answer it.** New sub-package, imported by
   path; nothing in the pipeline calls it.
   - `decision` releases, carries or drops a held call (`decide_hold`, `HoldRules`): a yes is the WHOLE
-    message, or a yes that names what is held, and five facts of the turn are required and must be
-    literal booleans. A sixth, `unread`, holds back a yes that was written before the proposal was shown:
+    message, or a yes that names what is held, and six facts of the turn are required and must be
+    literal booleans. One of them, `unread`, holds back a yes that was written before the proposal was shown:
     `written_unread` compares two instants of the application's, and a missing one is not "they had read it".
     `hold_kept_reason` says why a yes did not release. `is_bare_answer` reads "@bento sim" as the bare yes it
     is, for the names the agent answers to. Beside a refusal or a doubt (a word or a mark), another name,

@@ -109,7 +109,7 @@ def test_a_record_with_no_bound_is_refused(bad):
 
 # ── the fact, in the decision ─────────────────────────────────────────────────────────────────
 
-LIVE = dict(fresh=True, proactive=False, asks_persona=False, other_target=False, reproposed=True)
+LIVE = dict(fresh=True, proactive=False, asks_persona=False, other_target=False, reproposed=True, unread=False)
 #: What each kind of call goes ahead with, beside the bare yes.
 HELD = {"send": POST, "entry": call("earn", description="aula", amount=80), "removal": call("erase", query="aula"),
         "booking": call("unbook", id="7"), "charge": call("bill", amount=80), "of no kind": call("ping")}
@@ -126,7 +126,14 @@ def asked(text, *held, st=None, **facts):
 def test_an_early_yes_is_kept_and_a_yes_to_what_was_read_releases(text, kind):
     """The rule is of every proposal, and not of the ones that send a message."""
     assert asked(text, HELD[kind], unread=True) == (d.HOLD_CARRY, "", d.KEPT_WRITTEN_BEFORE)
-    assert asked(text, HELD[kind], unread=False) == asked(text, HELD[kind]) == (d.HOLD_RELEASE, "", "")
+    assert asked(text, HELD[kind], unread=False) == (d.HOLD_RELEASE, "", "")
+
+
+@pytest.mark.parametrize("ask", [d.decide_hold, d.hold_drop_reason, d.hold_kept_reason], ids=lambda f: f.__name__)
+def test_nobody_is_answered_who_does_not_say_it(ask):
+    """Left out, it would release a yes nobody compared with the proposal, and the application would not know."""
+    with pytest.raises(TypeError, match="unread"):
+        ask(state(POST), "sim", rules=RULES, **{fact: value for fact, value in LIVE.items() if fact != "unread"})
 
 
 def test_an_early_yes_that_names_what_is_held_is_kept_too():
@@ -191,7 +198,7 @@ class Conversation:
     def says(self, text, *, wrote, read=None):
         """The message is read at ``read``, after the turns before it, over the state as it is by then."""
         unread = d.written_unread(made=self.state.get("made"), read_until=self.shown.read_by("c", wrote=wrote))
-        verdict = d.decide_hold(self.state, text, rules=RULES, unread=unread, **LIVE)
+        verdict = d.decide_hold(self.state, text, rules=RULES, **{**LIVE, "unread": unread})
         if verdict == d.HOLD_RELEASE:
             self.ran += [c["tool"] for c in self.state["held"]]
         if verdict != d.HOLD_CARRY:

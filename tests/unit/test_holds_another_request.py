@@ -26,7 +26,7 @@ ACTION = {"bill": "gerar", "earn": "registrar", "erase": "apagar", "unbook": "ca
 
 def step(text, held, rules=RULED):
     return d.decide_hold(state(*(held if isinstance(held, list) else [held])), text, rules=rules, fresh=True,
-                         proactive=False, asks_persona=False, other_target=False, reproposed=True)
+                         proactive=False, asks_persona=False, other_target=False, reproposed=True, unread=False)
 
 
 def released(text, rules=RULED):

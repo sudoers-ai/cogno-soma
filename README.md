@@ -361,7 +361,7 @@ rules = HoldRules(facts=Facts(), clock_spans=lambda text: [],   # cogno_anima.ex
 state = {"awaiting_confirmation": True,
          "held": [{"tool": "post_note", "arguments": {"room": "blue", "body": "rehearsal at 9"}}]}
 turn = dict(rules=rules, fresh=True, proactive=False, asks_persona=False, other_target=False,
-            reproposed=True)
+            reproposed=True, unread=False)
 
 decide_hold(state, "sim", **turn)                     # "release"
 decide_hold(state, "manda para a blue", **turn)       # "release": it is where it goes

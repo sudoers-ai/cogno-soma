@@ -156,7 +156,7 @@ def test_what_the_decision_reads(text, held, expected):
     assert im.overrides_the_schedule(text, held, facts=FACTS, fold=fold) is expected
     if held:
         released = d.decide_hold(state(*held), text, rules=RULES, fresh=True, proactive=False,
-                                 asks_persona=False, other_target=False, reproposed=True) == d.HOLD_RELEASE
+                                 asks_persona=False, other_target=False, reproposed=True, unread=False) == d.HOLD_RELEASE
         assert not (released and expected)
 
 
@@ -209,7 +209,7 @@ def test_the_stored_time_is_now_when_the_message_says_so_about_one_scheduled_cal
                 asked += which
                 kept += not which
             verdict = d.decide_hold(state(*held), text, rules=RULES, fresh=True, proactive=False,
-                                    asks_persona=False, other_target=False, reproposed=True)
+                                    asks_persona=False, other_target=False, reproposed=True, unread=False)
             if due and name != "":      # the old time never goes out over a "now"
                 assert verdict == d.HOLD_CARRY, (text, names)
             if due and verdict == d.HOLD_RELEASE:
@@ -296,7 +296,7 @@ def test_both_and_all_change_every_one(text):
     assert moved(text, ANA, EARN, BIA) == [0, 2]
     assert moved(text, ANA, BIA, OLA) == ([0, 1, 2] if text in ALL else "ask")
     assert d.decide_hold(state(ANA, BIA), text, rules=RULES, fresh=True, proactive=False, asks_persona=False,
-                         other_target=False, reproposed=True) == d.HOLD_CARRY
+                         other_target=False, reproposed=True, unread=False) == d.HOLD_CARRY
 
 
 @pytest.mark.parametrize("said", list(NUMERALS))

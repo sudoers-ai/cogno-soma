@@ -935,13 +935,13 @@ def _answer(text: str, held: "list[Any]", rules: HoldRules, *, held_back: str,
 
 def decide_hold(state: "Optional[Mapping[str, Any]]", text: str, *, rules: HoldRules, fresh: bool,
                 proactive: bool, asks_persona: bool, other_target: bool, reproposed: bool,
-                unread: bool = False) -> str:
+                unread: bool) -> str:
     """:data:`HOLD_RELEASE`, :data:`HOLD_CARRY` or :data:`HOLD_DROP`, for this message over this
     session state (``awaiting_confirmation``, ``held`` and :data:`HELD_TURNS_KEY`). Pure; never raises.
 
     With several calls held, one plain yes releases ALL of them: the proposal it answers has to show each one.
 
-    The five facts are yours to know, and none has a default, because forgetting one would answer it:
+    The six facts are yours to know, and none has a default, because forgetting one would answer it:
 
     * ``fresh``: the hold is inside your clock;
     * ``proactive``: the agent opened this turn, so ``text`` is not the contact's;
@@ -949,14 +949,11 @@ def decide_hold(state: "Optional[Mapping[str, Any]]", text: str, *, rules: HoldR
     * ``other_target``: the contact named somebody the held call is not for;
     * ``reproposed``: the last thing the contact read from you showed this proposal
       (:func:`cogno_soma.holds.reproposal.shown`). ``False`` holds the yes back: show the proposal
-      again, and the next yes commits it.
-
-    The sixth has a default, and it is the lax one: left out, nobody compares when the message was written with
-    when the proposal was made, and a yes that was already on its way releases what its author had not seen.
-
+      again, and the next yes commits it;
     * ``unread``: the message was written before its author had read the proposal
       (:func:`written_unread`). ``True`` holds the yes back in the same way. Any other message is read as
-      always: a refusal still drops, and a question is about something else.
+      always: a refusal still drops, and a question is about something else. An application that cannot tell the
+      two instants says ``False``, and a yes that was already on its way then releases what its author had not seen.
 
     A release needs ``fresh`` and ``reproposed`` to be ``True`` and the others ``False``. A value
     that is not a boolean never releases. When a fact is expensive to know, ask first with the value
@@ -967,7 +964,7 @@ def decide_hold(state: "Optional[Mapping[str, Any]]", text: str, *, rules: HoldR
 
 def hold_drop_reason(state: "Optional[Mapping[str, Any]]", text: str, *, rules: HoldRules,
                      fresh: bool, proactive: bool, asks_persona: bool, other_target: bool,
-                     reproposed: bool, unread: bool = False) -> str:
+                     reproposed: bool, unread: bool) -> str:
     """WHY :func:`decide_hold` drops, a value of :data:`HOLD_DROP_REASONS`, or ``""`` when it does
     not. The same call, never a second reading. It carries no text, so it can be logged."""
     verdict, reason = _step(state, text, rules=rules, fresh=fresh, proactive=proactive, asks_persona=asks_persona,
@@ -977,7 +974,7 @@ def hold_drop_reason(state: "Optional[Mapping[str, Any]]", text: str, *, rules: 
 
 def hold_kept_reason(state: "Optional[Mapping[str, Any]]", text: str, *, rules: HoldRules,
                      fresh: bool, proactive: bool, asks_persona: bool, other_target: bool,
-                     reproposed: bool, unread: bool = False) -> str:
+                     reproposed: bool, unread: bool) -> str:
     """WHY :func:`decide_hold` keeps the proposal open over a YES to it, a value of
     :data:`HOLD_KEPT_REASONS`, or ``""`` when the message is no such yes, or released it. A message about
     another person, or for another persona, is no yes to this call. The same call, and no text in it."""

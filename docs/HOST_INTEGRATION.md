@@ -734,8 +734,8 @@ on; a question that cannot be asked leaves the reply as it was.
 The confirmation gate holds a call and the contact is asked. On the next turn:
 
 1. **Decide.** `decision.decide_hold(state, text, rules=…, fresh=…, proactive=…, asks_persona=…,
-   other_target=…, reproposed=…, unread=…)`. The facts are yours, and the first five have no default.
-   `unread` has one, `False`, and it is the lax side: see *A yes that was already on its way*. A release
+   other_target=…, reproposed=…, unread=…)`. The facts are yours, and none of them has a default.
+   `unread` is what *A yes that was already on its way* tells: `False` is the lax side. A release
    needs `fresh` and `reproposed` to be `True` and the others `False`; any other value carries. When a
    fact is expensive, ask first with the value that would release, and again with the real one only if
    the answer was `release`.

@@ -13,7 +13,7 @@ from tests.unit._holds_kit import POST, RULES, state
 ID = "1111" "22222" "33333"
 ELSE = "4444" "55555" "66666"
 NAMES = ("bento", ID, f"{ID}@lid")
-LIVE = dict(fresh=True, proactive=False, asks_persona=False, other_target=False, reproposed=True)
+LIVE = dict(fresh=True, proactive=False, asks_persona=False, other_target=False, reproposed=True, unread=False)
 
 BARE = {"pt": ["{} sim", "sim {}", "{} confirmar", "{} ok", "{}\nsim", "{}, sim, por favor", "ok, {}!", "{} pode mandar",
                "👍 {}", "{} não", "{} cancela", "não {}"],
