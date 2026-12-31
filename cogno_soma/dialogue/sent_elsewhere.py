@@ -234,14 +234,16 @@ class _Sentence:
         return False
 
 
-def sends_elsewhere(text: Any, others: "Iterable[str]" = (), *, fold: Fold,
-                    group_words: "Collection[str]" = ()) -> bool:
+def sends_elsewhere(text: Any, others: "Iterable[str]", *, fold: Fold,
+                    group_words: "Collection[str]") -> bool:
     """Does this reply of OURS send the person to a private chat, to a group, or to one of ``others``,
     the names of the other agents? See the module.
 
     ``group_words`` are the words a community puts before "group" in English ("in the guild group"),
-    beside the ones everybody uses. One word each, or a ``ValueError``; Portuguese and Spanish put
-    theirs after it, and need none.
+    beside the ones everybody uses. One word each, or a ``ValueError``.
+
+    **Both are asked for**, because without them the rule answers "no" to a reply that is a "yes", and
+    says so to nobody. An empty collection is an answer: there is no other agent, or no word of its own.
 
     A ``text`` that is no text, and a name that is empty or one letter long, send nobody anywhere."""
     place = _place(single_words(group_words, "group_words", fold=fold))

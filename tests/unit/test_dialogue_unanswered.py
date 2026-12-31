@@ -18,10 +18,10 @@ AWAY = "Me chame no privado."
 
 
 def kind(text="Tudo certo.", stop="", *, others=(), did=False, shape=False, handed=False, stops=STOPS,
-         work=False, person=False, group=False, **more):
+         work=False, person=False, group=False, group_words=(), **more):
     end = u.TurnEnd(text, stop, did_something=did, refused_by_shape=shape, handed_over=handed, others=others)
     return u.classify(end, looks_like_work=work, asks_for_a_person=person, in_group=group, stops=stops,
-                      fold=fold, **more)
+                      fold=fold, group_words=group_words, **more)
 
 
 def test_the_words_that_are_stored():
@@ -116,8 +116,21 @@ def test_the_word_of_the_room_reaches_the_reading_of_the_reply():
         kind(did=True, group_words=("two words",))               # whatever the turn was
 
 
+def test_what_only_the_application_knows_is_asked_for():
+    """Left out in silence, each of them would be a turn that nobody hears of."""
+    given = dict(looks_like_work=True, asks_for_a_person=False, in_group=False, stops=STOPS, fold=fold,
+                 group_words=("gambit",))
+    end = u.TurnEnd("Post it in the gambit group.", others=())
+    assert u.classify(end, **given) == "deflected"
+    for name in given:
+        with pytest.raises(TypeError, match=name):
+            u.classify(end, **{key: value for key, value in given.items() if key != name})
+    with pytest.raises(TypeError, match="others"):
+        u.TurnEnd("Fale com a Juno.")
+
+
 def test_the_text_of_a_reply_is_in_no_repr():
-    end = u.TurnEnd("Ana Example owes 40", "completed")
+    end = u.TurnEnd("Ana Example owes 40", "completed", others=())
     assert "Ana" not in repr(end) and "completed" in repr(end)
     assert "ana-example" not in repr(u.Line("day:x", contact="ana-example"))
 

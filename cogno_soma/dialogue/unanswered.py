@@ -50,14 +50,14 @@ class TurnEnd:
     ``did_something``: an action was committed, or a confirmation is asked for. ``refused_by_shape``: an
     answer was written and its shape had it replaced by the refusal, while the turn says that it
     completed; only the literal ``True`` counts. ``handed_over``: the turn asked for another agent.
-    ``others``: the names of the other agents."""
+    ``others``: the names of the other agents, by name and with no default: ``()`` when there is none."""
 
     text: str = field(repr=False)
     stop: str = ""
     did_something: bool = False
     refused_by_shape: bool = False
     handed_over: bool = False
-    others: "Collection[str]" = ()
+    others: "Collection[str]" = field(kw_only=True)
 
 
 @dataclass(frozen=True)
@@ -86,8 +86,8 @@ class StopFamilies:
 
 
 def classify(end: TurnEnd, *, looks_like_work: bool, asks_for_a_person: bool, in_group: bool,
-             stops: StopFamilies, fold: Fold, failed: bool = False, own_answer: bool = False,
-             group_words: "Collection[str]" = ()) -> "Optional[str]":
+             stops: StopFamilies, fold: Fold, group_words: "Collection[str]", failed: bool = False,
+             own_answer: bool = False) -> "Optional[str]":
     """One of :data:`KINDS`, or ``None`` when the turn did something for the person. **The order is the
     rule**: what was done comes first, and an answer of the application's own is useful unless it is one that
     sends them to the staff, or one that says it could not be done now.

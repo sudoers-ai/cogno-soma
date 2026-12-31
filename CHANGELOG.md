@@ -40,7 +40,7 @@
   - `sent_elsewhere`: does a reply send the person to a private chat, to a group or to another agent? An
     order to the reader, or a place given as the only one, in Portuguese, English and Spanish. What already
     happened, what is denied, what somebody else does and what is quoted send nobody. The names of the
-    agents and the community's own words for its room (`group_words`) are the host's.
+    agents and the community's own words for its room (`group_words`) are the host's, with no default.
   - `unanswered`: how a turn ended when it did nothing for the person (`classify`, one of five `KINDS` or
     `None`), over the host's own stop reasons (`StopFamilies`, every family required); and the rules of the
     ledger of those cases. `why_hold_back` says that an alert repeats one told less than `every_minutes` ago,

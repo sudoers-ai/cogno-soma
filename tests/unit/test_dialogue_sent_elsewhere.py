@@ -12,8 +12,8 @@ from tests.unit._dialogue import NAN, fold
 AGENTS = ("Juno", "Dona Íris", "Tesouraria")
 
 
-def sends(text, others=AGENTS, **kwargs):
-    return s.sends_elsewhere(text, others, fold=fold, **kwargs)
+def sends(text, others=AGENTS, *, group_words=()):
+    return s.sends_elsewhere(text, others, fold=fold, group_words=group_words)
 
 
 SENDS = [
@@ -125,6 +125,16 @@ def test_a_community_takes_the_word_of_no_other_with_it():
     assert sends("Post it in the gambit group.") is False
 
 
+@pytest.mark.parametrize("left_out", ["others", "fold", "group_words"])
+def test_what_is_of_one_community_is_asked_for(left_out):
+    """Left out in silence, each of them would turn a "yes" into a "no"."""
+    given = dict(others=AGENTS, fold=fold, group_words=("gambit",))
+    assert s.sends_elsewhere("Post it in the gambit group.", **given) is True
+    del given[left_out]
+    with pytest.raises(TypeError, match=left_out):
+        s.sends_elsewhere("Post it in the gambit group.", **given)
+
+
 @pytest.mark.parametrize("words", ["gambit", ("blue owl",), ("",), ("!",), ("ok", "a-b"), (None,), None, 7], ids=repr)
 @pytest.mark.parametrize("reply", ["", "Post it in the group."])
 def test_a_word_that_could_never_match_is_refused_where_it_is_written(words, reply):
@@ -158,5 +168,5 @@ def test_a_reply_made_to_be_slow_is_read_a_bounded_number_of_times(piece, monkey
 def test_the_fold_is_the_callers():
     def bare(text, *, punctuation=False, apostrophes=False):
         return text
-    assert s.sends_elsewhere("me chame no privado", fold=bare) is True
-    assert s.sends_elsewhere("ME CHAME NO PRIVADO", fold=bare) is False
+    assert s.sends_elsewhere("me chame no privado", (), fold=bare, group_words=()) is True
+    assert s.sends_elsewhere("ME CHAME NO PRIVADO", (), fold=bare, group_words=()) is False

@@ -444,7 +444,8 @@ can do harm when they are wired loosely: read `docs/HOST_INTEGRATION.md` §9 fir
 
 `sent_elsewhere` and `unanswered` are for a host that wants to hear about the turns that helped nobody:
 one reads whether a reply sends the person somewhere else, the other says how the turn ended and when one
-more alert is too many. The stop reasons, the names of the agents and the limits are yours.
+more alert is too many. The stop reasons, the names of the agents, the words of your room and the limits
+are yours, and none of them has a default.
 
 ```python
 from cogno_soma.dialogue.unanswered import StopFamilies, TurnEnd, classify
@@ -455,7 +456,7 @@ stops = StopFamilies(nothing={"shop_closed"}, own_answer={"opening_hours"}, mute
 
 def how(reply, stop="completed"):
     return classify(TurnEnd(reply, stop, others=("Juno",)), looks_like_work=True, asks_for_a_person=False,
-                    in_group=True, stops=stops, fold=fold)
+                    in_group=True, stops=stops, fold=fold, group_words=())
 
 
 print(how("Your order leaves today."))              # None
