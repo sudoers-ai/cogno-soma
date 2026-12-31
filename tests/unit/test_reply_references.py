@@ -117,6 +117,25 @@ class TestAYesWithNothingElseToSayGoesWithWhatItAgreedTo:
         for reply in (f"{yes} A aula é na sexta. Custa $ 95.", f"Tem aula na sexta? {yes} Custa $ 95."):
             assert run(turn(read("sexta"), reply=reply, critique="$ 95 is wrong"))[1] == f"{reply.removesuffix(' Custa $ 95.')}\n\n{READS}"
 
+    # The same, said in a whole sentence.
+    SO = ["That is right.", "That is correct.", "That's it.", "That is the one.", "It is confirmed.", "You are right.", "You're absolutely right, Bia.", "Absolutely right.", "Right you are.",
+          "I confirm.", "I can confirm that.", "Precisely.", "Agreed.", "That is wrong.", "It isn't.", "That is not it.",
+          "Tem razão.", "Você tem razão.", "Você está certa.", "Isso confere.", "Confere, sim.", "Confirmo.", "Confirmo, Bia!", "Está correto.", "Está confirmado.", "É verdade.", "É isso mesmo.", "É esse mesmo.",
+          "Exatamente isso.", "Pois é.", "Tem, sim.", "É, sim!", "Não é isso.", "Não confere.", "Está errado.",
+          "Así es.", "Eso es.", "Es correcto.", "Es verdad.", "Tiene razón.", "Lo confirmo.", "Sin duda.", "De acuerdo.", "No es así."]
+
+    @pytest.mark.parametrize("so", SO)
+    def test_what_only_says_that_it_is_so_does_not_stay_to_confirm_what_goes(self, so):
+        for said, yes in itertools.product(self.SAID, ("", "Sim! ")):
+            ctx = turn(read("x"), reply=f"Oi, Bia! {yes}{so} {said} Traga argila.", critique="$ 95 and 14h are wrong")
+            assert run(ctx)[1] == f"Oi, Bia! Traga argila.\n\n{READS}", said
+        assert with_what_goes([so, "Traga argila.", "Custa 95."], [False, False, True]) == [False, False, True]
+
+    @pytest.mark.parametrize("whole", ["Está correto o endereço da escola.", "Confirmo a sua aula de argila.", "É verdade que a turma é pequena.", "Tem razão de ser assim.", "That is the one on the corner.",
+                                       "You are right on time.", "It is confirmed by the studio.", "Eso es parte del curso.", "Es correcto traer arcilla."])
+    def test_what_says_what_is_so_is_a_sentence_like_any_other(self, whole):
+        assert with_what_goes([whole, "Custa 95."], [False, True]) == [False, True]
+
     def test_one_that_says_something_is_a_sentence_like_any_other(self):
         for reply in ("Não abrimos. Custa $ 95.", "Isso inclui argila. Custa $ 95.", "Sim, na sexta! Custa $ 95.", "Sim, temos aula de argila aqui. Custa $ 95.", "Yes, at nine! It is $ 95."):
             assert run(turn(read("sexta 9:00"), reply=reply, critique="$ 95 is wrong"))[1] == (

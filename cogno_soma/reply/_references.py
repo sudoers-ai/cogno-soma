@@ -8,7 +8,8 @@ says it of another day. So what goes takes along:
   "ese día". What it refers to is the last sentence that names a thing of that kind, and not always
   the one right before;
 * the answer to a question, and the question of an answer;
-* a yes or a no that has nothing else to say ("Sim! Custa R$ 95."), with the sentence that said what of;
+* a yes or a no that has nothing else to say ("Sim! Custa R$ 95.", "That is right. It costs R$ 95."), with the
+  sentence that said what of;
 * what a no with nothing else to say refused ("Abrimos na sexta. Não! Custa R$ 95."), when the no goes;
 * a denial that does not say of when or of what ("Não abrimos.", "There is no class."), with the sentence
   before it, with the last one that names a day, and with the one after it when that names a day. Not one
@@ -112,6 +113,18 @@ _A_YES_OR_A_NO = re.compile(
     r"efectivamente|confirmado|confirmed|ok|okay|true|isso|eso)\W*(?:[,.!;:]|$)"
     r"|(?:claro que (?:sim|si|nao|no)|com certeza|sem duvida|isso (?:mesmo|ai)|eso mismo|por supuesto|desde luego|of course|"
     r"that\W?s (?:right|correct|true)|e isso|(?:es)?ta certo|de jeito nenhum|de forma alguma|de ninguna manera|not at all|(?:tem|temos|pode|ha|e|da|abre|abrimos) sim)\b)")
+# ... and a whole sentence that says only that what was asked is so, or is not: "That is right.", "Confirmo.", "Tiene
+# razón.". Alone, it would confirm the value that goes. "Confirmo a sua aula." says what of.
+_SO_IT_IS = re.compile(r"^\W*(?:" + "|".join((
+    r"(?:(?:isso|tudo|voce)\s+)?(?:nao\s+)?(?:esta|ta|e)\s+(?:(?:cert|corret|errad|confirmad)[oa]|verdade|isso|ess[ea])(?:\s+mesm[oa])?",
+    r"(?:isso\s+)?(?:nao\s+)?(?:confirmo|confere|procede|consta|tem|ha|e)(?:\W+sim)?|(?:voce\s+)?(?:nao\s+)?tem\s+(?:toda\s+a?\s*)?razao",
+    r"verdade|pois e|exatamente isso|afirmativo|errado|nada disso",
+    r"(?:(?:that|it)(?:\W?s|\s+is)|you(?:\W?re|\s+are))\s+(?:not\s+)?(?:(?:absolutely|quite|exactly)\s+)?(?:right|correct|true|wrong|so|it|confirmed|the one)",
+    r"(?:that|it)\s+is(?:n\W?t|\s+not)(?:\s+(?:right|correct|true|so|it))?|(?:absolutely|quite|exactly)\s+(?:right|so)|right you are",
+    r"(?:sure|indeed|of course)\s+it\s+is|sure thing|precisely|affirmative|agreed|wrong|i\s+(?:can\s+)?confirm(?:\s+(?:that|it))?",
+    r"(?:eso\s+)?(?:no\s+)?(?:es|esta)\s+(?:(?:ciert|correct|incorrect|confirmad)[oa]|verdad|asi|eso)|(?:asi|eso|lo)\s+es|no\s+(?:lo\s+)?es",
+    r"(?:usted\s+)?(?:no\s+)?(?:tiene|tienes)\s+(?:toda\s+la\s+)?razon|(?:lo\s+)?confirmo|verdad|sin duda|de acuerdo|incorrecto",
+)) + r")\W*$")
 # ... and a few words that agree only when they are the whole of it: "Combinado!", "Temos.", "It is.". "Temos vaga."
 # is a sentence.
 _AGREES = frozenset(
@@ -315,7 +328,9 @@ def _names_a_value(passage: str, *, certain: bool = False) -> bool:
 
 
 def _only_answers(passage: str) -> bool:
-    """"Sim!", "Of course, Bia.": a yes or a no, and not what of."""
+    """"Sim!", "Of course, Bia.", "That is right.": a yes or a no, and not what of."""
+    if _SO_IT_IS.match(plain(_SPOKEN_TO.sub("", passage))):
+        return not asks(passage)
     # "Sim, é esse o valor!" says no more than "Sim!".
     few = SHORT_ITEM + 3 if _AN_ANSWER.match(passage) and _REFERS.search(passage) else SHORT_ITEM
     return (len(passage.split()) < few and (_A_YES_OR_A_NO.match(plain(passage)) is not None or _only_agrees(_SPOKEN_TO.sub("", passage)))

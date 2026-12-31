@@ -243,6 +243,8 @@
     ready: https://…"). It took the link out whenever the judge had refused anything else.
   - `reply.withheld`: a total goes with any part of it that goes, unless a read holds it. With "$ 80" refused, "The kit is $ 40. In
     all, $ 120." still said how much the refused price was.
+  - `reply.withheld` and `reply.cuts.with_what_goes`: a sentence that says only that what was asked is so ("That is right.", "Confirmo.",
+    "Tiene razón.") goes with the one that said what. "Is it $ 95?" was answered "That is right." with the $ 95 taken out.
   - `reply.withheld.withhold_rejected_claims` knows more of the words an answer opens with ("Restam", "Faltam", "Remaining"). A critique
     that quoted the answer from its first word took it for a name nobody had read, and "Restam 7 vagas" went over a read with the 7.
   - `reply.cuts.without_numbering` takes out only the numbers that count the items, one after the other. In
