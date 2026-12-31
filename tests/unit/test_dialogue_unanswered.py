@@ -14,7 +14,7 @@ from tests.unit._dialogue import INF, NAN, Unprintable, fold
 
 STOPS = u.StopFamilies(nothing={"closed"}, own_answer={"own"}, mute={"mute", "both"}, refusal={"scope"},
                        gave_up={"judge"}, calls_a_person={"handoff", "both"})
-AWAY = "Me chame no privado."
+AWAY = "Me escreva no privado."
 
 
 def kind(text="Tudo certo.", stop="", *, others=(), did=False, shape=False, handed=False, stops=STOPS,
@@ -138,7 +138,7 @@ def test_the_text_of_a_reply_is_in_no_repr():
 # ── the ledger ─────────────────────────────────────────────────────────────────────────────
 
 DAY = dt.datetime(2031, 3, 4, tzinfo=dt.timezone(dt.timedelta(hours=-3)))
-TEN = 10
+SEVEN = 7
 
 
 def at(hour, minute=0, second=0):
@@ -149,7 +149,7 @@ def ref(when, *, what=u.REFUSED, digest="aa11", every=60):
     return u.case_ref(what, digest, when, every)
 
 
-def why(lines, mine, now, *, every=60, per_hour=TEN):
+def why(lines, mine, now, *, every=60, per_hour=SEVEN):
     return u.why_hold_back(lines, mine, now=now, every_minutes=every, per_hour=per_hour)
 
 
@@ -210,7 +210,7 @@ def test_what_is_no_booking_holds_nothing_back(line):
 
 
 @pytest.mark.parametrize("before, per_hour, expected", [
-    (9, 10, ""), (10, 10, "cap"), (25, 10, "cap"), (2, 3, ""), (3, 3, "cap"), (0, 1, ""), (1, 1, "cap")])
+    (6, 7, ""), (7, 7, "cap"), (25, 7, "cap"), (2, 3, ""), (3, 3, "cap"), (0, 1, ""), (1, 1, "cap")])
 def test_the_hour_of_an_application_has_its_own_ceiling(before, per_hour, expected):
     now, edge = at(11, 30), at(10, 30)
     lines = [u.Line(ref(edge, digest=f"n{n}"), n, edge + dt.timedelta(seconds=1)) for n in range(before)]
@@ -231,8 +231,16 @@ def test_a_line_says_which_one_it_is_and_when_it_was_booked(left_out):
         u.Line(**given)
 
 
+@pytest.mark.parametrize("ahead, expected", [(dt.timedelta(minutes=59), "cap"), (dt.timedelta(hours=1), "")], ids=str)
+def test_after_a_clock_went_back_the_hour_is_counted_on_both_sides(ahead, expected):
+    """Lines booked an hour ahead of ``now`` are of another hour, and do not fill this one."""
+    now = at(11, 30)
+    lines = [u.Line(ref(now + ahead, digest=f"n{n}"), n, now + ahead) for n in range(SEVEN)]
+    assert why([*lines, u.Line(ref(now), 99, now)], ref(now), now) == expected
+
+
 def test_the_limits_have_no_default():
-    given = dict(now=at(10), every_minutes=60, per_hour=TEN)
+    given = dict(now=at(10), every_minutes=60, per_hour=SEVEN)
     assert u.why_hold_back([], ref(at(10)), **given) == ""
     for name in given:
         with pytest.raises(TypeError, match=name):
