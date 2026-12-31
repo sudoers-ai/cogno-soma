@@ -504,6 +504,12 @@ def test_a_ledger_nobody_can_read_refuses_nothing():
 
 # ── the rule over ONE pass, which gained some of these ────────────────────────────────────────
 
+def test_a_total_goes_with_the_one_price_beside_it():
+    says = f"{TRUE} It is 3 payments of $ 40. The total is $ 120."
+    assert after(a_pass(says), a_pass("", attempt("$ 40 is in no result"))) == TRUE
+    assert after(a_pass(says, calls=(read("$ 40"),)), a_pass("", attempt("$ 40 is in no result"))) == says
+
+
 @pytest.mark.parametrize("claim,critique", [
     ("The class is on 20/09 {}.", "20/09 is in no result"), ("The fee is $ 1.200 {}.", "$ 1.200?"), ("It is on day 20 {}.", "day 20")])
 def test_a_known_telephone_takes_nothing_that_is_written_before_it(claim, critique):

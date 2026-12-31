@@ -695,6 +695,14 @@ def test_a_total_under_a_list_goes_with_it_and_one_a_read_holds_stays():
         f"Hi! The kit is $ 40. The total is $ 120.\n\n{READS}")
 
 
+@pytest.mark.parametrize("reply", [
+    "A matrícula é 3x de $ 40. O total é $ 120.", "It is 2 classes at $ 40 each. The total is $ 80.", "En total son $ 120. Son 3 cuotas de $ 40.", "- Matrícula: 3x de $ 40\n- Aula: sexta\n\nTotal: $ 120",
+    "The class is $ 40. In all, $ 120.", "A aula é $ 40.\n\nTotal: $ 120"])
+def test_a_total_goes_with_the_one_price_beside_it(reply):
+    for found, left in (("x", READS), ("$ 40", reply)):
+        assert run(turn(read(found), reply=f"Oi!\n\n{reply}", critique="$ 40 is in no result"))[1] == f"Oi!\n\n{left}"
+
+
 def test_CONTROL_a_total_of_something_else_stays():
     for said in ("In all, 6 days.", "The kit is $ 40. In all, 6 days.", "Bring clay. In all, $ 90."):
         ctx = turn(read("$ 40"), reply=f"The class is $ 80. {said}", critique="$ 80 is in no result")

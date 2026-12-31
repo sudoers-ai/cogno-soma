@@ -243,7 +243,7 @@
     `trust_the_contact=True` is the answer of before.
   - `reply.withheld.withhold_rejected_claims` keeps an address that a write of the turn answered with and was not given ("The room is
     ready: https://…"). It took the link out whenever the judge had refused anything else.
-  - `reply.withheld`: a total goes with any part of it that goes, unless a read holds it. With "$ 80" refused, "The kit is $ 40. In
+  - `reply.withheld`: a total goes with any part of it that goes, unless a read holds it, and one price beside it is a part ("3x de $ 40"). With "$ 80" refused, "The kit is $ 40. In
     all, $ 120." still said how much the refused price was.
   - `reply.withheld` and `reply.cuts.with_what_goes`: a sentence that says only that what was asked is so ("That is right.", "Confirmo.",
     "Tiene razón.") goes with the one that said what. "Is it $ 95?" was answered "That is right." with the $ 95 taken out.

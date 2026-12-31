@@ -356,8 +356,9 @@ class _Parts:
 
 def _parts_said(at: int, amounts: "Sequence[Sequence[tuple[str, Decimal, bool]]]") -> "list[int]":
     """The passages with the parts of the total that the passage ``at`` says and no read holds: the amounts of its unit right before it
-    or, when there are not two of them there, right after it."""
+    or right after it, the side that has two of them first. One is a part too: "3x de R$ 40. O total é R$ 120."."""
     units = {unit for unit, _, held in amounts[at] if not held}
+    beside: "list[int]" = []
     for step in (-1, 1):
         run, one = [], at + step
         while 0 <= one < len(amounts) and any(unit in units for unit, *_ in amounts[one]):
@@ -365,7 +366,8 @@ def _parts_said(at: int, amounts: "Sequence[Sequence[tuple[str, Decimal, bool]]]
             one += step
         if sum(unit in units for one in run for unit, *_ in amounts[one]) > 1:
             return run
-    return []
+        beside = beside or run
+    return beside
 
 
 def _read_evidence(ctx: Any, executions: Executions) -> str:
