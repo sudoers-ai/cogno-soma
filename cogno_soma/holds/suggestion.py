@@ -277,12 +277,13 @@ def _texts(tool: str, args: "Mapping[str, Any]", facts: CallFacts) -> "dict[str,
 
 
 def who_is_who(rec: "Mapping[str, Any]", name: str, *, facts: CallFacts, others: "Optional[Sequence[str]]",
-               alike: "Callable[[str, str], bool]", signed_by: "Sequence[str]" = ()) -> WhoIsWho:
+               alike: "Callable[[str, str], bool]", signed_by: "Sequence[str]" = (),
+               companies: "Sequence[str]" = ()) -> WhoIsWho:
     """The names the refused message is read against, with ``name`` as whom it is for now."""
     tool, args = call_parts(rec["call"])
     typed = rec["text"][slice(*rec["span"])] if rec["span"] else ""
     return WhoIsWho(person=name, refused=(str(args.get(facts.recipient_name(tool)) or ""), typed),
-                    others=others, alike=alike, signed_by=signed_by)
+                    others=others, alike=alike, signed_by=signed_by, companies=companies)
 
 
 def answer(rec: "Mapping[str, Any]", who: WhoIsWho, *, facts: CallFacts, name_form: "Callable[[str], str]",

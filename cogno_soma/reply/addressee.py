@@ -69,6 +69,8 @@ These are neither, and leave the text without a proof:
 * the person named and not called: "Carla, da secretaria, pediu as notas", and "Obrigado, Carla", which may be
   hers. And whoever signs, called with no mark beside the name, or right before the signature: nobody writes to
   themselves;
+* somebody else with a name of the person's, or the first name of a signer: "Rosa, ..." to a Nivaldo Rosa, and "envie
+  as notas, Rui" to another Rui than the author;
 * whom a text means when it names nobody: that is for the person who confirms it to read.
 
 :mod:`cogno_soma.reply.same_text` asks a smaller question of a text that has an earlier one beside it: does
@@ -83,6 +85,7 @@ import re
 import unicodedata
 from dataclasses import dataclass
 from functools import cached_property
+from itertools import takewhile
 from typing import Any, Callable, Mapping, NamedTuple, Optional, Sequence
 
 from cogno_soma.holds._reading import has_symbol_letter
@@ -210,14 +213,17 @@ class WhoIsWho:
     The comparison is yours (``cogno_engram.names.token_ratio`` is one), and a generous one: "yes" costs a
     question. One that raises says yes.
 
-    ``signed_by`` are the names a text may be signed with, the author's and the company's: spoken about, or
-    at the end of the text, they are no reader."""
+    ``signed_by`` are the names of the people who may sign a text, its author's first of all, and ``companies`` those
+    of the companies: spoken about, or at the end of the text, they are no reader. A person signs with the first
+    word of theirs ("Rui", "Rui Brim"), and a company with the whole of its own: with the "Escola Paulo Lume", and
+    with the "Paulo Lume Modas", "Paulo" is somebody."""
 
     person: str
     refused: "Sequence[str]"
     others: "Optional[Sequence[str]]"
     alike: "Callable[[str, str], bool]"
     signed_by: "Sequence[str]" = ()
+    companies: "Sequence[str]" = ()
 
     @cached_property
     def _is_a_relation(self) -> bool:
@@ -288,7 +294,20 @@ class WhoIsWho:
     @cached_property
     def _signers(self) -> "frozenset[str]":
         """Not the ones that may be the refused name: "Olá, Ana!", by an Ana to an "Anna" nobody has."""
-        return frozenset(word for word in _named(*self.signed_by) if not self._near(word, self._refused))
+        words = _named(*self.signed_by, *self.companies)
+        return frozenset(word for word in words if not self._near(word, self._refused))
+
+    def _signed_in(self, phrase: "list[_Word]") -> "frozenset[int]":
+        """Where ``phrase`` has the name of a signer, as they sign. See ``signed_by``."""
+        said = [(n, word.low) for n, word in enumerate(phrase) if word.low not in TITLES | ROLES | PARTICLES]
+        names = [(name, False) for name in self.signed_by] + [(name, True) for name in self.companies]
+        signed: "set[int]" = set()
+        for own, whole in [(_named(name), whole) for name, whole in names]:
+            for at, (_, first) in enumerate(said):
+                run = list(takewhile(lambda one: one[1] in own, said[at:at + len(own)]))
+                if run and first == own[0] and (len(run) == len(own) or not whole):
+                    signed.update(n for n, low in run if low in self._signers)
+        return frozenset(signed)
 
     def _near(self, word: str, names: "frozenset[str]") -> bool:
         """Is ``word`` a piece of one of ``names``, or one that ``alike`` takes for it?"""
@@ -558,7 +577,10 @@ def _signature(phrases: "list[list[_Word]]", who: WhoIsWho) -> int:
     word but what goes with one ("Obrigado, Rui Brim", "Rui Brim, coordenador"). "Olá, Rui" is no message."""
     around = PARTICLES | TITLES | ROLES | GREETS_ON
     at = len(phrases)
-    while at and all(w.low in who._signers | around or _is_number(w.low) for w in phrases[at - 1]):
+    while at:
+        signed = who._signed_in(phrases[at - 1])
+        if not all(n in signed or w.low in around or _is_number(w.low) for n, w in enumerate(phrases[at - 1])):
+            break
         at -= 1
     return at or len(phrases)
 
@@ -636,9 +658,9 @@ def _is_greeted(phrase: "list[_Word]", at: int) -> bool:
                           or two[0] in _GOOD and two[-1] in GREETS_ON)
 
 
-def _of_a_word(phrase: "list[_Word]", at: int, who: WhoIsWho, small: bool) -> str:
+def _of_a_word(phrase: "list[_Word]", at: int, who: WhoIsWho, small: bool, signs: bool) -> str:
     """What one word that is not the person's says, wherever it stands. ``small``: a sentence of the text
-    opens in lower case, so its names may be in lower case too."""
+    opens in lower case, so its names may be in lower case too. ``signs``: it is of a signer's name."""
     word = phrase[at]
     listed = small or who._nameless                                        # only a listed word calls nobody
     after_a_role = _follows(phrase, at, _BEFORE_A_NAME)
@@ -665,7 +687,7 @@ def _of_a_word(phrase: "list[_Word]", at: int, who: WhoIsWho, small: bool) -> st
         a_name = after_a_role or word.capital and not word.opens
         a_surname = after_a_role and at + 1 == len(phrase) and _is_a_word(word.low)      # "a professora nova."
         return NOBODY if ordinary and not (a_label or a_surname or a_name and who._a_slip(word)) else IN_DOUBT
-    if word.low in who._signers:
+    if signs:
         return NOBODY
     if who._near(word.low, who._refused):
         return ANOTHER
@@ -707,12 +729,13 @@ def addressee(text: Any, who: WhoIsWho, *, about: bool = False) -> str:
                 for phrase in phrases for word in phrase)
     at = -1
     for phrase in phrases:
+        signed = who._signed_in(phrase)
         for i, word in enumerate(phrase):
             at += 1
             if word.low in PARTICLES and _follows(phrase, i, who._own):
                 continue                                                       # "Carla Di Lima"
             if word.low not in who._own:
-                said = _of_a_word(phrase, i, who, small)
+                said = _of_a_word(phrase, i, who, small, i in signed)
                 found.add(said if said == ANOTHER or not opens or who._is_a_relation else NOBODY)
                 continue
             found.add(THE_PERSON)

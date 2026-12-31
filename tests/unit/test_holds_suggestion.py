@@ -45,8 +45,8 @@ def pick(text, *names, people=PEOPLE):
     return s.picked(text, {"names": list(names or (NEAR,))}, people=people, search_name=search, **KW)
 
 
-def after(rec, name, *, others=PEOPLE, signed_by=()):
-    who = s.who_is_who(rec, name, facts=FACTS, others=others, signed_by=signed_by,
+def after(rec, name, *, others=PEOPLE, signed_by=(), companies=()):
+    who = s.who_is_who(rec, name, facts=FACTS, others=others, signed_by=signed_by, companies=companies,
                        alike=lambda a, b: SequenceMatcher(None, a, b).ratio() >= 0.75)
     return s.answer(rec, who, facts=FACTS, name_form=str.upper)
 
@@ -308,6 +308,15 @@ def test_a_text_that_is_not_proved_is_written_again_or_asked_for(body):
 def test_the_context_of_the_message_is_read_too():
     kept = record(NEUTRAL, context="Aviso para a Valquiria")
     assert after(kept, NEAR).outcome == s.HELD_AGAIN and after(kept, "Carla Teske").outcome == s.WRITTEN_AGAIN
+
+
+def test_whoever_signs_the_message_is_no_reader():
+    signed = record("Envie as notas.\nRui Brim, da Oficina Lume")
+    who_signs = dict(signed_by=("Rui Brim",), companies=("Oficina Lume",))
+    assert after(signed, "Carla Teske", **who_signs).outcome == s.HELD_AGAIN
+    assert after(signed, "Carla Teske").outcome == s.WRITTEN_AGAIN
+    # A company signs with the whole of its name: one word of it is somebody.
+    assert after(record("Envie as notas, Bento."), "Carla Teske", companies=("Bento Modas",)).outcome == s.WRITTEN_AGAIN
 
 
 def test_a_directory_that_was_not_read_proves_nothing():

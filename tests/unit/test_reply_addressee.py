@@ -20,9 +20,9 @@ def near_enough(one, other):
     return SequenceMatcher(None, one, other).ratio() >= 0.6
 
 
-def who(person="Carla Teske", *refused, others=PEOPLE, signed_by=(), alike=alike):
+def who(person="Carla Teske", *refused, others=PEOPLE, signed_by=(), companies=(), alike=alike):
     return a.WhoIsWho(person=person, refused=refused or ("Valquiria Teske",), others=others, alike=alike,
-                      signed_by=signed_by)
+                      signed_by=signed_by, companies=companies)
 
 
 def read(text, *names, about=False, **kw):
@@ -915,7 +915,7 @@ def test_a_name_nobody_said(refused):
 
 
 def test_a_signature_is_no_reader():
-    signed = dict(signed_by=("Rui Brim", "Oficina Lume"))
+    signed = dict(signed_by=("Rui Brim",), companies=("Oficina Lume",))
     for end in ("Rui, da Oficina Lume", "Prof. Rui Brim", "Rui Brim, aluno", "Rui Brim, 12/10", "Rui Brim\n14h"):
         assert read("Envie as notas.\n" + end, **signed) == a.NOBODY, end
     # …though it shares a name with the person, and not when it is the refused one's.
@@ -932,6 +932,24 @@ def test_a_signature_is_no_reader():
     assert read("Envie as notas. Obrigada, Valquiria", signed_by=("Valquiria Brim",)) == a.ANOTHER
     for text in ("Olá, Valkiria! Envie as notas.", "Envie as notas. Obrigada, Valkiria", "Notas da Valkiria."):
         assert read(text, signed_by=("Valkiria Brim",)) not in a.PROVED  # …or it is the refused one, misspelt
+
+
+def test_one_word_of_the_name_of_a_company_is_somebody():
+    """The school is the "Escola Paulo Lume", and Paulo is a teacher of it."""
+    signed = dict(signed_by=("Rui Brim Sousa",), companies=("Escola Paulo Lume",))
+    for text in ("Envie as notas, {}.", "Envie as notas. Obrigado, {}!", "Envie as notas.\n{}", "Envie as notas. {}",
+                 "Avise o {} hoje.", "As notas do {} vencem hoje.", "O Rui, do {}, pediu as notas."):
+        for name in ("Paulo", "Paulo Lume", "Lume", "Sousa", "Brim"):
+            for refused in ("Valquiria Teske", "Coordenadora"):
+                assert read(text.format(name), "Carla Teske", refused, **signed) not in a.PROVED, (text, name)
+        for name in ("Escola Paulo Lume", "Rui", "Rui Brim", "Rui Sousa", "Rui Brim Sousa"):
+            assert read(text.format(name), "Carla Teske", "Coordenadora", **signed) == a.NOBODY, (text, name)
+    for name in ("Bento Lume Modas", "Bento Lume", "Bento 24 horas", "Aulas do Prof. Bento Lume"):
+        for text in ("Envie as notas, Bento.", "Envie as notas.\nBento", "Bento, envie as notas."):
+            assert read(text, companies=(name,)) == a.ANOTHER, (text, name)
+        assert read(f"Envie as notas.\n{name}", companies=(name,)) == a.NOBODY, name
+    assert read("Envie as notas.\nLume", companies=("Lume",)) == a.NOBODY
+    assert read("Envie as notas.", signed_by=("", ".", "Profa."), companies=("", ".", "A")) == a.NOBODY
 
 
 def test_the_numbers_of_a_label():

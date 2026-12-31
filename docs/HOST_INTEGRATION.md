@@ -838,7 +838,10 @@ is no proof: a nickname, a name misspelt, a capital on a word no list knows, a c
 What it does not see is listed in its docstring: read it before you wire it, for the person who says yes is the
 last to read the text. `others` are the other names of your directory, or `None` when you could not read it, and
 then nothing is proved. `alike` says whether two words may be one name misspelt. Make it generous: a yes costs a
-question, and a misspelt name in lower case that it does not see is shown to somebody else.
+question, and a misspelt name in lower case that it does not see is shown to somebody else. `signed_by` are the
+people who may sign the text, its author first of all, and `companies` the names of your company. Do not put a
+company in `signed_by`: a person signs with a first name, and "envie as notas, Paulo" would call nobody when the
+company is "Paulo Lume Modas".
 
 **Clocks.** The records of `choice`, `suggestion` and `nothing_held` are read inside `ttl_s`. Zero, a negative
 number, infinity and NaN read nothing. `clock.NO_CLOCK` reads a record of any age, and is unsafe: a yes said
