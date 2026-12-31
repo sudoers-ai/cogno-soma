@@ -426,6 +426,41 @@ class TestANumberConfirmsOnlyANumberOfItsKind:
         for found, stays in (("a turma é às 12:00", True), ("a turma é na sala azul", False)):
             assert run(turn(read(found), reply=reply, critique="The draft says 12 a.m., and no result has it"))[0] is not stays
 
+    @pytest.mark.parametrize("claim, goes", [
+        ("às 7 da noite", True), ("às 7", True), ("7 pm", True), ("das 7 às 9", True), ("from 7 to 9", True), ("às 19:00", True),
+        ("no dia 7/9", False), ("até o dia 7", False), ("para 7 pessoas", False), ("na sala 7", False), ("por R$ 7", False), ("de 7 dias", False)])
+    def test_a_refused_hour_is_the_same_one_on_a_clock_of_twelve_and_nothing_else_with_its_number(self, claim, goes):
+        reply = f"Oi! A turma é {claim}. Traga argila."
+        assert run(turn(read("a turma é na sala azul"), reply=reply, critique="19h is in no result"))[0] is goes
+        for critique, of_what in (("The draft says 7 p.m., and no result has it", "an hour"), ("sete da noite não aparece em nenhuma leitura", "an hour"),
+                                  ("19h (7 p.m.) is in no result", "an hour"), ("neither 19h nor seven is in a result", "")):            # it writes a 7
+            assert run(turn(read("a turma é na sala azul"), reply=reply, critique=critique))[0] is (claim != "no dia 7/9" or not of_what), critique
+
+    @pytest.mark.parametrize("limit", ["Não abrimos no dia 7/9.", "Restam só 7 vagas.", "Só para maiores de 7 anos.", "We are closed on 7/9."])
+    def test_a_limit_does_not_go_for_having_the_number_of_a_refused_hour(self, limit):
+        ctx = turn(read("a turma é na sala azul"), reply=f"Abrimos todos os dias. {limit} A aula é às 19h.", critique="19h is in no result")
+        assert run(ctx)[1] == f"Abrimos todos os dias. {limit}\n\n{READS}"
+
+    @pytest.mark.parametrize("cited", ["July 12", "12 de julho", "19h"])
+    @pytest.mark.parametrize("limit", ["Não abrimos no dia 7/9.", "Só para 7 pessoas.", "Só para maiores de 7 anos.", "A taxa é R$ 7."])
+    def test_a_number_that_the_critique_does_not_write_speaks_of_no_other_thing(self, limit, cited):
+        reply = f"Abrimos todos os dias. {limit} Traga argila."
+        for critique, goes in ((f"{cited} is in no result", False), (f"{cited} and seven are in no result", True)):
+            assert run(turn(read("a turma é na sala azul"), reply=reply, critique=critique))[0] is goes, critique
+
+    @pytest.mark.parametrize("cited, goes", [
+        ("10h", False), ("10:00", False), ("R$ 10", False), ("10%", False), ("10 days", False),
+        ("10/9", True), ("10 de setembro", True), ("o dia 10", True), ("the 10th", True), ("10", True), ("ten", True), ("10/5", True)])
+    def test_a_date_does_not_go_for_the_number_of_an_hour_or_of_a_price(self, cited, goes):
+        reply = "Abrimos todos os dias. Não abrimos no dia 10/9. Traga argila."
+        assert run(turn(read("a turma é na sala azul"), reply=reply, critique=f"{cited} is in no result"))[0] is goes
+
+    @pytest.mark.parametrize("cited, goes", [("9 de julho", False), ("July 9", False), ("sete de agosto", False), ("7 da noite", True), ("7h", True),
+                                             ("7:00", True), ("at seven", True), ("7", True), ("19", True), ("das 7 às 9h", True)])
+    def test_nor_does_an_hour_go_for_a_date_with_no_such_number_in_it(self, cited, goes):
+        ctx = turn(read("a turma é na sala azul"), reply="Abrimos todos os dias. Só até as 19h. Traga argila.", critique=f"{cited} is in no result")
+        assert ("Só até as 19h." in run(ctx)[1]) is not goes
+
     def test_the_digits_of_a_random_id_are_no_price(self):
         for price in ("$ 90", "$ 1111", "$ 5"):
             ctx = turn(read('<excerpt id="kb:9f1c2b3a-1111-4d5e-8f90-abcdef123456.1">A turma</excerpt>'), reply=f"Oi! A aula custa {price}.", critique=f"{price}?")
@@ -437,7 +472,7 @@ class TestANumberConfirmsOnlyANumberOfItsKind:
             assert run(ctx)[0] is not stays
 
     def test_the_critique_contests_a_number_of_any_kind(self):
-        for critique in ("10/5 is not the day", "room 10 is not there", "10 de outubro?"):
+        for critique in ("10/5 is not the day", "room 10 is not there", "room ten is not there", "10 de outubro?"):
             ctx = turn(read("x"), reply="Hi! It is $ 10.", critique=critique)
             assert run(ctx)[1] == f"Hi!\n\n{READS}"
 

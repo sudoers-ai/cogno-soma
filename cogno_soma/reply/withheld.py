@@ -836,6 +836,20 @@ class _Cited(_Read):
     def __init__(self, critique: "Optional[str]", reader: ValueReader) -> None:
         super().__init__([(critique or "", True)], reader)
         self.everything = critique is None
+        # On a clock of twelve "19h" is a 7, and July is the month 7. Where the critique writes no 7, the first speaks of an hour alone,
+        # and the second of a date alone. "7 p.m." does write one. And no hour, price or length of time speaks of a date: "10h" is no "10/9".
+        digits = {Decimal(one) for one in _DIGITS.findall(critique or "")}
+        no_dates = no_other_unit = self._written[0][0]
+        for literal, key in reader.values(no_dates):
+            if key[0] == "date":
+                no_dates = no_dates.replace(literal, " ")
+            else:
+                no_other_unit = no_other_unit.replace(literal, " ")
+        told, hours = self.numbers & digits, [key for key in self.keys if _hour_or(key) == "time"]
+        self._for_an_hour = told | _numbers(key for key in self.keys if key[0] != "date")
+        self._for_the_rest = told | _numbers([*self.keys, *reader.bare_numbers(no_dates)], twelve=False) | _numbers(
+            hour for hour in hours if not _numbers([hour], twelve=False) & digits)
+        self._for_a_date = self._for_the_rest & _numbers(reader.bare_numbers(no_other_unit))
         self._whole = _OneThing(self._written[0][0], self.keys, reader)
         said = _prose(critique or "")
         self.hosts = {_host(address) for address in self.addresses}
@@ -844,9 +858,12 @@ class _Cited(_Read):
         whole = {plain(word) for word in _A_WORD.findall(_ABBREVIATED.sub(" ", said))}
         self.words = {word for word in map(plain, _A_WORD.findall(said)) if word in whole or word not in ABBREVIATIONS}
 
-    def says(self, literal: str, key: ValueKey) -> bool:
+    def says(self, literal: str, key: ValueKey, *, an_hour: bool = False) -> bool:
+        """Does the critique cite this value, or its number whatever the unit? ``an_hour``: a number that stands where an hour does."""
+        numbers = (self._for_an_hour if an_hour or _hour_or(key) == "time" else
+                   self._for_a_date if key[0] == "date" else self._for_the_rest)
         return (self.everything or self.holds(literal, key)          # a value with no number too
-                or bool(_numbers([key]) & self.numbers))
+                or bool(_numbers([key]) & numbers))
 
     def names_whole(self, written: str) -> bool:
         """Does ``written`` have, whole, something that is one thing and that the critique names?"""
@@ -873,7 +890,7 @@ class _CitedElsewhere:
         self._whole = _OneThing(written, self._stated.keys, reader)
         _, self._amounts, self._alone = _amounts_of(_with_no_pieces(written, reader), reader)
 
-    def says(self, literal: str, key: ValueKey) -> bool:
+    def says(self, literal: str, key: ValueKey, *, an_hour: bool = False) -> bool:
         if self._reader.holds(self._stated, literal, key):
             return True
         if key[0] in ("money", "pct"):
@@ -963,6 +980,7 @@ def _weigh(reply: str, texts: "list[str]", *, cited: "_Cited | _CitedElsewhere",
         stated, prices = reader.values(written), announced_prices(written)
         priced = cited.everything and costs
         with_a_unit, rest = {key for _, key in stated}, written
+        hours_alone = {number for some in _HOURS_ALONE.findall(written) for number in _DIGITS.findall(some)}
         for literal, key in sorted(stated, key=lambda value: len(value[0]), reverse=True):
             if key[0] in ("date", "time", "unit"):
                 rest = rest.replace(literal, " ")                  # its digits are no values of their own
@@ -970,8 +988,9 @@ def _weigh(reply: str, texts: "list[str]", *, cited: "_Cited | _CitedElsewhere",
             rest = _A_KEY.sub(lambda key: key[0] if (beside := known.beside_a_key(key[0])) is None else f"{beside} ", rest)
         for literal, key in [*stated, *reader.machine_values(rest)]:
             bare = key not in with_a_unit and literal not in prices
-            if (cited.says(literal, key) and (not (known.says(literal, key, bare=bare, meant=meant) or bare and known.counts(literal, rest))
-                                              or priced and known.denies_the_price(key))
+            if (cited.says(literal, key, an_hour=literal in hours_alone)
+                    and (not (known.says(literal, key, bare=bare, meant=meant) or bare and known.counts(literal, rest))
+                         or priced and known.denies_the_price(key))
                     and (bare or not totals.derives(key, passage))):
                 return True
         for literal, key in stated:
