@@ -226,6 +226,19 @@ def test_in_lower_case_every_word_has_to_be_a_known_one():
         assert read("Por favor envie as notas hoje", "Carla Teske", refused, others=[]) == a.NOBODY
 
 
+@pytest.mark.parametrize("text", [
+    "Oi amiga {}, a prova mudou.", "Bom dia meu amigo {}, a prova mudou.", "Olá minha amiga {}!", "Hola amiga {}!",
+    "Oi tudo bem amiga {}?", "Hi my friend {}, send the grades.", "A prova mudou. Obrigado meu amigo {}!"])
+def test_a_set_phrase_after_a_greeting_calls_in_lower_case_too(text):
+    for refused in ("Valquiria Teske", "Coordenadora"):
+        assert read(text.format("joaquina"), "Carla Teske", refused) == a.IN_DOUBT
+        assert read(text.format("carla"), "Carla Teske", refused) == a.THE_PERSON
+        assert read(text.format("joaquina"), "Joaquina Dias", refused, others=["Joaquina Dias"]) == a.THE_PERSON
+    for nobody in ("Oi amiga, a prova mudou.", "Bom dia meu amigo, tudo certo?", "Oi tudo certo, a prova mudou.",
+                   "Bom dia até mais tarde!", "Obrigado, até amanhã cedo."):
+        assert read(nobody) == a.NOBODY == read(nobody, "Carla Teske", "Coordenadora"), nobody
+
+
 def test_what_one_says_right_before_calling_somebody():
     """After a text that has called Carla, "Bento" alone would only be spoken about."""
     for said in ("Por favor", "Por gentileza", "Please", "E aí", "Tudo bem", "Como vai", "Com licença", "Até logo",

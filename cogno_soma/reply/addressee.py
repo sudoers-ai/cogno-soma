@@ -46,9 +46,9 @@ These are neither, and leave the text without a proof:
 **What it does not see**, and may prove:
 
 * a name nobody here has, in lower case, in a text whose sentences open with a capital, except where it stands
-  alone between two marks or right after a greeting or a title: "avise a joana", "envie as notas joana", "quando
-  puder, joana envie as notas". In such a place, too, the refused name misspelt into a common word, or into one
-  that ``alike`` finds far, and a nickname of two letters;
+  alone between two marks or right after a greeting or a title ("bom dia amiga joana" too): "avise a joana", "envie
+  as notas joana", "por favor joana, ...", "quando puder, joana envie as notas". In such a place, too, the refused
+  name misspelt into a common word, or into one that ``alike`` finds far, and a nickname of two letters;
 * a name nobody would read as one: with its letters apart ("j o a n a"), with a mark in it, with a digit for a
   letter ("L1n0"), a number ("Oi 7"), or inside a link;
 * a name of one letter, after a number or a thing that letters name ("envie as notas J", as in "turmas H, I e J"). And
@@ -617,7 +617,9 @@ def _whom_it_calls(phrases: "list[list[_Word]]", who: WhoIsWho) -> "tuple[str, s
             called.update(range(first, first + len(name)))
             opens = opens or only_greets
         if called_here or alone and (in_place if name[0].capital else not _is_a_word(name[0].low) if not said else
-                                     titled or _is_greeted(phrase, at) and name[0].low not in (
+                                     titled or greeted and not (                        # "Oi amiga joana, ..."
+                                         name[0].capital or _is_a_word(name[0].low) or _follows(phrase, at, _GOOD))
+                                     or _is_greeted(phrase, at) and name[0].low not in (
                                          _SAID if _follows(phrase, at, _GOOD) else _GREAT)):
             theirs = who._own | (who._signers if i >= signed else frozenset())
             join = next((n for n, word in enumerate(name) if word.low in _JOINS), len(name))
