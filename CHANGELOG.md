@@ -249,6 +249,9 @@
     "Tiene razón.") goes with the one that said what. "Is it $ 95?" was answered "That is right." with the $ 95 taken out.
     So do a few words that say only that there is a thing, when the sentence after them says more of the same one and goes: "Temos vagas."
     does not stay alone when "São 7 vagas." was refused. Before a sentence about anything else they stay.
+  - `reply.withheld` and `reply.cuts.with_what_goes`: when a denial or a limit goes only because of another sentence, what it may have been
+    about goes too. "There is a class on Friday. We have no seats. The next one is on 5/10." left the first sentence alone when 5/10 was
+    refused. A list goes whole. "5/10 is a holiday." stays without "We are closed.", because it says so itself.
   - `reply.withheld.withhold_rejected_claims`: a refused "19h" is still the 7 of a clock of twelve, and only for an hour. It took "We are
     closed on 7/9." and "Only 7 seats are left." with it, and what they limited stayed without them. Nor does "Only until 19h." or "Each
     class has 7 students." go for the 7 of a refused "July 12", nor "We are closed on 10/9." for a refused "10h" or "$ 10". Any other number
