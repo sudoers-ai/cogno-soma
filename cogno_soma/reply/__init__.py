@@ -12,7 +12,8 @@ they have.
 module                 the rule
 =====================  ===========================================================================
 ``provenance``         where each value of the reply came from. It records, and changes nothing
-``withheld``           a value the judge contested and nothing confirms leaves the reply
+``withheld``           a value the judge contested, in any pass of the turn, and nothing confirms
+                       leaves the reply
 ``cuts``               where a reply may be cut, and what goes with a sentence that you take out
 ``superseded``         a miss that a later call of the same tool resolved is not voiced
 ``source_line``        a reply that read ONE document says which
@@ -20,6 +21,7 @@ module                 the rule
 ``pii_send``           a request to send that was stopped for its personal data is recognised
 ``dictated``           a held message goes out in the words its author dictated
 ``same_text``          a held message that repeats an earlier one goes out in the earlier words
+``addressee``          whom the text of a held message speaks to
 ``entity_focus``       which record of the application the conversation is about
 =====================  ===========================================================================
 """

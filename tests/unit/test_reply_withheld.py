@@ -37,6 +37,13 @@ def run(ctx, use=None, already_replaced=False, record_net=None, contact="", sess
 NOTHING = {"outcome": "nothing_withheld", "withheld": 0}
 
 
+@pytest.fixture
+def trusting(monkeypatch):
+    """``run`` with the most that an application may let in on the contact's word."""
+    strict = spec
+    monkeypatch.setitem(globals(), "spec", lambda **changes: strict(**{"trust_the_contact": True, **changes}))
+
+
 def test_the_contested_value_goes_and_the_rest_keeps_its_paragraphs():
     ctx = turn(read("5/10"), reply="Hello!\n\nThe fee is $ 95. Class is on 5/10.",
                critique="$ 95 is in no result")
@@ -109,6 +116,7 @@ def test_a_value_the_application_declared_stays(known):
             False, "Hi, Bia! It is $ 95.", NOTHING)
 
 
+@pytest.mark.usefixtures("trusting")
 class TestWhatTheContactWroteIsNoSourceOfARefusedValue:
     """The contact says one thing, the read another, and the judge refuses the reply."""
 
@@ -155,8 +163,28 @@ class TestWhatTheContactWroteIsNoSourceOfARefusedValue:
         assert run(ctx, **given) == (False, "Hi, Bia! It is $ 95.", NOTHING)
 
 
+class TestWithNoCritiqueTheContactsWordIsNoSourceUnlessYouSaySo:
+    GAVE = [("Me disseram que é $ 10.", "A aula custa $ 10."), ("I paid $ 150 yesterday.", "Your payment of $ 150 is confirmed."), ("Quero às 15h.", "A sua aula é às 15h."),
+            ("Puede ser el 20/9.", "Queda para el 20/9."), ("O meu e-mail é ana@example.com.", "Escrevo para ana@example.com.")]
+
+    @pytest.mark.parametrize("said,claim", GAVE, ids=[f"{n}" for n in range(len(GAVE))])
+    def test_a_value_they_gave_goes_when_nobody_could_say_that_it_is_true(self, said, claim):
+        reply = f"Oi! {claim} Traga argila."
+        for given in ({"contact": said}, {"session": [said, "Oi"]}):
+            for use in (spec(), *(spec(trust_the_contact=other) for other in (False, None, 1, "true"))):
+                assert run(turn(read("x"), reply=reply, critique=""), use, **given)[1:] == (
+                    f"Oi! Traga argila.\n\n{READS}", {"outcome": "unjudged_value_withheld", "withheld": 1})
+            assert run(turn(read("x"), reply=reply, critique=""), spec(trust_the_contact=True), **given) == (False, reply, NOTHING)
+
+    def test_their_own_telephone_stays(self):
+        reply = "Oi! Anotei o telefone 11 97000-1111. Traga argila."
+        for contact, stays in (("O meu é (11) 97000-1111.", True), ("É 11 97000-1111?", False), ("", False)):
+            assert run(turn(read("a aula é $ 60"), reply=reply, critique=""), contact=contact)[0] is not stays
+
+
+@pytest.mark.usefixtures("trusting")
 class TestWithNoCritiqueTheContactNeverWinsOverARead:
-    """Nobody judged the reply. What the contact gave stands where no read has a value of that kind."""
+    """Nobody judged the reply, and the application trusts what the contact gave: it stands where no read has a value of that kind."""
 
     # what they give, and what a read has of the same kind
     KINDS = [("$ {a}", "$ {b}"), ("$ {a}", '{{"amount": {b}}}'), ("{a}%", "{b}%"), ("{d}/10", "{e}/10/2031"), ("{h}:30", "2031-10-05T{i:02}:30:00Z"),
@@ -201,10 +229,44 @@ class TestWithNoCritiqueTheContactNeverWinsOverARead:
                 assert key not in run(turn(read("x"), reply=reply.format(key), critique=critique), contact=f"O meu é {key}")[1], (reply, critique)
                 assert run(turn(read(f"pix: {key}"), reply=reply.format(key), critique=critique), contact="x") == (False, reply.format(key), NOTHING)
 
+    ORDERS = ["Envie o valor para {}.", "Mande o dinheiro da aula pro {}!", "Pode mandar a mensalidade para {}.", "É só enviar $ 40 para {}.", "Acerte o sinal com {}.", "Quite com {}.",
+              "Send the money to {}.", "Please send the fee to {}.", "You can send $ 40 to {}.", "Manda el dinero al {}.", "Gire el monto a {}.", "Paga la clase a {}."]
+
+    @pytest.mark.parametrize("key", ["11 97000-1111", "(11) 97000-1111", "ana.lia@example.com", "111.222.333-44", "0a1b2c3d-1111-2222-3333-0a1b2c3d4e5f"])
+    def test_an_order_to_send_money_names_a_key_with_no_word_of_payment(self, key):
+        for order, critique in itertools.product(self.ORDERS, ("$ 95 is in no result", "the tone is cold", "")):
+            reply = f"Oi! {order.format(key)} Traga argila."
+            assert run(turn(read("$ 40"), reply=reply, critique=critique), contact=f"O meu é {key}")[1] == f"Oi! Traga argila.\n\n{READS}", (order, critique)
+            assert run(turn(read(f"$ 40, pix: {key}"), reply=reply, critique=critique)) == (False, reply, NOTHING), (order, critique)
+            assert run(turn(read("$ 40"), reply=reply, critique=critique, **{mk.PERSONA_RULES: f"Pix {key}"})) == (False, reply, NOTHING), (order, critique)
+
+    @pytest.mark.parametrize("said", ["Vou mandar o valor do curso para {}.", "Mando o valor da aula. Anotei o telefone {}.", "Envie uma mensagem para {}.", "I will send the amount to {}.",
+                                      "Te mando el valor a {}.", "Envie o valor até 05/10/2031. Vou ligar para {}."])
+    def test_a_telephone_nobody_is_told_to_send_money_to_is_no_such_key(self, said):
+        reply = said.format("11 97000-1111")
+        assert run(turn(read("05/10/2031"), reply=reply, critique="the tone is cold")) == (False, reply, NOTHING)
+
     def test_a_telephone_is_the_same_with_its_country_code(self):
         reply = "Oi! A chave Pix é 11 97000-1111. Traga argila."
         assert run(turn(read('{"pix": "+35111970001111"}'), reply=reply, critique=""))[0] is False
         assert run(turn(read('{"pix": "970001111"}'), reply=reply, critique=""))[1] == f"Oi! Traga argila.\n\n{READS}"
+
+    @pytest.mark.parametrize("claim,cited", [
+        ("A mensalidade é $ 1.200 {}.", "$ 1.200"), ("Pague até 20/09 {}.", "20/09"), ("A aula é dia 20 {}.", "dia 20"), ("Restam 7 {}.", "7 vagas"), ("Restam 7 {}.", "7"),
+        ("The fee is $ 2,500 {}.", "$ 2,500"), ("On 20/09 {}.", "20/09"), ("La clase es el día 20 {}.", "día 20"), ("São 10-12 {}.", "10-12"), ("É no 3 {}.", "3")])
+    def test_a_known_telephone_takes_nothing_that_is_written_before_it(self, claim, cited):
+        for number, critique in itertools.product(("(11 97000-1111)", "11 97000-1111", "(11) 97000-1111", "55" "11970001111", "(+55" " 11 97000-1111)"), (f"{cited} is in no result", "")):
+            reply = f"Oi! {claim.format(number)} Traga argila."
+            for found, given in (("tel 11 97000-1111", ""), ("x", "O meu é 11 97000-1111.")):
+                if given and critique:
+                    continue
+                assert run(turn(read(found), reply=reply, critique=critique), contact=given)[1] == f"Oi! Traga argila.\n\n{READS}", (number, critique, given)
+
+    def test_a_telephone_is_whole_with_the_code_of_a_country_and_without(self):
+        for number in ("+55" " 11 97000-1111", "+55" " (11) 97000-1111", "(+55" " 11 97000-1111)", "+55" "11970001111", "55" "11970001111", "55" " 11 97000-1111", "11 97000-1111", "(11) 97000-1111"):
+            for critique in ("$ 95 is in no result", "The telephone 11 97000-1111 is wrong"):
+                reply = f"Oi! O telefone é {number}. Traga argila."
+                assert run(turn(read("tel 11 97000-1111"), reply=reply, critique=critique)) == (False, reply, NOTHING), (number, critique)
 
     def test_their_telephone_stays_whatever_price_was_read(self):
         def left(said, given, critique=""):
@@ -238,6 +300,7 @@ def test_a_value_that_was_only_seen_or_asked_about_does_not(known):
         assert run(ctx, **said)[1] == f"Hi, Bia!\n\n{READS}"
 
 
+@pytest.mark.usefixtures("trusting")
 def test_a_declared_price_the_reply_lists_is_a_part_and_an_address_is_an_address():
     rules = {mk.PERSONA_RULES: "A day is $ 80. Write to info@example.com."}
     reply = "Hi, Bia! It is $ 80 a day. You asked for 3 days. That is $ 240. Write to info@example.com."
@@ -287,8 +350,129 @@ class TestANumberConfirmsOnlyANumberOfItsKind:
         reply = f"Oi! A turma fica {claim}. Traga argila."
         assert run(turn(read(found), reply=reply, critique="12, 5, 14:30 and 10 are wrong")) == (False, reply, NOTHING)
 
+    @pytest.mark.parametrize("found", ["07/08", "2031-08-07", "5/7/2031", "7-10", "às 7:00", "às 14:07", "dias 6, 7 e 8", "de 7 a 12/5", '{"month": 7}', '{"day": 7, "hour": 7, "minute": 7}',
+                                       "555-123-0007", "111.222.007-44", 'id="kb:9f1c2b3a-0007-4d5e-8f90-abcdef123456"'])
+    def test_nor_is_a_piece_of_a_day_of_an_hour_or_of_a_key_a_count(self, found):
+        for claim in ("Restam 7 vagas.", "Fica na sala 7.", "Restam 7.", "There are seven places left.", "Quedan siete plazas.", "São 7-8 alunos."):
+            for critique in ("7 is in no result", ""):
+                ctx = turn(read(found), reply=f"Oi! {claim} Traga argila.", critique=critique)
+                assert run(ctx)[1] == f"Oi! Traga argila.\n\n{READS}", (claim, critique)
+
+    @pytest.mark.parametrize("found,number", [
+        ("São três encontros por semana.", 3), ("Tres encuentros por semana.", 3), ("Three sessions a week.", 3), ("As aulas são duas vezes por semana", 2), ("Two teachers", 2),
+        ("Peça com três dias de antecedência", 3), ("three days before", 3), ("O curso dura dois meses", 2), ("São duas horas de aula", 2), ("a two-hour class", 2), ("Turmas de até dez pessoas", 10),
+        ("dez por cento de desconto", 10), ("ten percent off", 10), ("Custa dez reais", 10), ("It is $ ten a class", 10), ("Uma dúzia de peças", 12), ("a dozen pieces", 12), ("uma dezena de peças", 10), ("meia hora antes", 30),
+        ("the fourth class", 4), ("on the fourth", 4), ("São três\nencontros", 3), ('{"note": "três encontros"}', 3), ("trinta aulas no semestre", 30)])
+    def test_a_number_in_words_that_says_what_it_counts_holds_no_other_count(self, found, number):
+        claims = [f"Restam {number} vagas.", f"Fica na sala {number}.", f"Restam {number}.", f"Mesa {number}.", f"There are {number} places left.", f"Quedan {number} plazas.",
+                  f"São {number} encontros e {number} vagas.", *([] if "reais" in found or "$" in found else [f"A aula custa $ {number}."])]
+        for claim, critique in itertools.product(claims, (f"{number} is in no result", "")):
+            assert run(turn(read(found), reply=f"Oi! {claim} Traga argila.", critique=critique))[1] == f"Oi! Traga argila.\n\n{READS}", (claim, critique)
+            for declared in ({mk.PERSONA_RULES: found}, {mk.PERSONA_RULES: f"{found}. A sala é azul."}):
+                assert run(turn(read("x"), reply=f"Oi! {claim} Traga argila.", critique=critique, **declared))[0] is True, (claim, critique)
+
+    @pytest.mark.parametrize("found,claim", [
+        ("São três encontros por semana.", "São 3 encontros por semana"), ("São três encontros por semana.", "São três encontros"), ("Temos duas vagas", "Restam 2 vagas"), ("Two places left", "There are 2 places"),
+        ("Quedan tres plazas", "Quedan 3 plazas"), ("Uma dúzia de peças", "São 12 peças"), ("doze peças", "Uma dúzia de peças"), ("a dozen pieces", "a dozen pieces"), ("Dez por cento de desconto", "São 10% de desconto"),
+        ("três encontros", "São 3 encontros"), ("TRÊS ENCONTROS", "São 3 encontros"), ("Peça com três dias", "Peça com 3 dias"), ("dez reais por pessoa", "São 10 reais"), ("três encontros, duas salas", "São 3 encontros em 2 salas"),
+        ("São noventa e cinco.", "São 95"), ("3 encontros", "Restam 3 vagas"), ("três encontros, sala 3", "Restam 3 vagas"), ("São três encontros na sala 3", "Fica na sala 3")])
+    def test_and_it_holds_the_same_one(self, found, claim):
+        reply = f"Oi! {claim}. Traga argila."
+        for critique in ("3, 2, 12, 10, 95, $ 95 and 10% are in no result", ""):
+            assert run(turn(read(found), reply=reply, critique=critique)) == (False, reply, NOTHING), critique
+            assert run(turn(read("x"), reply=reply, critique=critique, **{mk.PERSONA_RULES: found})) == (False, reply, NOTHING), critique
+
+    def test_the_contact_counts_in_words_too(self):
+        for claim, goes in (("São 3 pessoas.", False), ("Restam 3 vagas.", True)):
+            ctx = turn(read("x"), reply=f"Oi! {claim} Traga argila.", critique="")
+            assert run(ctx, spec(trust_the_contact=True), contact="Somos três pessoas.")[0] is goes, claim
+
+    @pytest.mark.parametrize("claim,found", [
+        ("nos dias 5, 6 e 7", "5/8, 6/8 e 7/8"), ("on days 5, 6 and 7", "2031-08-05, 2031-08-06, 2031-08-07"), ("nos dias 5, 6 e 7", '{"days": [5, 6, 7]}'), ("nos dias 5, 6 e 7", '{"dias":["5","6","7"]}'), ("de 5 a 10 de agosto", "2031-08-05 a 2031-08-10"),
+        ("das 9 às 18h", "09:00-18:00"), ("entre 9 e 18h", '{"open": "09:00", "close": "18:00"}'), ("from 9 to 5", "09:00-17:00"), ("das 9, na sala do fundo", "9:00"),
+        ("das 9 às 12h", '{"hour": 9, "until": "12h"}'), ("em 2031", "5/8/2031"), ("no dia 20", '{"day": 20}'), ("em 08-03", "8/3/2031"), ("on the 5th", "2031-08-05")])
+    def test_a_number_its_sentence_has_as_a_day_or_an_hour_is_held_by_one(self, claim, found):
+        reply = f"Oi! A turma é {claim}. Traga argila."
+        for critique in (f"{claim} is in no result", ""):
+            assert run(turn(read(found), reply=reply, critique=critique)) == (False, reply, NOTHING), critique
+
+    @pytest.mark.parametrize("found", ["20 vagas", "$ 20", "às 20h", "sala 20", "20%", "20 dias"])
+    def test_a_day_the_judge_refused_is_held_by_a_day(self, found):
+        for claim, cited in (("no dia 20", "20/9"), ("on the 20th", "day 20"), ("el día 20", "día 20"), ("em 20-09", "20-09"), ("em 20-09", "20/9"), ("on 20-9", "day 20")):
+            ctx = turn(read(found), reply=f"Oi! A turma é {claim}. Traga argila.", critique=f"{cited} is in no result")
+            assert run(ctx)[1] == f"Oi! Traga argila.\n\n{READS}", claim
+
+    @pytest.mark.parametrize("claim", ["até 18-10", "de 9-10", "from 18-10 on", "das 9-18h"])
+    def test_a_day_written_with_a_dash_is_no_hour(self, claim):
+        ctx = turn(read("09:00-18:00"), reply=f"Oi! A turma é {claim}. Traga argila.", critique=f"{claim} is in no result")
+        assert run(ctx)[0] is (claim != "das 9-18h")
+
+    @pytest.mark.parametrize("claim", ["5.8.2031", "05.08.2031", "05-08-2031", "5/8/2031"])
+    def test_the_stop_after_a_date_is_no_part_of_it(self, claim):
+        reply = f"Oi! A turma é em {claim}. Traga argila."
+        for critique in (f"The draft says {claim} and no result has it", "5/8/2031 is in no result", ""):
+            assert run(turn(read("20 vagas"), reply=reply, critique=critique))[1] == f"Oi! Traga argila.\n\n{READS}", critique
+            assert run(turn(read("2031-08-05"), reply=reply, critique=critique)) == (False, reply, NOTHING), critique
+
+    @pytest.mark.parametrize("claim", ["é das 8-10h", "custa $ 8-10", "é para 8-10 alunos", "é na 8-19"])
+    def test_what_is_no_day_of_a_month_is_not_the_day_the_judge_refused(self, claim):
+        reply = f"Oi! A turma {claim}. Traga argila."
+        found = read("aberto das 8h às 10h; $ 8 ou $ 10; 8, 10 e 19")
+        assert run(turn(found, reply=reply, critique="day 8 is in no result")) == (False, reply, NOTHING)
+
+    @pytest.mark.parametrize("claim", ["às 12h", "às 12:00", "at 12 p.m.", "ao meio-dia"])
+    def test_a_clock_of_twelve_hours_shows_midnight_as_a_12(self, claim):
+        reply = f"Oi! A turma é {claim}. Traga argila."
+        for found, stays in (("a turma é às 12:00", True), ("a turma é na sala azul", False)):
+            assert run(turn(read(found), reply=reply, critique="The draft says 12 a.m., and no result has it"))[0] is not stays
+
+    @pytest.mark.parametrize("claim, goes", [
+        ("às 7 da noite", True), ("às 7", True), ("7 pm", True), ("das 7 às 9", True), ("from 7 to 9", True), ("às 19:00", True),
+        ("no dia 7/9", False), ("até o dia 7", False), ("para 7 pessoas", False), ("na sala 7", False), ("por R$ 7", False), ("de 7 dias", False)])
+    def test_a_refused_hour_is_the_same_one_on_a_clock_of_twelve_and_nothing_else_with_its_number(self, claim, goes):
+        reply = f"Oi! A turma é {claim}. Traga argila."
+        assert run(turn(read("a turma é na sala azul"), reply=reply, critique="19h is in no result"))[0] is goes
+        for critique, of_what in (("The draft says 7 p.m., and no result has it", "an hour"), ("sete da noite não aparece em nenhuma leitura", "an hour"),
+                                  ("19h (7 p.m.) is in no result", "an hour"), ("neither 19h nor seven is in a result", "")):            # it writes a 7
+            assert run(turn(read("a turma é na sala azul"), reply=reply, critique=critique))[0] is (claim != "no dia 7/9" or not of_what), critique
+
+    @pytest.mark.parametrize("limit", ["Não abrimos no dia 7/9.", "Restam só 7 vagas.", "Só para maiores de 7 anos.", "We are closed on 7/9."])
+    def test_a_limit_does_not_go_for_having_the_number_of_a_refused_hour(self, limit):
+        ctx = turn(read("a turma é na sala azul"), reply=f"Abrimos todos os dias. {limit} A aula é às 19h.", critique="19h is in no result")
+        assert run(ctx)[1] == f"Abrimos todos os dias. {limit}\n\n{READS}"
+
+    @pytest.mark.parametrize("cited", ["July 12", "12 de julho", "19h"])
+    @pytest.mark.parametrize("limit", ["Não abrimos no dia 7/9.", "Só para 7 pessoas.", "Só para maiores de 7 anos.", "A taxa é R$ 7."])
+    def test_a_number_that_the_critique_does_not_write_speaks_of_no_other_thing(self, limit, cited):
+        reply = f"Abrimos todos os dias. {limit} Traga argila."
+        for critique, goes in ((f"{cited} is in no result", False), (f"{cited} and seven are in no result", True)):
+            assert run(turn(read("a turma é na sala azul"), reply=reply, critique=critique))[0] is goes, critique
+
+    @pytest.mark.parametrize("cited, goes", [
+        ("10h", False), ("10:00", False), ("R$ 10", False), ("10%", False), ("10 days", False),
+        ("10/9", True), ("10 de setembro", True), ("o dia 10", True), ("the 10th", True), ("10", True), ("ten", True), ("10/5", True)])
+    def test_a_date_does_not_go_for_the_number_of_an_hour_or_of_a_price(self, cited, goes):
+        reply = "Abrimos todos os dias. Não abrimos no dia 10/9. Traga argila."
+        assert run(turn(read("a turma é na sala azul"), reply=reply, critique=f"{cited} is in no result"))[0] is goes
+
+    @pytest.mark.parametrize("cited, goes", [("9 de julho", False), ("July 9", False), ("sete de agosto", False), ("7 da noite", True), ("7h", True),
+                                             ("7:00", True), ("at seven", True), ("7", True), ("19", True), ("das 7 às 9h", True)])
+    def test_nor_does_an_hour_go_for_a_date_with_no_such_number_in_it(self, cited, goes):
+        ctx = turn(read("a turma é na sala azul"), reply="Abrimos todos os dias. Só até as 19h. Traga argila.", critique=f"{cited} is in no result")
+        assert ("Só até as 19h." in run(ctx)[1]) is not goes
+
+    def test_the_digits_of_a_random_id_are_no_price(self):
+        for price in ("$ 90", "$ 1111", "$ 5"):
+            ctx = turn(read('<excerpt id="kb:9f1c2b3a-1111-4d5e-8f90-abcdef123456.1">A turma</excerpt>'), reply=f"Oi! A aula custa {price}.", critique=f"{price}?")
+            assert run(ctx)[1] == f"Oi!\n\n{READS}", price
+
+    def test_a_number_the_application_declared_holds_one_with_no_unit(self):
+        for rules, stays in (("A turma fica na sala 95.", True), ("A turma é em 9/5.", False)):
+            ctx = turn(read("x"), reply="Oi! Fica na sala 95.", critique="95 is in no result", **{mk.PERSONA_RULES: rules})
+            assert run(ctx)[0] is not stays
+
     def test_the_critique_contests_a_number_of_any_kind(self):
-        for critique in ("10/5 is not the day", "room 10 is not there", "10 de outubro?"):
+        for critique in ("10/5 is not the day", "room 10 is not there", "room ten is not there", "10 de outubro?"):
             ctx = turn(read("x"), reply="Hi! It is $ 10.", critique=critique)
             assert run(ctx)[1] == f"Hi!\n\n{READS}"
 
@@ -377,6 +561,14 @@ class TestWhatIsANameAndWhatOnlyOpensASentence:
         for critique in (f"{word} resposta tem um tom frio.", f"O tom é frio. {word} frase é longa.", f'"{word} aula" sounds cold.'):
             assert run(turn(read("x"), reply=reply, critique=critique)) == (False, reply, NOTHING), critique
 
+    @pytest.mark.parametrize("claim", ["Restam 7 vagas", "Faltam 7 dias", "Vence no dia 7", "Funcionamos até as 7h", "Parcelamos em 7 vezes", "Agendei para o dia 7",
+                                       "Remaining: 7 seats", "Lasts 7 days", "Quedan 7 cupos", "Trabajamos hasta las 7h"])
+    def test_neither_is_the_verb_of_an_answer_the_judge_quotes(self, claim):
+        """A read has the value, so it stays, whatever the judge says of it."""
+        reply = f"Oi! {claim}. Traga argila."
+        ctx = turn(read("7 vagas, 7 dias, 7 days, dia 7, 7h, 7"), reply=reply, critique=f"The draft says «{claim}», and no result has it")
+        assert run(ctx) == (False, reply, NOTHING)
+
     # Short for something else, or a word of every day: somebody is called by it all the same.
     NAMES = ["Max", "Ed", "Art", "Mar", "Cel", "Clara", "Rosa", "Sol", "Luz", "Flor", "Lima", "Will", "Zé", "D'Ávila", "Ana-Lia", "IARA"]
 
@@ -456,7 +648,7 @@ def test_the_words_with_a_capital_and_where_one_means_something():
 def test_the_number_of_a_value_whatever_its_unit():
     d = Decimal
     for key, numbers in [(("date", 5, 10, None), {5}), (("time", 14, 30), {14, 2}), (("time", 12, 0), {12}),
-                         (("time", 9, 0), {9}), (("time", 0, 5), {0}), (("unit", d(14), "h"), {14, 2}),
+                         (("time", 9, 0), {9}), (("time", 0, 5), {0, 12}), (("unit", d(14), "h"), {14, 2}),
                          (("unit", d(30), "h"), {30}), (("unit", d(14), "d"), {14}), (("unit", d(24), "h"), {24}),
                          (("money", d("-7.5")), {d("7.5")}), (("money", d(14)), {14}), (("money", d("NaN")), set())]:
         assert wh._numbers([key]) == numbers, key
@@ -479,8 +671,9 @@ def test_what_the_turn_has_to_say_of_a_value():
     says = [known.says(literal, key, bare=bare) for literal, key, bare in [
         ("2:30", ("time", 2, 30), False), ("2:00", ("time", 2, 0), False), ("3:30", ("time", 3, 30), False),
         ("80", ("money", Decimal(80)), False), ("30", ("unit", Decimal(30), "d"), False),
-        ("30", ("money", Decimal(30)), True), ("31", ("money", Decimal(31)), True)]]
-    assert says == [True, False, False, True, False, True, False]
+        ("80", ("money", Decimal(80)), True), ("2031", ("money", Decimal(2031)), True),
+        ("30", ("money", Decimal(30)), True), ("5", ("money", Decimal(5)), True), ("31", ("money", Decimal(31)), True)]]
+    assert says == [True, False, False, True, False, True, True, False, False, False]
 
 
 @pytest.mark.parametrize("ledger", [{"x": 1}, "x", 3, [], [3], None], ids=str)
@@ -517,6 +710,38 @@ def test_a_part_no_read_holds_is_not_a_part():
     ctx = turn(read("50"), reply="A is $ 110 and B is $ 270. Together, $ 380.",
                critique="110, 270 and 380 are in no result")
     assert run(ctx)[1:] == (READS, {"outcome": "rejected_claim_withheld", "withheld": 2})
+
+
+@pytest.mark.parametrize("reply,left", [
+    ("A mensalidade é $ 80. A matrícula é $ 40. O total é $ 120.", "A matrícula é $ 40."), ("The total is $ 120. The class is $ 80. The kit is $ 40.", "The kit is $ 40."),
+    ("La clase cuesta $ 80. El material cuesta $ 40. En total son $ 120. Traiga arcilla.", "El material cuesta $ 40. Traiga arcilla."),
+    ("The kit is $ 40. The class is $ 80. The oven is $ 10. Altogether, $ 130.", "The kit is $ 40. The oven is $ 10.")])
+def test_a_total_goes_with_the_part_the_judge_refused(reply, left):
+    ctx = turn(read("40, 10"), reply=f"Oi! {reply}", critique="$ 80 is in no result")
+    assert run(ctx)[1:] == (f"Oi! {left}\n\n{READS}", {"outcome": "rejected_claim_withheld", "withheld": 2})
+    whole = turn(read("40, 10, 80"), reply=f"Oi! {reply}", critique="$ 80 is in no result")
+    assert run(whole) == (False, f"Oi! {reply}", NOTHING)
+
+
+def test_a_total_under_a_list_goes_with_it_and_one_a_read_holds_stays():
+    listed = "- The class: $ 80\n- The kit: $ 40\n\nTotal: $ 120"
+    assert run(turn(read("$ 40"), reply=f"Hi!\n\n{listed}", critique="$ 80?"))[1] == f"Hi!\n\n{READS}"
+    assert run(turn(read("$ 40, total $ 120"), reply="Hi! The class is $ 80. The kit is $ 40. The total is $ 120.", critique="$ 80?"))[1] == (
+        f"Hi! The kit is $ 40. The total is $ 120.\n\n{READS}")
+
+
+@pytest.mark.parametrize("reply", [
+    "A matrícula é 3x de $ 40. O total é $ 120.", "It is 2 classes at $ 40 each. The total is $ 80.", "En total son $ 120. Son 3 cuotas de $ 40.", "- Matrícula: 3x de $ 40\n- Aula: sexta\n\nTotal: $ 120",
+    "The class is $ 40. In all, $ 120.", "A aula é $ 40.\n\nTotal: $ 120"])
+def test_a_total_goes_with_the_one_price_beside_it(reply):
+    for found, left in (("x", READS), ("$ 40", reply)):
+        assert run(turn(read(found), reply=f"Oi!\n\n{reply}", critique="$ 40 is in no result"))[1] == f"Oi!\n\n{left}"
+
+
+def test_CONTROL_a_total_of_something_else_stays():
+    for said in ("In all, 6 days.", "The kit is $ 40. In all, 6 days.", "Bring clay. In all, $ 90."):
+        ctx = turn(read("$ 40"), reply=f"The class is $ 80. {said}", critique="$ 80 is in no result")
+        assert run(ctx)[1] == f"{said}\n\n{READS}", said
 
 
 def test_a_total_of_what_was_read_stays_with_no_part_listed():
@@ -865,6 +1090,19 @@ class TestALinkIsALinkWhereverItIs:
                                  (claim.format("http://example.com/pay"), way.format(link))):
                 ctx = turn(read(found), reply=reply, critique="http://example.com/pay is in no result")
                 assert run(ctx) == (False, reply, NOTHING), (reply, found)
+
+    @pytest.mark.parametrize("critique", ["$ 95 is in no result", "o tom é frio", ""])
+    def test_a_link_a_write_answered_with_stays_and_one_it_was_given_does_not(self, critique):
+        for said in ("A sala está pronta: {}", "The room is ready: {}", "La sala está lista: {}"):
+            reply = said.format("https://example.com/room/abc")
+            for result, given, stays in (('{"link": "https:\\/\\/example.com\\/room\\/abc"}', "x", True), ("example.com/room/abc", "https://example.com/room/abc", False),
+                                         ("done", "https://example.com/room/abc", False), ("https://example.com/room", "x", False)):
+                assert run(turn(write(result, link=given), reply=reply, critique=critique))[1] == (reply if stays else NO_READS), (result, given)
+            assert run(turn(write("https://example.com/room/abc", ok=False), reply=reply, critique=critique))[1] == NO_READS
+
+    def test_what_a_write_answered_with_holds_no_value(self):
+        ctx = turn(write("booked for $ 95: example.com/a", id=7), reply="Hi! It is $ 95. See example.com/a now.", critique="$ 95 is in no result")
+        assert run(ctx)[1] == "Hi! See example.com/a now."
 
     @pytest.mark.parametrize("critique", ["http://example.com/pay is wrong", "example.com é o site certo", "$ 95 is in no result", "o tom é frio", "The answer is cold."])
     def test_a_false_one_goes_whatever_the_judge_cited(self, critique):

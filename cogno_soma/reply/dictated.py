@@ -26,7 +26,11 @@ what the author typed. No near copy can vouch for the text there, so its shape i
 strictly (:func:`literal_block`), and it may not hold a sentence the held text does not have, nor leave out
 the "no" the held text has.
 
-Neither acts on a request that also asks to CHANGE the text (:func:`requests_a_change`), on two
+:func:`texts_to_send` says which texts a request hands over WHOLE and orders sent, for a rule of yours that
+compares what will go out with what was asked. A shape says where a text starts and not whom it is for: "I got this
+message:" has one, and so has "tell me what this means:". It changes nothing.
+
+Neither of the first two acts on a request that also asks to CHANGE the text (:func:`requests_a_change`), on two
 candidate texts, or on an argument the tool does not declare as text for a third party. In doubt the
 message stays as the model wrote it, for the proposal to show and your other rules to read. The
 words these rules know are Portuguese (``_dictation_words``).
@@ -46,7 +50,7 @@ logger = logging.getLogger(__name__)
 
 __all__ = ["HeldText", "MAX_WORDS", "MIN_RATIO", "MIN_RATIO_SMALL_SWAPS", "dictated_span",
            "literal_block", "requests_a_change", "restore_in_calls",
-           "restore_translated_in_calls"]
+           "restore_translated_in_calls", "texts_to_send"]
 
 #: A near copy: the word ratio, and the lower one when every difference is a small swap.
 MIN_RATIO = 0.85
@@ -56,6 +60,8 @@ _MAX_BLOCK = 5
 _MAX_EDGE_BLOCK = 2
 #: A longer text is never compared: the comparison is quadratic and synchronous.
 MAX_WORDS = 2000
+# How many colons and quotes of one request are read, so that the cost stays linear in its length.
+_MOST_TEXTS = 20
 
 EDGE_PUNCT = ".,;:!?()[]{}«»\"'“”"
 
@@ -218,6 +224,12 @@ def _colon_span(said: str) -> str:
     return rest.strip()
 
 
+def _quoted_spans(said: str) -> "list[str]":
+    """Every run of three words or more in quotes."""
+    runs = (next(g for g in m.groups() if g is not None) for m in words.QUOTED.finditer(said))
+    return [run.strip() for run in runs if len(words.WORD.findall(run)) >= 3]
+
+
 def dictated_span(said: Any) -> "Optional[str]":
     """The ONE text the author dictated in ``said``, or ``None``.
 
@@ -228,10 +240,8 @@ def dictated_span(said: Any) -> "Optional[str]":
     if not said.strip() or requests_a_change(_first_line(said)):
         return None
     colon = _colon_span(said)
-    runs = (next(g for g in m.groups() if g is not None) for m in words.QUOTED.finditer(said))
     # A title quoted inside the colon's text is part of that text.
-    quoted = [run for run in dict.fromkeys(
-        run.strip() for run in runs if len(words.WORD.findall(run)) >= 3) if run not in colon]
+    quoted = [run for run in dict.fromkeys(_quoted_spans(said)) if run not in colon]
     if quoted and requests_a_change(words.QUOTED.sub(" ", said)):
         return None
     candidates = ([colon] if colon else []) + quoted
@@ -362,11 +372,58 @@ def literal_block(said: Any, *, names: "Iterable[str]", rules: HeldText,
     # A second handing-over inside the text is a second message.
     if words.HANDS_OVER.search(body) or words.FILL_MARKER.search(body):
         return None
-    lines = [line for line in body.splitlines() if line.strip()]
-    if (words.EDGE_INSTRUCTION.search(lines[0]) or words.EDGE_INSTRUCTION.search(lines[-1])
-            or words.REPORTS_BACK.search(_parts(lines[-1].strip())[-1])):
+    if _talks_to_the_assistant(body):
         return None
     return body if len(words.WORD.findall(body)) <= MAX_WORDS else None
+
+
+# -- a text handed over whole, to be sent --------------------------------------------------------
+
+def _talks_to_the_assistant(text: str) -> bool:
+    """Is the first or the last line of ``text`` an order to the ASSISTANT about the text or the send?"""
+    lines = [line for line in text.splitlines() if line.strip()]
+    return bool(words.EDGE_INSTRUCTION.search(lines[0]) or words.EDGE_INSTRUCTION.search(lines[-1])
+                or words.REPORTS_BACK.search(_parts(lines[-1].strip())[-1]))
+
+
+def _orders_it_sent(before: str) -> bool:
+    """Does the sentence that ends where ``before`` does ORDER the text after it sent to somebody else, and ask for
+    nothing more?"""
+    before = before.rstrip()
+    order = _parts(before.rstrip(f":{words.OPENS_A_QUOTE} \n").rpartition("\n")[2])[-1]
+    verb = words.ORDERS_A_SEND.search(order)
+    if verb is None or not (before.endswith(tuple(words.OPENS_A_QUOTE)) or words.POINTS_AT_IT.search(order)):
+        return False
+    after = words.QUOTED.sub(" ", order[verb.end():])
+    if words.NOT_FOR_ANOTHER.search(after) or words.ABOUT_IT.search(after):
+        return False
+    if words.ANOTHER_THING.search(after) and not words.ENDS_ON_THE_TEXT.search(after):
+        return False
+    return not requests_a_change(order) and words.NOT_THE_AUTHORS.search(order) is None
+
+
+def texts_to_send(said: Any, *, media_marker: "re.Pattern[str]", cut_at: Optional[int]) -> "list[str]":
+    """Every text ``said`` hands over WHOLE, with an order to send it to somebody else, and ``[]`` in doubt.
+
+    It starts after a colon of the FIRST line, on that line or below it, or stands in quotes. The sentence right
+    before it has to order a send, point at the text and go on to nothing else: "send this to the group and check:"
+    hands over no text to send. Neither may the text open or close with an order to the assistant. The text runs to the end of
+    what the author typed.
+
+    With two of them nothing is guessed here: you have the message, and compare. ``media_marker`` finds where your channel
+    starts what a model read off a picture, which nobody typed. ``cut_at`` is where your application cuts a request that it
+    hands from one persona to another on ONE line: what follows a colon in one of that size may be a piece of a text, and
+    is not read. ``None`` says that you cut none.
+
+    The words it reads are Portuguese (``_dictation_words``): in another language no text is handed over."""
+    typed = media_marker.split(str(said or ""), maxsplit=1)[0]
+    cut = cut_at is not None and "\n" not in typed and len(typed) >= cut_at - 1       # a blank at the cut goes too
+    colons = [] if cut else [m.end() for m in words.A_COLON.finditer(_first_line(typed))][:_MOST_TEXTS]
+    whole = next((typed[at:].strip() for at in colons
+                  if words.TEXT_NOUN.search(typed[:at]) and _orders_it_sent(typed[:at])), "")
+    quoted = [run for run in _quoted_spans(typed)[:_MOST_TEXTS]
+              if run not in whole and _orders_it_sent(typed[:typed.index(run)])]
+    return [text for text in (whole, *quoted) if text and not _talks_to_the_assistant(text)]
 
 
 def restore_translated_in_calls(calls: "Optional[Iterable[Any]]", said: str, *, rules: HeldText,

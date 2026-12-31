@@ -5,7 +5,7 @@
 ### Added
 
 - **`cogno_soma.dialogue`: the state of a conversation, and what a turn may conclude from it.**
-  Eight modules, each imported by its path. Nothing in the pipeline calls them, and every number,
+  Ten modules, each imported by its path. Nothing in the pipeline calls them, and every number,
   sentence, role and tool name comes from the host.
   - `checklist`: what an agent still has to find out from a contact. An item is armed by the
     question in the agent's reply and closed by the contact's next message; a bare "ok", and a
@@ -37,25 +37,52 @@
     only for a turn it stamped, and never without the reason on the turn. A failure keeps the block.
     A complaint inside a quotation is not the contact's.
   - `domains`: does a tool of this turn already answer for the domain of the request?
+  - `sent_elsewhere`: does a reply send the person to a private chat, to a group or to another agent? An
+    order to the reader, or a place given as the only one, in Portuguese, English and Spanish. What already
+    happened, what is denied, what somebody else does and what is quoted send nobody. The names of the
+    agents and the community's own words for its room (`group_words`) are the host's, with no default.
+  - `unanswered`: how a turn ended when it did nothing for the person (`classify`, one of five `KINDS` or
+    `None`), over the host's own stop reasons (`StopFamilies`, every family required); and the rules of the
+    ledger of those cases. `why_hold_back` says that an alert repeats one told less than `every_minutes` ago,
+    on either side of the edge of a window, or that the hour is full (`per_hour`, with no default). The keys
+    (`case_ref`, `untold_ref`, `day_ref`) are stored, and have a digest and never a contact. A limit that is no
+    whole number of 1 or more, and a digest that is empty or has a colon in it, are a `ValueError`.
 
 - **`cogno_soma.holds`: a held action and the words that answer it.** New sub-package, imported by
   path; nothing in the pipeline calls it.
   - `decision` releases, carries or drops a held call (`decide_hold`, `HoldRules`): a yes is the WHOLE
-    message, or a yes that names what is held, and the five facts of the turn are required and must be
-    literal booleans. Beside a refusal or a doubt (a word or a mark), another name, another time or
-    another amount, no yes releases. Neither does a sentence made of the words of a yes that is another
-    request: "confirma com a Ana", "a Ana confirma", "manda para a Ana" over what is no send to her,
-    "manda por email", "ok, já já", "isso é da Ana", "obrigada 🙏". A name is the held one from its first
-    word: "a Ana" is not "Mãe da Ana". With several actions held, one plain yes releases all of them.
+    message, or a yes that names what is held, and six facts of the turn are required and must be
+    literal booleans. One of them, `unread`, holds back a yes that was written before the proposal was shown:
+    `written_unread` compares two instants of the application's, and a missing one is not "they had read it".
+    `hold_kept_reason` says why a yes did not release. A proposal whose reply was not delivered
+    (`HELD_UNDELIVERED_KEY`) releases on no yes, until it is shown again. `is_bare_answer` reads "@bento sim" as the bare yes it
+    is, for the names the agent answers to. Beside a refusal or a doubt (a word or a mark), another name,
+    another time or another amount, no yes releases. Neither does a sentence made of the words of a yes that
+    is another request: "confirma com a Ana", "a Ana confirma", "manda para a Ana" over what is no send to
+    her, "manda por email", "ok, já já", "isso é da Ana", "obrigada 🙏". A name is the held one from its
+    first word: "a Ana" is not "Mãe da Ana". With several actions held, one plain yes releases all of them.
+  - `proposals.ShownProposals`: which proposal is in front of whom, and since when. One bounded record in
+    memory, by conversation, with no clock of its own.
   - `immediacy` reads "now" over an action scheduled for later: it changes each call the message is about
     (the only one, the ones it names, "os dois", "todas"), and else it says to ask which.
   - `choice` reads the answer to "which of these did you mean?", and finds a name through the
     application's `search_name`; without one, only an exact name counts. A number is compared whole, and
     a name that is also the place of another picks nobody. So does a label that is no option ("turma b").
-  - `date_resume` and `carry` run a request one turn later. `nothing_held` is a yes with nothing to
-    release, and `after_failure` keeps a confirmation question out of a turn whose action failed.
-    `reproposal` lets a yes release only what the contact has just read, with no other question beside it.
-    `short_reply` records which rule read a short message. What the application declares about its tools comes in as a `CallFacts`.
+  - `suggestion` reads the answer to "nobody has that name, did you mean X?", and takes it back to the message
+    that was refused. The stored message is held again only when its text is proved to name nobody, or only the
+    person who was picked; if it is not proved, the request runs again with the registered name in it, or the
+    application asks for the message. `may_propose` is asked of every call of that turn.
+  - `nothing_held` is a yes with nothing to release, and it has three answers (`nothing_held_case`): the
+    proposal they saw had expired, and the reply says so and offers to prepare it again (`ExpiredTexts`); they
+    answered a question of the assistant's own, and the turn asks for one more step, once
+    (`wants_another_step`); anything else. `refuses` is its one reader of a refusal, in Portuguese, English
+    and Spanish, and "no grupo dos pais" is none.
+  - `date_resume` and `carry` run a request one turn later. The day after today is read as "amanhã" and as
+    "mañana", and never in "por la mañana" or in "pasado mañana". `after_failure` keeps a confirmation
+    question out of a turn whose action failed. `reproposal` lets a yes release only what the contact has
+    just read, with no other question beside it, and a proposal shown with a warning keeps it when it is
+    shown again (`mark_warned`, `line_of`). `short_reply` records which rule read a short message. What the
+    application declares about its tools comes in as a `CallFacts`.
 
 - **`Hooks.of(hooks)` and `Hooks.chain(field, fn, *, first=False)`** — several behaviours on one
   hook point, without wrapping by hand the callable that is already there.
@@ -128,7 +155,7 @@
     class of what was found and no text (`LOGGING.md`).
   - What has to find a name takes `search_name=None`. Without one only an exactly equal name counts,
     and nothing is suggested.
-- **`cogno_soma.reply`** — the reply against the facts of its turn: nine rules, each a module imported
+- **`cogno_soma.reply`** — the reply against the facts of its turn: ten rules, each a module imported
   by its path. Nothing in the pipeline calls one, and an existing host changes nothing. Tool names,
   sentences, ceilings and the comparison fold are parameters.
   - `provenance`: `ValueReader`, `ScanLimits`, `stamp_provenance`, `provenance_from_trace` and the
@@ -140,15 +167,26 @@
     whole, with the list it is in and the sentences that lean on it or refer back to it, and with what a bare
     "Não!" refused. What was done to the reader's own thing ("Seu corte foi cancelado.") stays. Values are
     compared however they are written, in Portuguese, English and Spanish, and a number confirms only a
-    number of its kind: the 10 of "5/10" or of "2031-10-06" is no price, and "9 in the morning" is not 21:00. A total is the sum of all its
-    parts. What the contact wrote is no source of a value the judge refused, nor of one a read speaks
-    against, but for their own telephone. A link and a payment key always need a source, whatever the critique
+    number of its kind: the 10 of "5/10" or of "2031-10-06" is no price, and "9 in the morning" is not 21:00. A number the turn has in words
+    ("três encontros") holds that count and no other, no room and no price, and a telephone it has holds no price or day written before it.
+    A total is the sum of all its
+    parts. What the contact wrote is no source of a value, but for their own telephone. A link and a payment key always need a source, whatever the critique
     cites and whichever sentence speaks of the payment. With no verdict
     to go by every value is contested;
     `trust_unjudged=True` leaves such a turn alone. A reply that cannot be checked is replaced by the
     application's note; `ship_unchecked=True` sends it as it is. A condition or a debt that goes ("Falta pagar $ 95.")
     takes only a promise with it ("Vaga garantida."), and never a sentence with a day, an hour, a number or a name
     of its own.
+    - `withhold_what_another_pass_refused` is the rule over a turn of several passes. A value the judge refused in
+      ANY of them does not go out in the text of another, the discarded and the dead ones among them, unless a read,
+      a declaration or a write that was done holds it. A text its own judge approved keeps what that judge had in
+      front of it, and a verdict nobody could read refuses what its own pass wrote and nothing else. The application
+      hands in the passes and says which words are the voice's: a sentence of its own is never cut. Where it does not
+      know them, every word of that reply counts as the voice's.
+    - `WithholdingSpec` has five optional fields. `says_nothing`, `nothing_left` and `not_done` are for a reply with
+      nothing left that answers, and `nothing_was_left` tells the application, which may then send nothing.
+      `trust_context_links=True` keeps a link that only the application's own context has, and `trust_the_contact=True` a
+      value the contact gave, in a reply nobody judged.
   - `cuts`: `passages`, `without_numbering`, `with_what_goes`, `names_a_day`, `announces`, `only_courtesy`. The
     rules `withheld` cuts by, for a rule of the application's: where a reply may be cut, which sentences go
     with the one that goes, and whether what is left says anything. With `offer_is_courtesy=True`, an offer of
@@ -164,7 +202,13 @@
   - `dictated` and `same_text`: `HeldText` and the `restore_*` functions. A held message goes out in the
     words its author typed, now or before, unless the model's own words around them say something, or
     the earlier text speaks to somebody else. `confirmed` is required, and only the literal `False` lets a
-    text be put back. Portuguese requests.
+    text be put back. `texts_to_send` lists the texts a request hands over WHOLE: after a colon of the first
+    line, or in quotes, right after a sentence that orders a send, points at the text and asks for nothing else.
+    "I got this message:" and "send this and check:" hand over none. Portuguese requests.
+  - `addressee`: `addressee`, `addressee_of`, `WhoIsWho`. Whom the text of a held message speaks to: nobody by
+    name, the person it is for, somebody else, or in doubt. A name is anything with a capital that no list
+    knows, and a common word where a name would stand, so a nickname, a misspelt name and a name nobody has are
+    in doubt or somebody else's. What it does not see is in its docstring. Portuguese, English and Spanish.
   - `entity_focus`: `focus_from_executions`, `carry_focus`, `entity_block`. Which record of the
     application the conversation is about.
   - `protocols`: the shapes the application answers, `CallFacts` and `SearchName` among them.
@@ -202,6 +246,41 @@
 
 ### Changed
 
+- **`cogno_soma.holds` and `cogno_soma.reply`, for a host that already imports them.** Everything added to
+  them above does nothing until it is given its facts, and these answers changed:
+  - `reply.withheld.withhold_rejected_claims` finds a telephone, a document or a key that the critique cites
+    however either one spaces it. A reply that said one the judge refused kept it, and loses it now. Each ends
+    where its sentence or its line does: a number that starts the next one is no more taken for its last digits.
+  - `reply.withheld` reads an order to send money as a payment ("Envie o valor para 11 9…", "Send the fee to ana@…"),
+    in Portuguese, English and Spanish. The key in it needs a source; it went out when the critique cited another value.
+  - `reply.withheld.withhold_rejected_claims` holds a number with no unit by an amount, a count or any number you declared,
+    and no longer by a piece of a day, of an hour, of a telephone, of a document or of a random id. "7 places left" went out
+    over a read that only had 7/8, "dia 20" over "20 places", and "$ 90" over an id with "8f90" in it. A day the judge refused
+    needs a day, "08-03" and "05.08.2031." too. What a sentence has as a day or an hour stays: "dias 5, 6 e 7" over three dates, "das 9 às 18h" over 09:00.
+  - `reply.withheld.withhold_rejected_claims` takes no value on the contact's word when there is no critique to go by. "I was told it is
+    $ 10" let a reply that no judge had read say "The class is $ 10". Their own telephone still stays, and
+    `trust_the_contact=True` is the answer of before.
+  - `reply.withheld.withhold_rejected_claims` keeps an address that a write of the turn answered with and was not given ("The room is
+    ready: https://…"). It took the link out whenever the judge had refused anything else.
+  - `reply.withheld`: a total goes with any part of it that goes, unless a read holds it, and one price beside it is a part ("3x de $ 40"). With "$ 80" refused, "The kit is $ 40. In
+    all, $ 120." still said how much the refused price was.
+  - `reply.withheld` and `reply.cuts.with_what_goes`: a sentence that says only that what was asked is so ("That is right.", "Confirmo.",
+    "Tiene razón.") goes with the one that said what. "Is it $ 95?" was answered "That is right." with the $ 95 taken out.
+    So do a few words that say only that there is a thing, when the sentence after them says more of the same one and goes: "Temos vagas."
+    does not stay alone when "São 7 vagas." was refused. Before a sentence about anything else they stay.
+  - `reply.withheld` and `reply.cuts.with_what_goes`: when a denial or a limit goes only because of another sentence, what it may have been
+    about goes too. "There is a class on Friday. We have no seats. The next one is on 5/10." left the first sentence alone when 5/10 was
+    refused. A list goes whole. "5/10 is a holiday." stays without "We are closed.", because it says so itself.
+  - `reply.withheld.withhold_rejected_claims`: a refused "19h" is still the 7 of a clock of twelve, and only for an hour. It took "We are
+    closed on 7/9." and "Only 7 seats are left." with it, and what they limited stayed without them. Nor does "Only until 19h." or "Each
+    class has 7 students." go for the 7 of a refused "July 12", nor "We are closed on 10/9." for a refused "10h" or "$ 10". Any other number
+    that the critique writes is compared whatever its unit is, as before.
+  - `reply.withheld.withhold_rejected_claims` knows more of the words an answer opens with ("Restam", "Faltam", "Remaining"). A critique
+    that quoted the answer from its first word took it for a name nobody had read, and "Restam 7 vagas" went over a read with the 7.
+  - `reply.cuts.without_numbering` takes out only the numbers that count the items, one after the other. In
+    "1. A aula custa 45. 2. O kit custa 90." the 45 is a value, and stays.
+  - `reply.dictated` reads more titles with a dot ("Exma.", "Ilmo.", "Sta.", "Profs.", "Adv."): none of them
+    ends a sentence of the author's.
 - **The floor of `cogno-anima` is 0.1.13** (it was 0.1.9), the first version whose prompt guard
   reserves the markers of the executor. `cogno_soma.blocks` relies on it.
 - **The prompt guard of `cogno_soma.blocks` stops at what a reserved word could reach.** Each block was read

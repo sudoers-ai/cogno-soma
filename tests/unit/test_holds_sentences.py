@@ -30,7 +30,7 @@ def held_for(kind, name):
 
 
 def step(text, *held, rules=RULED, **facts):
-    known = dict(fresh=True, proactive=False, asks_persona=False, other_target=False, reproposed=True)
+    known = dict(fresh=True, proactive=False, asks_persona=False, other_target=False, reproposed=True, unread=False)
     return d.decide_hold(state(*held), text, rules=rules, **{**known, **facts})
 
 

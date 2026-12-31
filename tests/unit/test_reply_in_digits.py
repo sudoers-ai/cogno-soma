@@ -51,8 +51,8 @@ def test_the_words_of_a_number_that_are_other_words_too(text, digits):
     ("May the third", "3/5"), ("the twenty-first of May", "the 21/5"), ("twenty-first", "21"),
     ("First, the second kiln", "First, the second kiln"), ("um de maio", "1/5"), ("31 de maio", "31/5"), ("32 de maio", "32 de maio"), ("May 1", "1/5"),
     ("May 31", "31/5"), ("May 32", "May 32"),
-    ("cada um de nós", "cada um de nós"), ("5.10.2031", "5/10/2031"),
-    ("5-10-2031", "5/10/2031"), ("version 1.10.2031.4", "version 1.10.2031.4"), ("45 de maio", "45 de maio"),
+    ("cada um de nós", "cada um de nós"), ("5.10.2031", "5/10/2031"), ("It is on 5.10.2031.", "It is on 5/10/2031."),
+    ("5-10-2031", "5/10/2031"), ("É em 05-10-2031.", "É em 05/10/2031."), ("version 1.10.2031.4", "version 1.10.2031.4"), ("45 de maio", "45 de maio"),
     ("May 95", "May 95"), ("October 14h", "October 14h"), ("may 5 times", "5/5 times"),
 ], ids=str)
 def test_the_dates(text, digits):
@@ -125,6 +125,17 @@ def test_the_numbers_that_say_they_are_no_amount(text, left):
 ], ids=lambda value: value if isinstance(value, str) else "-".join(sorted(value)))
 def test_the_numbers_a_word_calls_a_price(text, prices):
     assert announced_prices(text) == prices
+
+
+@pytest.mark.parametrize("text,kept,counts", [
+    ("São três encontros", None, {(3, "encontros")}), ("uma dúzia de peças", None, {(12, "pecas")}), ("half a dozen mugs", None, {(6, "mugs")}), ("uma dezena de peças", None, {(10, "pecas")}),
+    ("dez por cento", "dez%", {(10, "%")}), ("twenty-one two-hour classes", None, {(21, "two"), (2, "hour")}), ("três\nencontros", None, {(3, "encontros")}), ("vinte e cinco peças e duas salas", None, {(25, "pecas"), (2, "salas")}),
+    ("na sala três.", "na sala 3.", set()), ("são três, e bons", "são 3, e bons", set()), ('{"total": "noventa e cinco"}', '{"total": "95"}', set()), ("são 3 encontros", None, set()), ("2 mil peças", "2000 peças", set()),
+    ("meia hora", None, set()), ("the fourth class", None, set()), ("the fourth of May", "the 4/5", set()), ("ao meio-dia", "ao 12:00", set()), ("às duas", "às 2:00", set()), ("uma peça", None, set())],
+    ids=lambda value: str(sorted(value) if isinstance(value, set) else value))
+def test_what_a_number_in_words_counts(text, kept, counts):
+    found = set()
+    assert in_digits(text, found) == (kept or text) and found == counts
 
 
 def test_the_same_letters_written_another_way():

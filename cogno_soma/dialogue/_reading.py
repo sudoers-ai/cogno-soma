@@ -8,6 +8,7 @@ damaged one means the same thing in all of them.
 from __future__ import annotations
 
 import math
+import re
 from typing import Any, Collection, Iterable, Protocol
 
 
@@ -67,6 +68,19 @@ def required_names(value: Any, what: str) -> "frozenset[str]":
             or any(not isinstance(item, str) for item in value)):
         raise ValueError(f"{what}: a collection of names (got a {type(value).__name__})")
     return frozenset(value)
+
+
+_WORD = re.compile(r"[^\W_]+")
+
+
+def single_words(value: Any, what: str, *, fold: Fold) -> "frozenset[str]":
+    """The words of a vocabulary a host CONFIGURES, folded. ``ValueError`` as in
+    :func:`required_names`, and for an item that is not ONE word: a rule that compares word by word
+    would never find it, and nobody would be told."""
+    found = [_WORD.findall(fold(item)) for item in required_names(value, what)]
+    if any(len(words) != 1 for words in found):
+        raise ValueError(f"{what}: one word each")
+    return frozenset(words[0] for words in found)
 
 
 def positive_int(value: Any, what: str) -> int:

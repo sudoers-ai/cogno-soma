@@ -117,6 +117,40 @@ class TestAYesWithNothingElseToSayGoesWithWhatItAgreedTo:
         for reply in (f"{yes} A aula é na sexta. Custa $ 95.", f"Tem aula na sexta? {yes} Custa $ 95."):
             assert run(turn(read("sexta"), reply=reply, critique="$ 95 is wrong"))[1] == f"{reply.removesuffix(' Custa $ 95.')}\n\n{READS}"
 
+    # The same, said in a whole sentence.
+    SO = ["That is right.", "That is correct.", "That's it.", "That is the one.", "It is confirmed.", "You are right.", "You're absolutely right, Bia.", "Absolutely right.", "Right you are.",
+          "I confirm.", "I can confirm that.", "Precisely.", "Agreed.", "That is wrong.", "It isn't.", "That is not it.",
+          "Tem razão.", "Você tem razão.", "Você está certa.", "Isso confere.", "Confere, sim.", "Confirmo.", "Confirmo, Bia!", "Está correto.", "Está confirmado.", "É verdade.", "É isso mesmo.", "É esse mesmo.",
+          "Exatamente isso.", "Pois é.", "Tem, sim.", "É, sim!", "Não é isso.", "Não confere.", "Está errado.",
+          "Así es.", "Eso es.", "Es correcto.", "Es verdad.", "Tiene razón.", "Lo confirmo.", "Sin duda.", "De acuerdo.", "No es así."]
+
+    @pytest.mark.parametrize("so", SO)
+    def test_what_only_says_that_it_is_so_does_not_stay_to_confirm_what_goes(self, so):
+        for said, yes in itertools.product(self.SAID, ("", "Sim! ")):
+            ctx = turn(read("x"), reply=f"Oi, Bia! {yes}{so} {said} Traga argila.", critique="$ 95 and 14h are wrong")
+            assert run(ctx)[1] == f"Oi, Bia! Traga argila.\n\n{READS}", said
+        assert with_what_goes([so, "Traga argila.", "Custa 95."], [False, False, True]) == [False, False, True]
+
+    @pytest.mark.parametrize("whole", ["Está correto o endereço da escola.", "Confirmo a sua aula de argila.", "É verdade que a turma é pequena.", "Tem razão de ser assim.", "That is the one on the corner.",
+                                       "You are right on time.", "It is confirmed by the studio.", "Eso es parte del curso.", "Es correcto traer arcilla."])
+    def test_what_says_what_is_so_is_a_sentence_like_any_other(self, whole):
+        assert with_what_goes([whole, "Custa 95."], [False, True]) == [False, True]
+
+    @pytest.mark.parametrize("opens,says", [
+        ("Temos vagas.", "São 7 vagas."), ("Tem vaga.", "São 7 vagas."), ("Há desconto.", "O desconto é de 15%."), ("Tem aula.", "A aula é às 19h."),
+        ("Não temos vagas.", "As vagas voltam dia 5."), ("We have seats.", "There are 7 seats."), ("Hay clases.", "La clase es a las 19h."), ("Tenemos cupos, Bia.", "Son 7 cupos.")])
+    def test_a_few_words_that_open_what_goes_go_with_it(self, opens, says):
+        assert with_what_goes([opens, says], [False, True]) == [True, True]
+        assert with_what_goes([opens, "Que bom!", says, "Traga argila."], [False, False, True, False]) == [True, False, True, False]
+        for other in ("Custa 95.", "O forno custa 95."):
+            assert with_what_goes([opens, other], [False, True]) == [False, True]
+        assert with_what_goes([opens, "Traga argila.", says], [False, False, True]) == [False, False, True]
+
+    @pytest.mark.parametrize("whole,says", [("O forno é novo.", "O forno custa 95."), ("Tem aula na sexta.", "A aula custa 95."), ("Temos vagas em turmas de dança e de argila.", "São 7 vagas."),
+                                            ("Isso inclui argila.", "Custa 95."), ("Temos aula.", "Temos 7 vagas.")])
+    def test_and_a_sentence_that_says_more_does_not(self, whole, says):
+        assert with_what_goes([whole, says], [False, True]) == [False, True]
+
     def test_one_that_says_something_is_a_sentence_like_any_other(self):
         for reply in ("Não abrimos. Custa $ 95.", "Isso inclui argila. Custa $ 95.", "Sim, na sexta! Custa $ 95.", "Sim, temos aula de argila aqui. Custa $ 95.", "Yes, at nine! It is $ 95."):
             assert run(turn(read("sexta 9:00"), reply=reply, critique="$ 95 is wrong"))[1] == (
@@ -134,15 +168,64 @@ class TestADenialWithNoDayOfItsOwnGoesWithTheDayItWasAbout:
     def test_it_does_not_stay_to_deny_another_one(self, no):
         for (other, day), kit in itertools.product(self.DAYS, ("", "Que bom! ", "O kit é novo. ")):
             for told in (f"{day} {kit}{no}", f"{no} {day} {kit}".strip()):
-                ctx = turn(read("3/10, sexta"), reply=f"Oi! {other} {told} Traga argila.", critique="5/10 is wrong")
-                # Between the denial and the day it may also be about the sentence that goes before it.
-                assert no not in run(ctx)[1] and run(ctx)[1].startswith(f"Oi! {other} "), told
+                left = run(turn(read("3/10, sexta"), reply=f"Oi! {other} {told} Traga argila.", critique="5/10 is wrong"))[1]
+                # Between the two days it may also be about the first one, and what it may deny goes too: see below.
+                assert no not in left and left.startswith(f"Oi! {other} " if told.startswith(day) else "Oi! "), told
 
     @pytest.mark.parametrize("no", NO)
     def test_it_goes_with_the_sentence_before_it_too(self, no):
         for other, _ in self.DAYS:
             ctx = turn(read("3/10, sexta"), reply=f"Oi! {other} A oficina custa $ 95. {no} Traga argila.", critique="$ 95 is wrong")
-            assert run(ctx)[1] == f"Oi! {other} Traga argila.\n\n{READS}"
+            assert run(ctx)[1] == f"Oi! Traga argila.\n\n{READS}"                             # it may have been about that day
+
+    @pytest.mark.parametrize("no", NO)
+    def test_what_it_may_deny_does_not_stay_without_it(self, no):
+        """"There is a class on Friday." alone, with "We have no seats." gone, says the opposite."""
+        for day in ("Tem aula na sexta às 19h.", "The class of 3/10 is at 14h.", "Abrimos el lunes."):
+            for parts, refused in (([day, no, "A próxima turma começa dia 20."], 2), ([day, "Que bom!", no, "The next one is on 12/10."], 3), ([day, "Traga argila.", no, "El próximo es el 12/10."], 3),
+                                   ([day, "A mensalidade é $ 95.", no], 1), ([day, "Traga argila.", "The fee is $ 95.", no, "Até logo!"], 2), (["Cuesta $ 95.", no, day], 0)):
+                out = with_what_goes(parts, [i == refused for i in range(len(parts))])
+                assert out[parts.index(no)] and out[parts.index(day)], parts
+                assert not any(out[parts.index(other)] for other in ("Que bom!", "Traga argila.", "Até logo!") if other in parts), parts
+        for hour in ("A turma da noite é às 19h.", "The class is at 14h."):
+            assert with_what_goes(["A próxima turma começa dia 20.", hour, no], [True, False, False]) == [True, True, True]
+            assert with_what_goes([hour, "A mensalidade é $ 95.", no], [False, True, False]) == [True, True, True]
+            assert with_what_goes([hour, "Traga argila.", no, "A próxima é em 12/10."], [False, False, False, True]) == [True, False, True, True]
+        for group in ("Temos turma de cerâmica.", "Seu lugar está garantido.", "Abrimos cedo.", "The pottery class is small.", "Hay talleres de cerámica."):
+            assert with_what_goes([group, no, "A próxima turma começa dia 20."], [False, False, True]) == [True, True, True], group
+            assert with_what_goes([group, "Traga argila.", no, "A próxima é em 12/10."], [False, False, False, True]) == [True, False, True, True], group
+        # It is about the whole list, or about every day said in a row.
+        assert with_what_goes(["O forno é novo.", "Horários:", "- Dança: 19h", "- Cerâmica: 20h", no, "A próxima é em 12/10."], [False] * 5 + [True]) == [False] + [True] * 5
+        assert with_what_goes(["Aula na sexta.", "O forno é novo.", "Aula no sábado.", no, "A próxima é em 12/10."], [False] * 4 + [True]) == [False, False, True, True, True]
+        assert with_what_goes(["Oi, turma!", no, "A próxima é em 12/10."], [False, False, True]) == [False, True, True]      # a greeting offers nothing
+
+    @pytest.mark.parametrize("no", ["Não temos vagas.", "No momento não temos vagas.", "As turmas estão cheias.", "Sem vagas.", "We have no seats.", "The classes are full.", "No hay plazas."])
+    def test_right_after_the_refused_one_it_may_be_about_the_ones_before(self, no):
+        for refused in ("A próxima turma começa dia 20.", "The next one is on 12/10.", "A mensalidade é $ 95."):
+            assert with_what_goes(["O forno é novo.", "Aula na sexta.", refused, no], [False, False, True, False]) == [False, True, True, True], refused
+            assert with_what_goes(["Aula na sexta.", "Traga argila.", refused, no], [False, False, True, False]) == [True, False, True, True], refused
+            for leaning in ("Está lotada.", "It is full.", "Está llena."):                                     # that is the refused one, and a price is not full
+                assert with_what_goes(["Aula na sexta.", refused, leaning], [False, True, False]) == ["$" in refused, True, True], refused
+        assert with_what_goes(["Aula na sexta.", "5/10 é feriado.", no], [False, True, False]) == [False, True, True]
+        for far, goes in ((11, True), (12, False)):
+            assert with_what_goes(["Aula na sexta.", *["Traga argila."] * far, no, "A próxima é em 12/10."], [False] * (far + 2) + [True])[0] is goes
+        assert with_what_goes(["The pottery class is small.", no], [False, True]) == [False, True]          # refused itself: the other one misses no truth
+
+    @pytest.mark.parametrize("limit", ["Não é para iniciantes.", "Não aceitamos crianças.", "Só para sócios.", "Ainda não está confirmado.", "It is not for beginners.", "Only for members.",
+                                       "This is not confirmed yet.", "No es para principiantes.", "Solo para socios."])
+    def test_nor_does_what_a_limit_was_about_when_the_limit_is_taken_back(self, limit):
+        for about in ("Tem aula na sexta às 19h.", "Temos turma de cerâmica.", "The class of 3/10 is at 14h."):
+            for back in ("Mas a próxima turma começa dia 20.", "But the next one is on 12/10.", "Pero el próximo es el 12/10."):
+                assert with_what_goes(["O forno é novo.", about, limit, back], [False, False, False, True]) == [False, True, True, True], (about, back)
+                assert with_what_goes([about, "Traga argila.", limit, back], [False, False, False, True])[0], (about, back)
+            assert with_what_goes([about, limit, "Custa $ 95."], [False, False, True]) == [False, False, True], about         # nothing takes it back
+
+    def test_a_limit_takes_no_more_than_that(self):
+        limit, back = "Não aceitamos crianças.", "Mas a próxima turma começa dia 20."
+        assert with_what_goes(["Tem aula na sexta às 19h.", limit], [False, True]) == [False, True]                             # refused itself
+        for other in ("O forno é novo.", "5/10 é feriado."):                                                                    # neither says the opposite without it
+            assert with_what_goes([other, limit, back], [False, False, True]) == [False, True, True], other
+        assert with_what_goes(["Aula na sexta.", "O forno é novo.", "Aula no sábado.", limit, back], [False] * 4 + [True]) == [False, False, True, True, True]
 
     def test_two_days_in_one_passage_go_with_it(self):
         ctx = turn(read("3/10"), reply="Aula 3/10 e 5/10 é feriado. Não abrimos.", critique="5/10 is wrong")
@@ -155,8 +238,8 @@ class TestADenialWithNoDayOfItsOwnGoesWithTheDayItWasAbout:
         assert with_what_goes(["O forno é novo.", day, no], [False, False, True]) == [False, True, True]
         assert with_what_goes(["O forno é novo.", day, "Que bom!", no], [False, False, False, True]) == [False, True, False, True]
         assert with_what_goes([day, "O forno é novo.", no], [False, False, True]) == [False, False, True]          # it was about no day
-        # One that only follows another day out says nothing of this one.
-        assert with_what_goes([day, no, "7/10 é recesso."], [False, False, True]) == [False, True, True]
+        # One that goes with another day takes a class with it, and not a day that already says that it is closed.
+        assert with_what_goes([day, no, "7/10 é recesso."], [False, False, True]) == ["clase" in day, True, True]
 
     @pytest.mark.parametrize("done", ["Seu corte foi cancelado.", "Your place is booked.", "Tu clase fue cancelada."])
     def test_what_was_done_takes_no_day_with_it(self, done):

@@ -32,8 +32,12 @@ def ex(expression="amanhã", tool="which_day", ok=False, **more):
     return SimpleNamespace(tool=tool, ok=ok, arguments={"expression": expression}, **more)
 
 
-def record(executions, text=REQUEST):
-    return r.pending_record(executions, text, tool="which_day", is_bare_tomorrow=bare)
+def bare_in_spanish(text):
+    return text == "mañana"
+
+
+def record(executions, text=REQUEST, is_bare=bare):
+    return r.pending_record(executions, text, tool="which_day", is_bare_tomorrow=is_bare)
 
 
 def resume(answer, rec=None, proactive=False, is_bare=bare, mentions=days, **more):
@@ -62,6 +66,28 @@ def test_the_turn_that_asked_leaves_the_request():
          "two-words", "empty", "none-text", "not-text", "too-long"])
 def test_nothing_to_resume(executions, text):
     assert record(executions, text) == {}
+
+
+@pytest.mark.parametrize("text, resumed", [
+    ("agenda con Ana mañana a las 10", "agenda con Ana dia 5 a las 10"),
+    ("agenda con Ana MAÑANA a las 10", "agenda con Ana dia 5 a las 10"),
+    ("MANANA a las 10", "dia 5 a las 10"),
+    ("manana por la tarde", "dia 5 por la tarde"),
+    ("mañana por la mañana", "dia 5 por la mañana"),
+    ("Esta mañana no pude, agenda mañana", "Esta mañana no pude, agenda dia 5"),
+    ("a las 9 de la  mañana, mañana", "a las 9 de la  mañana, dia 5"),
+    ("habla mañana con Ana", "habla dia 5 con Ana")])
+def test_the_word_in_spanish_is_the_day_and_never_the_morning(text, resumed):
+    assert resume("dia 5", rec=record([ex("mañana")], text, is_bare=bare_in_spanish)) == resumed
+
+
+@pytest.mark.parametrize("text", [
+    "el jueves por la mañana", "el jueves por LA MANANA", "una mañana de estas", "cada mañana a las 9",
+    "esta mañana a las 9", "esa mañana", "agenda por la\nmañana", "todas las mañanas",
+    "pasado mañana a las 9", "Pasado  manana a las 9", "mañana o pasado mañana", "pasado mañana, no mañana",
+    "mañana a las 9 o mañana a las 10", "amanhã ou mañana"])
+def test_a_morning_another_day_or_two_days_in_spanish_leave_no_request(text):
+    assert record([ex("mañana")], text, is_bare=bare_in_spanish) == {}
 
 
 def test_a_test_that_raises_asked_nothing():

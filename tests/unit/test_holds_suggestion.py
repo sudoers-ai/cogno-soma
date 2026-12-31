@@ -1,0 +1,450 @@
+"""``cogno_soma.holds.suggestion``: the short answer to "did you mean X?" goes back to the refused message."""
+
+from __future__ import annotations
+
+import re
+from difflib import SequenceMatcher
+from types import SimpleNamespace
+
+import pytest
+
+from cogno_soma.holds import suggestion as s
+from cogno_soma.holds.clock import NO_CLOCK
+from tests.unit._holds_kit import FACTS, WORDS, call, tokens
+
+NEAR = "Valquiria Bragantim"
+PEOPLE = [NEAR, "Carla Teske", "Runo Teske", "Otto Lume", "Ina Lume", "Bloco 27"]
+TYPED = "Avisa a professora Valquiria Bragantin que as notas vencem hoje"
+SPAN = (TYPED.index("Valquiria"), TYPED.index(" que"))
+UNTYPED = "boa tarde, solicita as notas para a professora"
+NEUTRAL = "Por favor, envie as notas até sexta."
+KW = dict(words=WORDS, max_names=3)
+
+
+def search(query, entries, *, said=""):
+    """Every word said is one of the name's, with the titles out."""
+    said_words = [w for w in tokens(query) if w not in ("prof", "professor", "professora")]
+    found = [i for i, label in entries if said_words and set(said_words) <= set(tokens(label))]
+    return SimpleNamespace(outcome="sure" if len(found) == 1 else "ask" if found else "none", options=(),
+                           chosen=SimpleNamespace(id=found[0]) if len(found) == 1 else None)
+
+
+def refused(body=NEUTRAL, *, text=TYPED, place=SPAN, names=(NEAR,), person="Valquiria Bragantin", **more):
+    return s.refused_stamp(text, place, list(names), call("tell", person=person, body=body, **more), max_names=3)
+
+
+def record(*args, persona="AIDE", now=100.0, **kw):
+    return s.refused_record(refused(*args, **kw), persona_id=persona, exempt_personas=("DOOR",), now=now,
+                            max_names=3)
+
+
+def read(state, now=101.0, ttl_s=60.0):
+    return s.pending_refused(state, now=now, ttl_s=ttl_s, max_names=3)
+
+
+def pick(text, *names, people=PEOPLE):
+    return s.picked(text, {"names": list(names or (NEAR,))}, people=people, search_name=search, **KW)
+
+
+def after(rec, name, *, others=PEOPLE, signed_by=(), companies=()):
+    who = s.who_is_who(rec, name, facts=FACTS, others=others, signed_by=signed_by, companies=companies,
+                       alike=lambda a, b: SequenceMatcher(None, a, b).ratio() >= 0.75)
+    return s.answer(rec, who, facts=FACTS, name_form=str.upper)
+
+
+# ── the record ────────────────────────────────────────────────────────────────────────────────
+
+def test_the_record_keeps_the_request_the_place_the_names_and_the_call():
+    rec = record()
+    assert rec == {"text": TYPED, "span": list(SPAN), "names": [NEAR], "persona": "AIDE", "at": 100.0, "turns": 0,
+                   "call": call("tell", person="Valquiria Bragantin", body=NEUTRAL)}
+    assert read({s.STATE_KEY: rec}) == rec
+    assert record(place=None)["span"] is None and record(names=())["names"] == []
+    assert record(persona="door") is None and record(persona="") is None and record(now=float("nan")) is None
+
+
+def test_what_is_too_long_is_not_kept():
+    def kept(text, body):
+        return s.refused_stamp(text, None, [NEAR], call("tell", body=body), max_names=3)
+
+    assert kept("x" * 4000, "y") and kept("x" * 4001, "y") is None and kept("  ", "y") is None
+    room = 4000 - len('{"body": ""}')
+    assert kept("x", "y" * room) and kept("x", "y" * (room + 1)) is None
+
+
+@pytest.mark.parametrize("change", [
+    {"text": ""}, {"text": "  "}, {"text": None}, {"text": "x" * (s.MAX_TEXT_CHARS + 1)}, {"span": [4]},
+    {"span": [9, 4]}, {"span": [4, 4]},
+    {"span": [0, 999]}, {"span": [-1, -1]}, {"span": "ab"}, {"span": {0: 0, 1: 5}}, {"span": [0, True]}, {"call": None},
+    {"call": {"tool": "Bad Name", "arguments": {"a": 1}}}, {"call": {"tool": "tell", "arguments": {}}},
+    {"call": {"tool": "tell", "arguments": {"body": "x" * s.MAX_CALL_CHARS}}},
+    {"call": {"tool": "tell", "arguments": {"body": object()}}}, {"persona": "aide"}, {"persona": None},
+    {"turns": s.MAX_TURNS}, {"turns": -1}, {"turns": None}, {"at": None}, {"at": 102.0}, {"at": 40.0}],
+    ids=["empty text", "blank text", "no text", "long text", "one-place span", "backwards span", "empty span",
+         "span past the end", "span before the start", "text span", "mapping span", "boolean span", "no call",
+         "bad tool name", "no arguments", "long call", "unreadable argument", "another persona", "no persona",
+         "turns used up", "negative turns", "no turns", "no time", "time ahead", "time long gone"])
+def test_a_record_with_a_bad_field_is_no_record(change):
+    assert read({s.STATE_KEY: {**record(), **change}}) is None
+
+
+def test_words_typed_twice_have_no_place():
+    """One of the two may not be the recipient. A longer name that has one of its words is another one."""
+    text = "A professora de história faltou, avisa a Professora que não tem aula"
+    first, second = text.index("professora"), text.index("Professora")
+    for start in (first, second):
+        assert record(text=text, place=(start, start + 10))["span"] is None
+    assert record(text="Avisa a Ana que falei com a Ana", place=(8, 11))["span"] is None
+    assert record(text="Avisa a Ana Lima que a Ana faltou", place=(8, 16))["span"] == [8, 16]
+
+
+def test_a_turn_that_also_did_something_leaves_nothing():
+    asked = call("tell", person="Valquiria Bragantin", body=NEUTRAL)
+    assert s.refused_stamp(TYPED, SPAN, [NEAR], asked, max_names=3, acted=False)
+    assert s.refused_stamp(TYPED, SPAN, [NEAR], asked, max_names=3, acted=True) is None
+
+
+def test_a_list_of_names_that_cannot_be_read_suggests_nobody():
+    for names in ([NEAR, NEAR], [NEAR, 3], "Valquiria", ["a", "b", "c", "d"]):
+        assert read({s.STATE_KEY: {**record(), "names": names}})["names"] == []
+
+
+def test_the_clock_and_the_state():
+    state = {s.STATE_KEY: record()}
+    assert read(state, now=160.0) and read(state, now=160.1) is None and read(state, now=99.0) is None
+    assert read(state, now=9e9, ttl_s=NO_CLOCK)
+    assert read(None) is None and read({}) is None and read({s.STATE_KEY: "x"}) is None
+
+
+def test_asked_again_keeps_it_once():
+    once = s.asked_again(record())
+    assert once["turns"] == 1 and read({s.STATE_KEY: once}) == once
+    assert s.asked_again(once) is None and s.asked_again(None) is None and s.asked_again({"turns": None}) is None
+    assert s.refused_record(None, persona_id="AIDE", exempt_personas=(), now=1.0, max_names=3) is None
+
+
+# ── whom the message names ────────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("text", [
+    "sim", "isso", "isso mesmo", "ok", "👍", "sim 👍", "yes", "sí", "pode ser", "sim, por favor", "é ela", "essa mesma",
+    "esse mesmo", "ela mesma", "isso aí", "that one", "é essa pessoa", "Valquiria", "valquiria bragantim",
+    "Prof Valquiria", "Prof. Valquiria", "a professora Valquiria", "sim, a Valquiria", "é a Valquiria mesmo",
+    "quis dizer a Valquiria", "pode mandar para a Valquiria", "avisa a Valquiria", "Valquiria, por favor",
+    "isso, é ela", "dona Valquiria", "bom dia, é a Valquiria", "o nome dela é Valquiria Bragantim",
+    "sim e a Valquiria", "si, a Valquiria", "it is Valquiria", "the name is Valquiria Bragantim",
+    "é ele", "es ella", "esa", "ese", "it is her", "it's him", "ah, a Valquiria", "eh a Valquiria",
+    "pode avisar a Valquiria", "avise a Valquiria", "envie para a Valquiria", "mande para a Valquiria",
+    "boa tarde, é a Valquiria", "boa noite, é a Valquiria", "oi, é a Valquiria", "olá, é a Valquiria",
+    "o nome dele é Valquiria", "es Valquiria", "it's Valquiria", "to Valquiria", "gentileza avisar a Valquiria",
+    "eu quis dizer a Valquiria", "desculpa, é a Valquiria", "desculpe, Valquiria", "ops, Valquiria", "opa, é ela",
+    "errei, é a Valquiria", "corrigindo: Valquiria Bragantim", "era isso, eu errei"])
+def test_the_one_who_was_suggested(text):
+    assert pick(text) == NEAR
+
+
+@pytest.mark.parametrize("text", [
+    "", "não", "não é ela", "não, a Valquiria não", "não, a Valquiria", "cancela", "deixa", "Valquiria?", "quem?",
+    "já já", "sim 🛑", "sim 🤔", "Valquiria 🛑", "isso e", "bom dia", "o nome dela", "talvez", "sim, amanhã",
+    "Valquiria amanhã às 9", "Valquiria e Carla", "2", "obrigada 🙏", "boa tarde", "a da Valquiria",
+    "a irmã da Valquiria", "a Valquiria já sabe", "sim, mas muda o texto", "Valquiria Bragantim, diga que é urgente",
+    "por email", "sim, a Valkiria", "Teske", "ninguém", "nunca a Valquiria", "a Valquiria jamais",
+    "é da Valquiria", "sim, da Valquiria", "do Runo", "não, das Valquirias", "eu", "eu mesma", "ops", "desculpa",
+    "errei", "desculpa, a Valquiria não", "desculpa, não", "eu aviso a Valquiria", "eu já avisei a Valquiria",
+    "errei o texto", "desculpa, a Valquiria já sabe", "opa, muda o texto"])
+def test_nobody_is_named(text):
+    assert pick(text) == ""
+
+
+def test_somebody_else_is_named():
+    assert pick("não, é o Runo") == pick("Prof Runo") == pick("sim, o Runo Teske") == "Runo Teske"
+    assert pick("não, Runo") == pick("desculpa, eu quis dizer o Runo") == pick("ops, é o Runo") == "Runo Teske"
+    assert pick("nao, e o Runo") == pick("sim, é o Runo") == pick("sim, e\u0301 o Runo") == "Runo Teske"
+    for text in ("sim e o Runo", "SIM E O RUNO", "sim _e_ o Runo", "Runo e"):                # …and may be two people
+        assert pick(text) == "", text
+    assert pick("envia para o Runo") == pick("sim, era o Runo") == "Runo Teske"
+    assert pick("Bloco 27") == "Bloco 27"
+    assert pick("Valquiria Bragantim", "Carla Teske") == NEAR
+    assert pick(None, people=["None Lume"]) == "" == pick("Runo", people=None)
+    assert pick("sim", people=None) == pick("é ela", people=None) == NEAR
+
+
+def best_match(query, entries, *, said=""):
+    """A search that gives the nearest name, whatever else the query says."""
+    asked, scores = set(tokens(query)), []
+    for i, label in entries:
+        scores.append((len(asked & set(tokens(label))), i))
+    top = max(scores, default=(0, 0))
+    sure = top[0] > 0 and sum(score == top[0] for score, _ in scores) == 1
+    return SimpleNamespace(outcome="sure" if sure else "none", options=(),
+                           chosen=SimpleNamespace(id=top[1]) if sure else None)
+
+
+def best(text, *names):
+    return s.picked(text, {"names": list(names or (NEAR,))}, people=PEOPLE, search_name=best_match, **KW)
+
+
+def test_a_word_that_is_not_of_the_name_asks_for_something_else():
+    """A search that gives the nearest name finds one in "a irmã da Ana" and in "a Ana já sabe"."""
+    for text in ("a Valquiria", "sim, a professora Valquiria Bragantim", "Valquiria, por favor"):
+        assert best(text) == NEAR, text
+    assert best("não, é o Runo") == best("Runo Teske") == "Runo Teske"
+    for text in ("a irmã da Valquiria", "a Valquiria já sabe", "a Valquiria e o Runo", "avisa a Valquiria que mudou",
+                 "o Runo já sabe", "Valquiria amanhã às 9", "Valquiria 3"):
+        assert best(text) == "", text
+    assert best("a da Ina", "Otto Lume", "Ina Lume") == "" == best("é da Ina", "Otto Lume", "Ina Lume")
+    assert best("a Ina", "Otto Lume", "Ina Lume") == "Ina Lume"
+
+
+def test_a_word_of_the_name_is_read_as_the_search_reads_it():
+    """A search may take "Marcos" for the one "Marco" there is."""
+    def plural(query, entries, *, said=""):
+        return search(query.replace("Marcos", "Marco"), entries)
+
+    ask = dict(people=["Marco Vidal", "Runo Teske"], search_name=plural, **KW)
+    assert s.picked("não, o Marcos", {"names": [NEAR]}, **ask) == s.picked("Marcos", {"names": ["Marco Vidal"]}, **ask)
+    assert s.picked("Marcos", {"names": ["Marco Vidal"]}, **ask) == "Marco Vidal"
+    assert s.picked("Marcos saiu", {"names": ["Marco Vidal"]}, **ask) == ""
+
+
+@pytest.mark.parametrize("name, text", [("Ina da Lomba", "é da Lomba"), ("Runo do Vale", "é do Vale"),
+                                        ("Otto dos Reis", "sim, dos Reis"), ("Maria das Dores", "a das Dores")])
+def test_what_is_of_somebodys_names_nobody_though_the_name_has_the_little_word(name, text):
+    assert pick(text, name, people=[name]) == "" and pick(f"é {name}", name, people=[name]) == name
+
+
+def test_a_name_with_a_parenthesis_is_read_as_it_is_registered():
+    def with_none(query, entries, *, said=""):
+        """A search that reads no parenthesis, and one with no end is none."""
+        return search(re.sub(r"[(][^()]*[)]", "", query), [(i, label.partition(" (")[0]) for i, label in entries])
+
+    name = "Otto Lume (Math)"
+    ask = dict(people=[name, "Ina Lume"], search_name=with_none, **KW)
+    for text in (name, f"é o {name}", f"não, é o {name}.", f"({name})", "sim, o Otto Lume", "Otto"):
+        assert s.picked(text, {"names": [NEAR]}, **ask) == s.picked(text, {"names": []}, **ask) == name, text
+    for text in (f"{name}?", f"{name} e Ina", f"avisa o {name} que mudou"):
+        assert s.picked(text, {"names": [NEAR]}, **ask) == "", text
+
+
+def test_a_number_alone_is_the_one_of_a_name_or_counts_the_suggested():
+    """"1" is the first of them, and no "Bloco 1" that nobody spoke of. With none suggested, or past the last of
+    them, it can only be the number of a name."""
+    here = [NEAR, "Otto Lume", "Ina Lume", "Bloco 1", "Bloco 3", "Bloco 27"]
+    for text in ("27", "o 27", "sim, a 27", "não, o 27", "não, é a 27"):
+        assert pick(text, people=here) == "Bloco 27", text
+    for text in ("1", "o 1", "sim, o 1"):
+        assert pick(text, people=here) == "" and pick(text, "Bloco 1", people=here) == "Bloco 1", text
+        assert s.picked(text, {"names": []}, people=here, search_name=search, **KW) == "Bloco 1", text
+    assert pick("3", "Otto Lume", "Ina Lume", people=here) == "Bloco 3"
+    assert pick("1", "Otto Lume", "Ina Lume", people=here) == "Otto Lume"
+    assert pick("Bloco 1", people=here) == pick("não, é o Bloco 1", people=here) == "Bloco 1"
+
+
+def test_a_no_and_a_name_with_no_comma():
+    """The comma is often left out: "não é o Runo" is read as "não, é o Runo". Of the one suggested it is a no."""
+    assert pick("não é o Runo") == "Runo Teske" and pick("não é a Valquiria") == ""
+
+
+def test_the_no_of_spanish_and_of_english_names_nobody():
+    """ "No Ina" is a no to her. "No Grupo Azul" is "in the", and the word after it says which of the two it is."""
+    for text in ("no Ina", "no Ina Lume", "no, no Ina", "manda no Ina", "sí, no Ina", "no es Ina", "no, es Ina"):
+        assert best(text, "Otto Lume", "Ina Lume") == "" == best(text) == best(text, "Ina Lume"), text
+    for text in ("no Grupo Azul", "sim, no Grupo Azul", "Ina"):
+        assert best(text, "Grupo Azul", "Ina Lume") == ("Ina Lume" if text == "Ina" else "Grupo Azul"), text
+
+
+def test_a_name_that_is_exactly_somebody_elses_is_not_the_suggested_one():
+    def exact(query, entries, *, said=""):
+        whole = [i for i, label in entries if tokens(label) == tokens(query)]
+        part = [i for i, label in entries if set(tokens(query)) <= set(tokens(label))]
+        one = whole or part
+        return SimpleNamespace(outcome="sure" if len(one) == 1 else "ask" if one else "none", options=(),
+                               chosen=SimpleNamespace(id=one[0]) if len(one) == 1 else None)
+
+    ask = dict(people=["Runo", "Runo Teske"], search_name=exact, **KW)
+    assert s.picked("Runo", {"names": ["Runo Teske"]}, **ask) == ""
+    assert s.picked("Runo Teske", {"names": ["Runo Teske"]}, **ask) == "Runo Teske"
+
+
+def test_several_suggested():
+    two = ("Otto Lume", "Ina Lume")
+    assert pick("Ina", *two) == pick("a segunda", *two) == pick("2", *two) == pick("sim, a Ina", *two) == "Ina Lume"
+    assert pick("não, é a Carla", *two) == "Carla Teske"
+    for text in ("sim", "isso", "Lume", "o Otto e a Ina", "é ela", "nunca a Ina", "a da Ina"):
+        assert pick(text, *two) == "", text
+    assert pick("a primeira", *two) == "Otto Lume" and pick("a primeira") == ""      # an ordinal is of several
+    rec = {"names": list(two)}
+    for said in ("sim", "Lume"):
+        assert s.picks_nobody(said, rec, search_name=search, **KW), said
+    assert not s.picks_nobody("boa tarde", rec, search_name=search, **KW)
+    assert not s.picks_nobody("sim", {"names": [NEAR]}, **KW) and not s.picks_nobody("sim", None, **KW)
+
+
+def test_none_suggested():
+    none = {"names": []}
+    assert s.picked("sim", none, people=PEOPLE, search_name=search, **KW) == ""
+    assert s.picked("é a Valquiria", none, people=PEOPLE, search_name=search, **KW) == NEAR
+    assert s.picked("Valquiria", None, people=PEOPLE, search_name=search, **KW) == ""
+
+
+def test_with_no_search_only_the_registered_name_counts():
+    rec = {"names": [NEAR]}
+    assert s.picked("Valquiria Bragantim", rec, people=PEOPLE, **KW) == NEAR
+    assert s.picked("Valquiria", rec, people=PEOPLE, **KW) == "" and s.picked("sim", rec, people=PEOPLE, **KW) == NEAR
+
+
+def test_an_answer_that_cannot_be_read_names_nobody():
+    def broken(*_args, **_kw):
+        raise ValueError
+
+    assert s.picked("Valquiria", {"names": [NEAR]}, people=PEOPLE, search_name=broken, **KW) == ""
+
+
+# ── what becomes of the message ───────────────────────────────────────────────────────────────
+
+def test_a_text_that_names_nobody_is_held_again():
+    ans = after(record(at="March 4, 14:00"), NEAR)                         # a time names nobody
+    assert ans.outcome == s.HELD_AGAIN and ans.who.person == NEAR
+    assert ans.call == call("tell", person=NEAR, body=NEUTRAL, at="March 4, 14:00")
+    assert ans.text == "Avisa a professora VALQUIRIA BRAGANTIM que as notas vencem hoje"
+    assert after(record(text=UNTYPED, place=None), NEAR).text == UNTYPED
+
+
+def test_a_request_with_no_place_for_the_name_comes_after_the_answer():
+    typed, untyped = record(), record(text=UNTYPED, place=None)
+    said = dict(facts=FACTS, name_form=str, said="é ela")
+    assert s.answer(typed, after(typed, NEAR).who, **said).text == TYPED.replace("Valquiria Bragantin", NEAR)
+    assert s.answer(untyped, after(untyped, NEAR).who, **said).text == f"é ela\n{UNTYPED}"
+
+
+@pytest.mark.parametrize("body", [
+    "Valquiria, por favor envie as notas.", "Olá Val, envie as notas.", "Olá, Valquiria Bragantin! Envie as notas.",
+    "As notas da turma estão no Girassol.", "por favor envie as frutas"])
+def test_a_text_that_is_not_proved_is_written_again_or_asked_for(body):
+    typed = after(record(body), "Carla Teske")
+    assert (typed.outcome, typed.call) == (s.WRITTEN_AGAIN, None)
+    assert typed.text == "Avisa a professora CARLA TESKE que as notas vencem hoje"
+    untyped = after(record(body, text=UNTYPED, place=None), "Carla Teske")
+    assert (untyped.outcome, untyped.call, untyped.text) == (s.NOT_SURE, None, UNTYPED)
+
+
+def test_the_context_of_the_message_is_read_too():
+    kept = record(NEUTRAL, context="Aviso para a Valquiria")
+    assert after(kept, NEAR).outcome == s.HELD_AGAIN and after(kept, "Carla Teske").outcome == s.WRITTEN_AGAIN
+
+
+def test_whoever_signs_the_message_is_no_reader():
+    signed = record("Envie as notas.\nRui Brim, da Oficina Lume")
+    who_signs = dict(signed_by=("Rui Brim",), companies=("Oficina Lume",))
+    assert after(signed, "Carla Teske", **who_signs).outcome == s.HELD_AGAIN
+    assert after(signed, "Carla Teske").outcome == s.WRITTEN_AGAIN
+    # A company signs with the whole of its name: one word of it is somebody.
+    assert after(record("Envie as notas, Bento."), "Carla Teske", companies=("Bento Modas",)).outcome == s.WRITTEN_AGAIN
+
+
+def test_a_directory_that_was_not_read_proves_nothing():
+    assert after(record(), NEAR, others=None).outcome == s.WRITTEN_AGAIN
+
+
+def test_the_name_the_author_typed_is_a_refused_one_too():
+    """The call may carry a translation of it: "Library" for "Biblioteca"."""
+    kept = record("Aviso ao Ateliê: envie as notas.", text="avisa o Ateliê que falta papel", place=(8, 14), names=(),
+                  person="Workshop")
+    who = after(kept, "Carla Teske").who
+    assert who.refused == ("Workshop", "Ateliê")
+    assert after(record(person=None, place=None), NEAR).who.refused == ("", "")
+
+
+def test_no_name_to_write_and_no_recipient_to_change():
+    def raises(_name):
+        raise ValueError
+
+    rec = record()
+    who = after(rec, NEAR).who
+    for form in (raises, lambda _name: "", lambda _name: None, lambda _name: 3):
+        assert s.answer(rec, who, facts=FACTS, name_form=form) is None
+    for one in (rec, record(text=UNTYPED, place=None)):
+        assert s.answer(one, s.replace(who, person=""), facts=FACTS, name_form=str) is None
+    assert s.answer({**rec, "call": call("earn", body="x")}, who, facts=FACTS, name_form=str) is None
+
+
+def test_a_text_composed_at_the_send_is_not_proved():
+    class Composing(type(FACTS)):
+        def composed_when(self, tool):
+            return "compose"
+
+    rec = record(compose=True)
+    who = after(rec, NEAR).who
+    assert s.answer(rec, who, facts=Composing(), name_form=str).outcome == s.WRITTEN_AGAIN
+    assert s.answer(record(compose=False), who, facts=Composing(), name_form=str).outcome == s.HELD_AGAIN
+
+
+def test_the_call_is_held_by_the_same_persona_with_the_tool_on_its_table():
+    rec = record()
+    ans = after(rec, NEAR)
+    assert s.call_again(rec, ans, persona_id=" aide ", offered=["tell"]) == ans.call
+    assert s.call_again(rec, ans, persona_id="OTHER", offered=["tell"]) is None
+    assert s.call_again(rec, ans, persona_id="AIDE", offered=["post"]) is None
+    assert s.call_again(rec, ans, persona_id="AIDE", offered=None) is None
+    assert s.call_again(rec, None, persona_id="AIDE", offered=["tell"]) is None
+    assert s.call_again(rec, after(record("Valquiria, envie as notas."), "Carla Teske"), persona_id="AIDE",
+                        offered=["tell"]) is None
+
+
+# ── the turn that answered, whoever wrote the text ────────────────────────────────────────────
+
+def test_what_the_turn_may_propose():
+    def may(ans, person, body, **more):
+        return s.may_propose(call("tell", person=person, body=body, **more), ans, facts=FACTS)
+
+    held, written = after(record(), "Carla Teske"), after(record("Valquiria, envie as notas."), "Carla Teske")
+    assert (held.outcome, written.outcome) == (s.HELD_AGAIN, s.WRITTEN_AGAIN)
+    for ans in (held, written):
+        assert may(ans, "Carla Teske", NEUTRAL) and may(ans, "Carla Teske", "Carla, envie as notas.")
+        assert not may(ans, "Carla Teske", "Valquiria, envie as notas.")
+        assert not may(ans, "Carla Teske", NEUTRAL, context="Aviso para a Valquiria")
+        assert not may(ans, "Runo Teske", "Carla, envie as notas.")        # read for whom THIS call goes to
+        assert may(ans, "Carla Teske", "Carla, o aluno Pedro faltou.")
+    # Written now, for somebody whose own name was misspelt, it may speak of others with no name before: a pupil is
+    # Pedro. Not of the first person; and for somebody else Pedro may be the nickname of the first one.
+    pupil = "O aluno Pedro faltou."
+    misspelt = after(record("Karla, envie as notas.", person="Karla Teske", text="Avisa a Karla Teske",
+                            place=(8, 19)), "Carla Teske")
+    assert misspelt.outcome == s.WRITTEN_AGAIN and may(misspelt, "Carla Teske", pupil)
+    assert not may(misspelt, "Runo Teske", pupil)
+    assert not may(written, "Carla Teske", pupil) and not may(held, "Carla Teske", pupil)
+    # …and the STORED text, which something changed since, has to be proved whoever it is for.
+    stored = after(record(person="Karla Teske", text="Avisa a Karla Teske", place=(8, 19)), "Carla Teske")
+    assert stored.outcome == s.HELD_AGAIN and stored.who.may_be_misspelt
+    assert may(stored, "Carla Teske", NEUTRAL) and not may(stored, "Carla Teske", pupil)
+    assert not may(misspelt, "Carla Teske", "Avise que karla faltou.")
+    assert not may(written, "Carla Teske", "Avise que valkiria faltou.")
+    # Refused for a role, nobody knows that name.
+    by_role = after(record("Otto, envie as notas.", person="Coordenadora", text="Avisa a coordenadora", place=(8, 20)),
+                    "Carla Teske")
+    assert by_role.outcome == s.WRITTEN_AGAIN and may(by_role, "Carla Teske", "Carla, o aluno Pedro faltou.")
+    assert not may(by_role, "Carla Teske", pupil)
+    # For another recipient, the one who was picked is somebody else, though the directory was not read with them.
+    alone = after(record(), "Carla Teske", others=["Runo Teske"])
+    for body in ("Envie as notas, carla.", "As notas da carla vencem hoje.", "Avise a carla hoje."):
+        assert not may(alone, "Runo Teske", body), body
+    assert may(alone, "Carla Teske", "Envie as notas, carla.")
+    assert not may(after(record(), "Carla Teske", others=None), "Carla Teske", NEUTRAL)
+    assert s.may_propose(call("post", body="Valquiria, envie as notas."), held, facts=FACTS)     # no recipient
+    assert s.may_propose(call("earn", body="x"), held, facts=FACTS)
+    for nobody in (" ", "", None, []):
+        assert may(held, nobody, "Valquiria, envie as notas."), nobody
+    for whoever in (["Carla Teske"], {"name": "Carla Teske"}, 14, True):                  # no name to read it for
+        assert not may(held, whoever, NEUTRAL) and not may(misspelt, whoever, NEUTRAL), whoever
+
+
+# ── the trace ─────────────────────────────────────────────────────────────────────────────────
+
+def test_the_trace_has_a_count_and_a_word():
+    def entry(**meta):
+        return s.trace_entry(SimpleNamespace(metadata=meta))
+
+    assert entry(**{s.ASKED_KEY: refused()}) == {"suggested": 1}
+    assert entry(**{s.ANSWER_KEY: s.HELD_AGAIN}) == {"outcome": "held_again"}
+    assert entry(**{s.ANSWER_KEY: "a name", s.ASKED_KEY: "x"}) is None and entry(**{s.ASKED_KEY: {}}) is None
+    assert entry(**{s.ANSWER_KEY: ["x"]}) is None
+    assert s.trace_entry(SimpleNamespace()) is None and entry() is None

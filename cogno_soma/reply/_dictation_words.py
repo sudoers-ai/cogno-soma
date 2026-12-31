@@ -68,11 +68,12 @@ AFTER_A_QUOTE = re.compile(
     r"^\s*[.,;!]?\s*(?:$|(?:para|pra|pro|ao|aos|[àa]s?|n[oa]s?|em|dia|hoje|amanh[ãa]|segunda|"
     r"ter[çc]a|quarta|quinta|sexta|s[áa]bado|domingo|por\s+favor|obrigad[oa]|valeu)\b"
     r"[^\n]{0,80}$)", re.IGNORECASE)
-# A verb that asks for a send.
-ASKS_TO_SEND = re.compile(
-    r"\b(?:mand[ae]r?|envi[ae]r?|agend[ae]r?|program[ae]r?|post[ae]r?|publi(?:ca|car|que)|"
-    r"avis[ae]r?|notifi(?:ca|car|que)|divulg(?:a|ar|ue)|compartilh[ae]r?|encaminh[ae]r?|"
-    r"dispar[ae]r?|pass[ae]r?|dig[ao]|escrev[ae]r?)\b", re.IGNORECASE)
+# The verbs that ask for a send, as people type them: "manda", "mande", "mandar".
+SEND_VERBS = (r"mand[ae]r?|envi[ae]r?|agend[ae]r?|program[ae]r?|post[ae]r?|publi(?:ca|car|que)|"
+              r"avis[ae]r?|notifi(?:ca|car|que)|divulg(?:a|ar|ue)|compartilh[ae]r?|encaminh[ae]r?|"
+              r"dispar[ae]r?")
+# A verb that may ask for one: "diga", "passe" and "escreva" also ask for something else.
+ASKS_TO_SEND = re.compile(rf"\b(?:{SEND_VERBS}|pass[ae]r?|dig[ao]|escrev[ae]r?)\b", re.IGNORECASE)
 # "schedule it for Monday", "the week's schedule": an hour or a noun, not a second delivery. With a
 # person after it, it is one.
 NOT_A_DELIVERY = re.compile(
@@ -117,6 +118,39 @@ HOUR_DOT = re.compile(
     r"(?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day|January|February|March|April|May|June|July|August|"
     r"September|October|November|December|Bras[íi]lia))")
 TITLE_DOT = re.compile(
-    r"\b(?:(?i:dr|dra|drs|sr|sra|srs|srta|mr|mrs|prof|profa|eng|av)\.(?=[ \t])"
+    r"\b(?:(?i:dra?s?|sra?s?|srtas?|sta|sto|mrs?|mx|messrs|prof|profas?|profs|enga?|adv|exm[oa]|ilm[oa]|av)\.(?=[ \t])"
     r"|(?i:jan|feb|fev|mar|apr|abr|jun|jul|aug|ago|sep|sept|set|oct|out|nov|dec|dez)\.(?=[ \t]+\d)"
     r"|(?:Ms|St|No|vs)\.(?=[ \t]+[A-ZÀ-Þ0-9])|(?i:e\.g|i\.e|p\.\s?ex)\.(?=[ \t]))")
+
+# -- a text handed over whole, and the sentence that orders it sent ------------------------------
+
+# A colon that may hand a text over: after a letter, so never the one of an hour, and before a blank, so
+# never the one of a link.
+A_COLON = re.compile(r"[^\W\d_]\s*:(?!\S)")
+# An ORDER to send: the verb opens the sentence, or follows a pause or a word of asking ("pode", "preciso que
+# você"). "me diga", "antes de mandar", "se eu mandar", "vou avisar" and the noun of "agenda da semana" order none. "me
+# agenda" and "agende pra mim" are the favour, and not who will read the text.
+ORDERS_A_SEND = re.compile(
+    r"(?:^\W*|[,;]\s*|\b(?:favor|pode|poderia|consegue|(?:quero|queria|preciso)(?:\s+que\s+(?:voc[êe]|vc))?)\s+)"
+    r"(?!(?:agenda|programa)(?:\s+d[aeo]s?\b|\W*$))"
+    rf"(?:(?:me\s+)?agend(?:ar|[ae])\b(?:\s+(?:pra|para)\s+mim\b)?|(?:{SEND_VERBS})\b)", re.IGNORECASE)
+# The words that POINT at a text handed over ("este", "o seguinte", "a seguir"). "um aviso para segunda:" points at
+# none, and quotes do it by themselves.
+POINTS_AT_IT = re.compile(
+    r"\b(?:est[ea]s?|ess[ea]s?|isto|isso|seguintes?|abaixo|a\s+seguir|com\s+[oa]\s+(?:texto|mensagem|recado))\b",
+    re.IGNORECASE)
+# After the verb: the text is for the AUTHOR ("me", "mim"), an answer is what goes, or the order depends on something.
+NOT_FOR_ANOTHER = re.compile(r"\b(?:me|mim|respostas?|se|quando|caso)\b", re.IGNORECASE)
+# "com exatamente este texto": the order ENDS handing the text over, whatever the group named before it is called.
+ENDS_ON_THE_TEXT = re.compile(
+    r"\bcom\s+(?:\w+\s+)?(?:est[ea]|ess[ea]|[oa](?:\s+seguinte)?)\s+(?:texto|mensagem|aviso|recado|comunicado)"
+    r"(?:\s+abaixo|\s+a\s+seguir)?$", re.IGNORECASE)
+# What may go on the SAME order after a comma or an "e": to whom, when, the text, one more send.
+_SAME_ORDER = (
+    r"(?:(?-i:[A-ZÀ-Þ0-9])|[oa]s?\s+(?:(?-i:[A-ZÀ-Þ])|(?:grupo|texto|mensagem|aviso|recado|comunicado|seguinte)\b)|"
+    r"(?:com|para|pra|pro|ao|aos|às?|as|n[oa]s?|em|hoje|amanh[ãa]|dia|segunda|ter[çc]a|quarta|quinta|sexta|"
+    rf"s[áa]bado|domingo|por\s+favor|est[ea]s?|ess[ea]s?|isto|isso|{SEND_VERBS})\b)")
+# Anything else there is ANOTHER thing asked, and the text after it is its own: "manda este aviso no grupo e veja:".
+ANOTHER_THING = re.compile(rf"[,;](?!\s*(?:e\b|{_SAME_ORDER}))|\se(?!\s+{_SAME_ORDER})\s", re.IGNORECASE)
+# Right before a quote, the quote is the SUBJECT of the message and not the message: "avisa a turma sobre «...»".
+ABOUT_IT = re.compile(r"\bsobre\s*$", re.IGNORECASE)

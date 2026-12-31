@@ -402,3 +402,87 @@ def test_a_failure_leaves_the_english_message(caplog):
 ])
 def test_how_many_sentences(text, count):
     assert dt._sentences(text) == count
+
+
+# -- a text handed over whole, with an order to send it ------------------------------------------
+
+PICTURE = re.compile(r"\[picture\]")
+WHOLE = "Pessoal, a queima de sexta foi remarcada para a próxima segunda às 14h na sala azul."
+
+
+def handed(said, cut_at=None):
+    return dt.texts_to_send(said, media_marker=PICTURE, cut_at=cut_at)
+
+
+@pytest.mark.parametrize("order", [
+    "Agende um aviso no grupo X para segunda, às 14h, com exatamente este texto:", "Manda o seguinte pro Rui:",
+    "Oi! Pode enviar a mensagem abaixo pra Bia:", "Me agenda este aviso no grupo X:", "👋 Publica o texto a seguir:",
+    "Agende pra mim um aviso no grupo X, com este texto:", "Bento, agende no grupo do Dr. Rui este aviso:",
+    "Publique no grupo X, na segunda às 14h, o texto a seguir:", "Manda este recado pro Rui e pra Bia, por favor:",
+    "Manda este recado pro Rui e a Bia:", "Manda este recado no grupo Sol e Mar:",
+    "Avisa a Bia e manda este recado no grupo X:", "Agende um aviso no grupo sol, terra e mar com exatamente este texto:",
+    "Preciso que você mande no grupo X um aviso com o texto:", "Mande este aviso no grupo da Exma. Dra. Ada:"], ids=str)
+def test_a_text_is_to_be_sent_when_the_sentence_before_it_orders_the_send(order):
+    assert handed(f"{order}\n{WHOLE}") == [WHOLE]
+
+
+def test_the_text_may_start_on_the_line_of_the_colon_and_has_colons_of_its_own():
+    assert handed(f"Agende um aviso: grupo X, segunda, às 14:30, com exatamente este texto: {WHOLE}") == [WHOLE]
+    reminder = f"Lembrete: {WHOLE}"                             # neither the hour's colon nor the text's own
+    assert handed(f"Publica este texto no grupo X às 14:30h: {reminder}") == [reminder]
+    assert handed(f"Publica este texto no grupo https://example.test: {WHOLE}") == [WHOLE]
+
+
+def test_with_two_texts_both_come_back_and_a_quote_inside_a_text_is_a_piece_of_it():
+    other = "outro texto qualquer"
+    assert handed(f"manda «{WHOLE}» no grupo X e “{other}” pra Bia") == [WHOLE, other]
+    assert handed(f'Manda no grupo "sol, terra" este aviso:\n{WHOLE}') == [WHOLE]
+    assert WHOLE in handed(f'Agende um aviso no grupo "Turma da Manhã Cedo", com este texto:\n{WHOLE}')
+    body = f"Pessoal, mande «{WHOLE}» pra quem faltou."
+    assert handed(f"Manda este recado no grupo X:\n{body}") == [body]
+
+
+@pytest.mark.parametrize("before", [
+    "queria saber sobre este aviso:", "me diga o seguinte:", "Diga o que acha deste texto:", "antes de mandar este aviso:",
+    "se eu mandar este recado:", "vou enviar esta mensagem:", "não mande este aviso:", "envie-me o seguinte:",
+    "envia pra mim o seguinte:", "preciso que você me mande o seguinte:", "manda um oi pro Rui e me responde o seguinte:",
+    "manda pra Bia a resposta para este recado:", "Avisa se alguém mandar esta mensagem:", "agenda da semana, com os avisos abaixo:",
+    "programa do dia, texto abaixo:", "Agende um aviso para segunda:", "Agende um aviso com a Bia:",
+    "Avisa a Bia. Queria saber sobre este aviso:", "Manda pro Rui, que mandou esta mensagem:",
+    "Manda este texto mais curto, sem o link:", "Manda este aviso no grupo e veja:", "Manda este aviso no grupo, e minha dúvida:",
+    "Manda este aviso no grupo, uma dúvida:", "Avisa o grupo disso e confere o seguinte:", "Manda este aviso no grupo mas confere:",
+    "Corrige, manda este texto no grupo:", "Manda este recado que recebi:"], ids=str)
+def test_a_text_nobody_ordered_sent_to_somebody_else_is_not_to_be_sent(before):
+    assert handed(f"{before}\n{WHOLE}") == []
+
+
+@pytest.mark.parametrize("said", [
+    f"foi você que mandou «{WHOLE}» no grupo?", f"manda pra Bia o que eu acho sobre «{WHOLE}»",
+    f"manda este aviso no grupo e veja: «{WHOLE}»", f"avisa a Bia do mutirão\no que quer dizer «{WHOLE}»",
+    f"Manda este texto no grupo X:\n{WHOLE}\nme avisa quando enviar", f"manda no grupo X: {WHOLE}",
+    f"Publica no grupo X isto: {WHOLE}", f"recebi esta mensagem:\nManda este recado no grupo X: {WHOLE}",
+    f"Manda este aviso no grupo X:\n[picture] {WHOLE}", f"Send this text to the group:\n{WHOLE}",
+    f"Manda este mensaje al grupo:\n{WHOLE}", "", None], ids=str)
+def test_in_doubt_no_text_is_handed_over(said):
+    assert handed(said) == []
+
+
+def test_a_text_that_may_have_been_cut_is_not_whole():
+    line = f"Publica este texto no grupo X: {WHOLE} " + "palavra " * 100         # one line, as it goes from one persona to another
+    assert handed(line[:500], cut_at=500) == handed(line[:499], cut_at=500) == []
+    assert handed(line[:498], cut_at=500) and handed(line[:500] + "\nfim", cut_at=500) and handed(line[:500])
+    with pytest.raises(TypeError):
+        dt.texts_to_send(line, media_marker=PICTURE)
+
+
+def test_the_reading_of_a_long_request_has_a_ceiling():
+    assert handed("ei: , " * 19 + f"agende este texto: {WHOLE}") == [WHOLE]
+    assert handed("ei: , " * 20 + f"agende este texto: {WHOLE}") == []
+    many = " ".join(f"manda «texto numero x{n}»" for n in range(30))
+    assert handed(many) == [f"texto numero x{n}" for n in range(20)]
+
+
+@pytest.mark.parametrize("title", ["Dras", "Sta", "Sto", "Mx", "Messrs", "Profs", "Profas", "Enga", "Adv", "Exma", "Exmo", "Ilma", "Ilmo"])
+def test_the_dot_of_a_title_closes_no_sentence(title):
+    assert dt._sentences(f"Fale com a {title}. Ada hoje.") == 1
+

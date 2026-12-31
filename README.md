@@ -204,17 +204,18 @@ any I/O, through the dispatcher you open for it.
 | `cogno_soma.repeated_question` | a question the agent already asked in its previous reply is dropped from this one | the tokenizer and the stop words your deployment ranks text with |
 | `cogno_soma.judge_shadow` | what a "do not judge a clean read before replying" policy would have done to this turn, recorded beside it; the judge runs as before | the function that names the session as your store does |
 | `cogno_soma.self_reads` | a held write is about to be refused because its fact was not read this turn: read it now, once, and let the gate decide on the read | how to open the turn's own dispatcher, how to narrow it to the contact, and what to read |
-| `cogno_soma.holds` | what a held action does with the next message: release it, keep it open or drop it; and the short answers around it ("now", "the second one", a yes with nothing held) | what your tools declare (`CallFacts`), your name comparison, your clock and your sentences |
+| `cogno_soma.holds` | what a held action does with the next message: release it, keep it open or drop it; a yes written before the proposal was shown; and the short answers around it ("now", "the second one", a yes with nothing held, or over a proposal that expired) | what your tools declare (`CallFacts`), your name comparison, your clock and your sentences |
 | `cogno_soma.session_ids` | the id of a session is made by the host and never chosen by a request: how each id is made, which tenant one declares, why a request's value was not used | your namespaces, declared once |
 | `cogno_soma.turn.table` | which block of the context comes first, whose text it is and when it is there, in one table | the names, the order, the texts, and the answers to the conditions |
 | `cogno_soma.reply.provenance` | where each value of the reply came from, as kinds and counts, live or from a stored trace | the value grammar, the clock and hour patterns, the scan ceilings |
-| `cogno_soma.reply.withheld` | a value, a link or a name the judge contested, and nothing the turn read or you declared confirms, leaves the reply, with the sentences that refer back to it | the two notes, the ceiling, the union of the turn's calls |
+| `cogno_soma.reply.withheld` | a value, a link or a name the judge contested, and nothing the turn read or you declared confirms, leaves the reply, with the sentences that refer back to it; so does a value it refused in another pass of the same turn | the two notes, the ceiling, the union of the turn's calls; for the turn, every pass it took and what the voice wrote in each |
 | `cogno_soma.reply.cuts` | where a reply may be cut, and which sentences go with the one you take out, for a rule of your own | which sentences you refuse, your words of courtesy, how you read a closing question, whether an offer of help says anything |
 | `cogno_soma.reply.superseded` | a miss that a later call resolved is not voiced | how your tool writes and reads its miss |
 | `cogno_soma.reply.source_line` | a reply that read one document says which | the labels, the title rule, the facts of your guards |
 | `cogno_soma.reply.read_failure` | a false "I could not read it" leaves the head of the reply | what such an opening names |
 | `cogno_soma.reply.pii_send` | a request to send, stopped for its personal data, is recognised | the tools that send, and the words of a send |
-| `cogno_soma.reply.dictated`, `.same_text` | a held message goes out in its author's words | what each tool declares about the text it delivers |
+| `cogno_soma.reply.dictated`, `.same_text` | a held message goes out in its author's words; and which texts a request hands over whole, to be sent as they are | what each tool declares about the text it delivers |
+| `cogno_soma.reply.addressee` | whom the text of a held message speaks to: a text that calls one person is not shown as a message to another | the names in play, and whether two words may be the same name misspelt |
 | `cogno_soma.reply.entity_focus` | which record the conversation is about | the tools that touch one, and the keys of their result |
 
 How to wire each one: `docs/HOST_INTEGRATION.md` §7.
@@ -335,8 +336,9 @@ call that repeats a block or goes against the order.
 
 A held action is released by a yes that is the whole message or that names what is held, and by nothing
 else. A yes beside a refusal, a doubt, another name, another time or another amount releases nothing, and
-neither does a sentence whose yes belongs to another request ("ask Ana to confirm", "in a while"). With several
-actions held, a plain yes releases all of them, so show every one before you ask:
+neither does a sentence whose yes belongs to another request ("ask Ana to confirm", "in a while"), nor a yes that was
+written before the proposal was shown (`unread=True`). With several actions held, a plain yes releases all of them, so
+show every one before you ask:
 
 ```python
 import re
@@ -360,7 +362,7 @@ rules = HoldRules(facts=Facts(), clock_spans=lambda text: [],   # cogno_anima.ex
 state = {"awaiting_confirmation": True,
          "held": [{"tool": "post_note", "arguments": {"room": "blue", "body": "rehearsal at 9"}}]}
 turn = dict(rules=rules, fresh=True, proactive=False, asks_persona=False, other_target=False,
-            reproposed=True)
+            reproposed=True, unread=False)
 
 decide_hold(state, "sim", **turn)                     # "release"
 decide_hold(state, "manda para a blue", **turn)       # "release": it is where it goes
@@ -439,6 +441,30 @@ print(rules.completed_result(items, state)[0]["value"])             # about twel
 `answer_cache` answers a question that the same contact asks again in the same words, without a
 turn, and `continuation` lets a host lift the blocks of the scope guard it knows to be wrong. Both
 can do harm when they are wired loosely: read `docs/HOST_INTEGRATION.md` §9 first.
+
+`sent_elsewhere` and `unanswered` are for a host that wants to hear about the turns that helped nobody:
+one reads whether a reply sends the person somewhere else, the other says how the turn ended and when one
+more alert is too many. The stop reasons, the names of the agents, the words of your room and the limits
+are yours, and none of them has a default.
+
+```python
+from cogno_soma.dialogue.unanswered import StopFamilies, TurnEnd, classify
+
+stops = StopFamilies(nothing={"shop_closed"}, own_answer={"opening_hours"}, mute=(), refusal={"scope_blocked"},
+                     gave_up={"judge_exhausted"}, calls_a_person={"human_handoff"})
+
+
+def how(reply, stop="completed"):
+    return classify(TurnEnd(reply, stop, others=("Juno",)), looks_like_work=True, asks_for_a_person=False,
+                    in_group=True, stops=stops, fold=fold, group_words=())
+
+
+print(how("Your order leaves today."))              # None
+print(how("Please ask Juno about that."))           # deflected
+print(how("Not my subject.", "scope_blocked"))      # refused
+```
+
+`docs/HOST_INTEGRATION.md` §9.5 has the ledger.
 
 ## Token accounting
 

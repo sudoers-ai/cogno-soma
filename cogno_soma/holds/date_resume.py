@@ -4,8 +4,9 @@ Past midnight "amanhã" has two readings, so the date tool asks which day instea
 contact answers with a date and nothing else, and what was to be scheduled is one turn behind.
 
 * The turn that ASKED leaves the contact's own request in the session, with where in it the bare
-  "amanhã" was typed (:func:`pending_record`). It is born only when the word is there exactly once: two
-  of them leave no single place for the answer.
+  "amanhã" was typed (:func:`pending_record`), or the "mañana" of Spanish. It is born only when the word
+  is there exactly once: two of them leave no single place for the answer. The "mañana" that is the
+  morning ("por la mañana") is not the word.
 * The next turn runs that request with the answer in the word's place (:func:`resumed_request`), when
   the message is short, is a date and nothing that asks, and names exactly one day. Any other message
   runs as it was written.
@@ -39,8 +40,12 @@ MAX_REQUEST_CHARS = 1000
 #: A longer message carries a request of its own.
 MAX_ANSWER_WORDS = 8
 
-#: "amanhã" as it is typed. Only the word, so "pra amanhã" becomes "pra <the date>".
-_TOMORROW_WORD_RE = re.compile(r"\bamanh[\u00e3a]n?\b", re.IGNORECASE)
+#: "amanhã" and "mañana" as they are typed. Only the word, so "pra amanhã" becomes "pra <the date>". After
+#: an article or "cada", "esta", "esa", "mañana" is the morning. "pasado mañana" is another day: it is no
+#: place for the answer, and beside a "mañana" it makes two days.
+_TOMORROW_WORD_RE = re.compile(r"\b(?:(?P<morning>(?:la|una|cada|esta|esa)\s+ma[\u00f1n]ana)"
+                               r"|(?P<day_after>pasado\s+ma[\u00f1n]ana)"
+                               r"|amanh[\u00e3a]n?|ma[\u00f1n]ana)\b", re.IGNORECASE)
 
 
 def is_midnight_ambiguity_ask(ex: Any, *, tool: str, is_bare_tomorrow: "Callable[[str], bool]") -> bool:
@@ -71,8 +76,10 @@ def pending_record(executions: "Optional[Iterable[Any]]", user_input: Any, *, to
     if not any(is_midnight_ambiguity_ask(ex, tool=tool, is_bare_tomorrow=is_bare_tomorrow)
                for ex in executions or ()):
         return {}
-    spans = [m.span() for m in _TOMORROW_WORD_RE.finditer(user_input)]
-    return {"text": user_input, "span": list(spans[0])} if len(spans) == 1 else {}
+    found = [m for m in _TOMORROW_WORD_RE.finditer(user_input) if not m["morning"]]
+    if len(found) != 1 or found[0]["day_after"]:
+        return {}
+    return {"text": user_input, "span": list(found[0].span())}
 
 
 def _record(state: "Optional[Mapping[str, Any]]") -> "Optional[tuple[str, int, int]]":

@@ -16,7 +16,7 @@ from cogno_soma.holds.clock import NO_CLOCK, inside
 from tests.unit._holds_kit import (FACTS, POST, POST_NOW, RULES, Clock, Facts, call, clock_spans,
                                    state)
 
-LIVE = dict(fresh=True, proactive=False, asks_persona=False, other_target=False, reproposed=True)
+LIVE = dict(fresh=True, proactive=False, asks_persona=False, other_target=False, reproposed=True, unread=False)
 
 
 def step(text, *held, rules=RULES, st=None, **facts):
@@ -60,7 +60,7 @@ def test_each_answer_in_each_language(text, expected):
 
 @pytest.mark.parametrize("text", ["sim", "yes", "sí"])
 def test_a_yes_releases_on_one_combination_of_the_facts(text):
-    for values in itertools.product((True, False), repeat=5):
+    for values in itertools.product((True, False), repeat=len(LIVE)):
         facts = dict(zip(LIVE, values))
         got = step(text, **facts)
         assert (got == d.HOLD_RELEASE) == (facts == LIVE), facts
@@ -75,10 +75,10 @@ def test_a_fact_that_is_not_a_boolean_never_releases(fact, value):
     assert step("sim", **{fact: value}) in (d.HOLD_CARRY, d.DROP_STALE)
 
 
-def test_every_fact_has_to_be_said():
-    with pytest.raises(TypeError):
-        d.decide_hold(state(POST), "sim", rules=RULES, fresh=True, proactive=False,
-                      asks_persona=False, other_target=False)
+@pytest.mark.parametrize("fact", list(LIVE))
+def test_every_fact_has_to_be_said(fact):
+    with pytest.raises(TypeError, match=fact):
+        d.decide_hold(state(POST), "sim", rules=RULES, **{one: value for one, value in LIVE.items() if one != fact})
 
 
 def test_a_refusal_holds_when_the_yes_would_not_be_read():
