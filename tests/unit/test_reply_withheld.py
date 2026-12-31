@@ -402,6 +402,11 @@ class TestANumberConfirmsOnlyANumberOfItsKind:
             ctx = turn(read(found), reply=f"Oi! A turma é {claim}. Traga argila.", critique=f"{cited} is in no result")
             assert run(ctx)[1] == f"Oi! Traga argila.\n\n{READS}", claim
 
+    @pytest.mark.parametrize("found,price", [("A turma começa dia 20/4/2036.", "$ 2036"), ("It starts on day 20-4-2036.", "$ 2.036,00"), ("Nasceu no dia 20/4/85.", "$ 85")])
+    def test_the_year_of_a_date_is_no_price(self, found, price):
+        ctx = turn(read(found), reply=f"Oi! Custa {price}. Traga argila.", critique=f"{price} is in no result")
+        assert run(ctx)[1] == f"Oi! Traga argila.\n\n{READS}"
+
     @pytest.mark.parametrize("claim", ["até 18-10", "de 9-10", "from 18-10 on", "das 9-18h"])
     def test_a_day_written_with_a_dash_is_no_hour(self, claim):
         ctx = turn(read("09:00-18:00"), reply=f"Oi! A turma é {claim}. Traga argila.", critique=f"{claim} is in no result")
