@@ -341,6 +341,35 @@ class TestANumberConfirmsOnlyANumberOfItsKind:
                 ctx = turn(read(found), reply=f"Oi! {claim} Traga argila.", critique=critique)
                 assert run(ctx)[1] == f"Oi! Traga argila.\n\n{READS}", (claim, critique)
 
+    @pytest.mark.parametrize("found,number", [
+        ("São três encontros por semana.", 3), ("Tres encuentros por semana.", 3), ("Three sessions a week.", 3), ("As aulas são duas vezes por semana", 2), ("Two teachers", 2),
+        ("Peça com três dias de antecedência", 3), ("three days before", 3), ("O curso dura dois meses", 2), ("São duas horas de aula", 2), ("a two-hour class", 2), ("Turmas de até dez pessoas", 10),
+        ("dez por cento de desconto", 10), ("ten percent off", 10), ("Custa dez reais", 10), ("It is $ ten a class", 10), ("Uma dúzia de peças", 12), ("a dozen pieces", 12), ("uma dezena de peças", 10), ("meia hora antes", 30),
+        ("the fourth class", 4), ("on the fourth", 4), ("São três\nencontros", 3), ('{"note": "três encontros"}', 3), ("trinta aulas no semestre", 30)])
+    def test_a_number_in_words_that_says_what_it_counts_holds_no_other_count(self, found, number):
+        claims = [f"Restam {number} vagas.", f"Fica na sala {number}.", f"Restam {number}.", f"Mesa {number}.", f"There are {number} places left.", f"Quedan {number} plazas.",
+                  f"São {number} encontros e {number} vagas.", *([] if "reais" in found or "$" in found else [f"A aula custa $ {number}."])]
+        for claim, critique in itertools.product(claims, (f"{number} is in no result", "")):
+            assert run(turn(read(found), reply=f"Oi! {claim} Traga argila.", critique=critique))[1] == f"Oi! Traga argila.\n\n{READS}", (claim, critique)
+            for declared in ({mk.PERSONA_RULES: found}, {mk.PERSONA_RULES: f"{found}. A sala é azul."}):
+                assert run(turn(read("x"), reply=f"Oi! {claim} Traga argila.", critique=critique, **declared))[0] is True, (claim, critique)
+
+    @pytest.mark.parametrize("found,claim", [
+        ("São três encontros por semana.", "São 3 encontros por semana"), ("São três encontros por semana.", "São três encontros"), ("Temos duas vagas", "Restam 2 vagas"), ("Two places left", "There are 2 places"),
+        ("Quedan tres plazas", "Quedan 3 plazas"), ("Uma dúzia de peças", "São 12 peças"), ("doze peças", "Uma dúzia de peças"), ("a dozen pieces", "a dozen pieces"), ("Dez por cento de desconto", "São 10% de desconto"),
+        ("três encontros", "São 3 encontros"), ("TRÊS ENCONTROS", "São 3 encontros"), ("Peça com três dias", "Peça com 3 dias"), ("dez reais por pessoa", "São 10 reais"), ("três encontros, duas salas", "São 3 encontros em 2 salas"),
+        ("São noventa e cinco.", "São 95"), ("3 encontros", "Restam 3 vagas"), ("três encontros, sala 3", "Restam 3 vagas"), ("São três encontros na sala 3", "Fica na sala 3")])
+    def test_and_it_holds_the_same_one(self, found, claim):
+        reply = f"Oi! {claim}. Traga argila."
+        for critique in ("3, 2, 12, 10, 95, $ 95 and 10% are in no result", ""):
+            assert run(turn(read(found), reply=reply, critique=critique)) == (False, reply, NOTHING), critique
+            assert run(turn(read("x"), reply=reply, critique=critique, **{mk.PERSONA_RULES: found})) == (False, reply, NOTHING), critique
+
+    def test_the_contact_counts_in_words_too(self):
+        for claim, goes in (("São 3 pessoas.", False), ("Restam 3 vagas.", True)):
+            ctx = turn(read("x"), reply=f"Oi! {claim} Traga argila.", critique="")
+            assert run(ctx, spec(trust_the_contact=True), contact="Somos três pessoas.")[0] is goes, claim
+
     @pytest.mark.parametrize("claim,found", [
         ("nos dias 5, 6 e 7", "5/8, 6/8 e 7/8"), ("on days 5, 6 and 7", "2031-08-05, 2031-08-06, 2031-08-07"), ("nos dias 5, 6 e 7", '{"days": [5, 6, 7]}'), ("nos dias 5, 6 e 7", '{"dias":["5","6","7"]}'), ("de 5 a 10 de agosto", "2031-08-05 a 2031-08-10"),
         ("das 9 às 18h", "09:00-18:00"), ("entre 9 e 18h", '{"open": "09:00", "close": "18:00"}'), ("from 9 to 5", "09:00-17:00"), ("das 9, na sala do fundo", "9:00"),

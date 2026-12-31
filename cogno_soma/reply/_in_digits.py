@@ -26,7 +26,7 @@ from typing import Callable, Iterable, Optional
 from cogno_soma.reply._passages import plain
 
 __all__ = ["WORDS_OF_VALUES", "announced_prices", "day_names", "days_of", "hours_meant", "in_digits",
-           "visible", "without_other_kinds"]
+           "visible", "what_it_counts", "without_other_kinds"]
 
 
 def _table(**rows: str) -> "dict[str, int]":
@@ -196,7 +196,17 @@ class _Number:
         return self.total + self.group
 
 
-def _numbers(text: str) -> str:
+# What a number counts: the "encontros" of "três encontros", the "peças" of "uma dúzia de peças".
+_COUNTED_THING = re.compile(r"[\s-]*(?:(?:de|of)\s+)?(%|[^\W\d_]+)", re.IGNORECASE)
+
+
+def what_it_counts(text: str, end: int) -> str:
+    """The word after the number that ends at ``end`` of ``text``, lower case and with no accents, or ``""``."""
+    thing = _COUNTED_THING.match(text, end)
+    return plain(thing[1]) if thing else ""
+
+
+def _numbers(text: str, counted: "Optional[set[tuple[int, str]]]") -> str:
     words = [(m.start(), m.end(), plain(m.group(0))) for m in _WORD.finditer(text)]
     words = [(a, b, _OTHERWISE_A_WORD[w]) if w in _OTHERWISE_A_WORD and _is_spanish(text, a, b) else (a, b, w)
              for a, b, w in words]
@@ -223,6 +233,9 @@ def _numbers(text: str) -> str:
         if (last == start and _UNITS.get(words[start][2]) == 1 and not _ONE_COUNTS.match(text, end)
                 and not (words[start][2] in ("uma", "una") and _AN_HOUR_NEXT.search(text[max(0, begin - 8):begin]))):
             continue                                                    # an article
+        if counted is not None and (thing := what_it_counts(text, end)):
+            counted.add((number.value, thing))
+            continue
         out += [text[done:begin], str(number.value)]
         done = end
     return "".join(out) + text[done:]
@@ -303,19 +316,32 @@ def visible(text: str) -> str:
     return _INVISIBLE.sub("", unicodedata.normalize("NFC", text))
 
 
-def in_digits(text: str) -> str:
-    """``text`` with its numbers, dates and hours in digits: ``95``, ``5/10/2031``, ``14:30``."""
+def in_digits(text: str, counted: "Optional[set[tuple[int, str]]]" = None) -> str:
+    """``text`` with its numbers, dates and hours in digits: ``95``, ``5/10/2031``, ``14:30``.
+
+    With ``counted``, a number in words that says what it counts stays in words, and the set takes both: ``(3, "encontros")``."""
+    def in_words(value: "Callable[[re.Match[str]], int]") -> "Callable[[re.Match[str]], str]":
+        def number(m: "re.Match[str]") -> str:
+            thing = "" if counted is None else what_it_counts(m.string, m.end())
+            if counted is None or not thing:
+                return str(value(m))
+            counted.add((value(m), thing))
+            return m[0]
+        return number
+
     text = _STAMP.sub(_stamp, visible(text))
     text = _SHORT_STAMP.sub(lambda m: f"{int(m[3])}/{int(m[2])}/{m[1]} {m[4]}:{m[5]}", text)
     text = _HOURS.sub(r"\1h", _CLOCK_AND_UNIT.sub(lambda m: f"{m[1]}:{m[2] or m[3] or m[4] or m[5]}", text))
     text = _SCALED.sub(_scaled, _PERCENT.sub(_percent, text))
-    text = _DOZEN.sub(lambda m: "6" if m["half"] else "12", text)
-    text = _TEN.sub(lambda m: "100" if m["ten"].lower() == "centena" else "10", text)
-    text = _HALF_HOUR.sub("30 min", text)
+    text = _DOZEN.sub(in_words(lambda m: 6 if m["half"] else 12), text)
+    text = _TEN.sub(in_words(lambda m: 100 if m["ten"].lower() == "centena" else 10), text)
+    if counted is None:
+        text = _HALF_HOUR.sub("30 min", text)
     text = _NOON.sub(lambda m: "12:30" if m["half"] else "12:00", text)
     text = _MIDNIGHT.sub("0:00", text)
-    text = _MONTH_ORDINAL.sub(lambda m: f"{m[1]} {_FIRST[m[2].lower()]}", _ORDINAL.sub(_ordinal, text))
-    text = _numbers(text)
+    text = _MONTH_ORDINAL.sub(lambda m: f"{m[1]} {_FIRST[m[2].lower()]}", _ORDINAL.sub(
+        lambda m: _ordinal(m) if counted is None or m["of"] else m[0], text))
+    text = _numbers(text, counted)
     text = _CENTS.sub(lambda m: f"{m[1]}.{int(m[3]):02d} {m[2]}", text)
     text = _DOTTED_DATE.sub(lambda m: f"{m[1]}/{m[3]}/{m[4]}", text)
     text = _MONTH_DAY.sub(_month_day, _DAY_MONTH.sub(_day_month, text))

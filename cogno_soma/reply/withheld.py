@@ -12,6 +12,7 @@ something could not be confirmed.
 * **A number confirms only a number of its kind.** The 10 of "5/10", of "10:00", of "10 days" or of
   "room 10" does not make a price of $ 10 true. A day, an hour, a telephone and a random key are ONE thing: the 7 of "7/8" is no
   "7 places left", and "dia 20" is held by a day and never by "20 places". The 9 of "das 9 às 18h" is held by the 09:00 of a read.
+  A number the turn has in WORDS says what it counts, and holds that count and no other: "três encontros" is no "sala 3".
 * **The critique is read for its set of values, never for its meaning.** Telling an endorsement
   from an objection is not something a deterministic rule reads safely. A value the critique cites
   and a read holds STAYS, whatever the critique says about it.
@@ -86,7 +87,7 @@ from cogno_anima.verdict import VERDICT_BOOLEAN
 from cogno_soma.blocks.split import context_text
 from cogno_soma.pipeline import LEDGER_REPAIRS, LEDGER_VERDICT_READ
 from cogno_soma.reply._in_digits import (A_TIME_FIELD, announced_prices, day_names, days_of, hours_meant,
-                                         in_digits, visible, without_other_kinds)
+                                         in_digits, visible, what_it_counts, without_other_kinds)
 from cogno_soma.reply._name_words import NOT_A_NAME
 from cogno_soma.reply._passages import ABBREVIATIONS, passages, plain, without_numbering
 from cogno_soma.reply._references import asks, with_what_goes
@@ -475,9 +476,9 @@ def _given(said: str) -> str:
     return "\n".join(passage for passage, _ in passages(said) if not asks(passage))
 
 
-def _written(text: str) -> str:
+def _written(text: str, counted: "Optional[set[tuple[int, str]]]" = None) -> str:
     """``text`` as the values in it are compared."""
-    return in_digits(without_numbering(text))
+    return in_digits(without_numbering(text), counted)
 
 
 def _numbers(keys: "Iterable[ValueKey]", *, twelve: bool = True) -> "set[Decimal]":
@@ -681,14 +682,17 @@ class _Known(_Read):
     and, ``trusted``, every value that no read speaks against.
 
     No piece of a date, of an hour, of a telephone, of a document or of a random key holds a number here. A day or an hour holds the
-    number that its sentence has as one (:meth:`without_what_it_holds`)."""
+    number that its sentence has as one (:meth:`without_what_it_holds`). A number in WORDS says what it counts, and holds that count
+    and no other (:meth:`counts`): "três encontros por semana" is no room 3, no 3 places left and no $ 3."""
 
     def __init__(self, texts: "Sequence[tuple[str, bool]]", reader: ValueReader, *, also: "Sequence[tuple[str, bool]]" = (),
                  theirs: "Sequence[str]" = (), trusted: bool = False, evidence: str = "") -> None:
         super().__init__([*texts, *also], reader, twelve=False)
         self._declares_a_price = any(key[0] == "money" for source in self._sources[1:len(texts)] for key in source.keys)
         self._holds_keys({_payment_key(key) for text, _ in self._written for key in _A_KEY.findall(text)})
-        whole = [(_with_no_pieces(_DAYS_IN_A_ROW.sub(" ", A_TIME_FIELD.sub(" ", text)), reader), machine) for text, machine in self._written]
+        self.counted: "set[tuple[int, str]]" = set()
+        figures = [(_written(text, self.counted), machine) for text, machine in (*texts, *also)]
+        whole = [(_with_no_pieces(_DAYS_IN_A_ROW.sub(" ", A_TIME_FIELD.sub(" ", text)), reader), machine) for text, machine in figures]
         self._sources = [reader.source_from_text("text", text, machine=False) for text, _ in self._written] + [
             reader.source_from_text("text", text, machine=machine) for text, machine in whole]
         numbers = [counted | amounts for counted, amounts, _ in (_amounts_of(text, reader) for text, _ in whole)]
@@ -704,10 +708,10 @@ class _Known(_Read):
         self.joined = set().union(*(_joined(text, reader) for text, _ in self._written))
         self._their_telephones: "set[str]" = set()
         self.mail_given: "set[str]" = set()
-        self._gave: "Optional[_Read]" = None
+        self._gave: "Optional[_Known]" = None
         if not theirs:
             return
-        said = _Read([(text, True) for text in theirs], reader, twelve=False)
+        said = _Known([(text, True) for text in theirs], reader)
         self._their_telephones = {_payment_key(key) for text, _ in said._written for key in _A_KEY.findall(text) if _A_TELEPHONE.fullmatch(key)}
         if trusted:
             found = _Read([(evidence, True)], reader)
@@ -715,6 +719,7 @@ class _Known(_Read):
             stands = [key for key in said.keys if _hour_or(key) not in self._read_kinds]
             against = [key for key in said.keys if _hour_or(key) in self._read_kinds]
             self.numbers |= (said.numbers - _numbers(against)) | _day_and_hour(stands)
+            self.counted |= said.counted
             self.days |= {day for day in said.days if day[0] not in {kind for kind, _ in found.days}}
             self.mail_given = {address for address in said.addresses if not _is_link(address)}
 
@@ -743,6 +748,11 @@ class _Known(_Read):
             written = row.sub(lambda some: _DIGITS.sub(lambda one: " " if int(one[0]) in held else one[0], some[0]), written)
         return _A_DAY.sub(lambda day: " " if int(day[1] or day[2]) in self.month_days else day[0], written)
 
+    def counts(self, literal: str, written: str) -> bool:
+        """Does a number in words count what this number of ``written`` counts, each time ``written`` has it?"""
+        there = [(int(one[0]), what_it_counts(written, one.end())) for one in _DIGITS.finditer(written) if one[0] == literal]
+        return bool(there) and self.counted.issuperset(there)
+
     def is_their_telephone(self, written: str) -> bool:
         """The contact's own, as they gave it. Whatever a read has, it is no amount that speaks against it."""
         key = _payment_key(written)
@@ -762,8 +772,8 @@ class _Known(_Read):
         """``bare``: the value is a number that does not say of what ("7 vagas"), and an amount or a count of
         anything will do. A price is held by an amount, and never by a count. An hour is held by
         one its sentence may mean (:func:`~cogno_soma.reply._in_digits.hours_meant`)."""
-        if bare and _numbers([key]) & self.numbers:
-            return True
+        if bare and (_numbers([key]) & self.numbers or key[0] == "money"):       # "dez reais" in words is no 10 places
+            return bool(_numbers([key]) & self.numbers)
         clock = key if key[0] == "time" else next((
             twin for twin in (self._reader.hour_twins(key) if key[0] == "unit" else ()) if twin[0] == "time"), None)
         if clock is None:
@@ -931,7 +941,7 @@ def _weigh(reply: str, texts: "list[str]", *, cited: "_Cited | _CitedElsewhere",
             rest = _A_KEY.sub(lambda key: " " if known.has_key(key[0]) else key[0], rest)
         for literal, key in [*stated, *reader.machine_values(rest)]:
             bare = key not in with_a_unit and literal not in prices
-            if (cited.says(literal, key) and (not known.says(literal, key, bare=bare, meant=meant)
+            if (cited.says(literal, key) and (not (known.says(literal, key, bare=bare, meant=meant) or bare and known.counts(literal, rest))
                                               or priced and known.denies_the_price(key))
                     and (bare or not totals.derives(key, passage))):
                 return True
