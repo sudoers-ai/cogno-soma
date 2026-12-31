@@ -77,7 +77,8 @@
     answered a question of the assistant's own, and the turn asks for one more step, once
     (`wants_another_step`); anything else. `refuses` is its one reader of a refusal, in Portuguese, English
     and Spanish, and "no grupo dos pais" is none.
-  - `date_resume` and `carry` run a request one turn later, and `after_failure` keeps a confirmation
+  - `date_resume` and `carry` run a request one turn later. The day after today is read as "amanhã" and as
+    "mañana", and never in "por la mañana" or in "pasado mañana". `after_failure` keeps a confirmation
     question out of a turn whose action failed. `reproposal` lets a yes release only what the contact has
     just read, with no other question beside it, and a proposal shown with a warning keeps it when it is
     shown again (`mark_warned`, `line_of`). `short_reply` records which rule read a short message. What the
