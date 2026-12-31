@@ -338,6 +338,7 @@ def test_the_little_word_alone_does_not_choose_whose_name_it_is(text):
 
 @pytest.mark.parametrize("text", [
     "isso", "é isso", "ok", "yes", "that's her", "it is her", "manda pra Valquiria", "manda para ela, por favor",
+    "isso, a prof.", "isso, avisa a prof.", "sim, manda para prof. Valquiria",
     "a professora", "o nome é Valquiria", "bom dia, é a Valquiria", "sim, é a prof. Valquiria"])
 def test_a_name_of_many_words_does_not_take_the_little_ones(text):
     many = ["Escola Isso e Aquilo", "Ok Tavira", "Yes Tavira", "S. Bento", "This Is Tavira", "Tudo Por Todos",
@@ -349,14 +350,29 @@ def test_a_yes_calls_somebody_only_where_a_name_comes():
     """ "Sim" is a yes, with a Kevin Sim on file too, and "o Sim" may be him. "Pro Rui" calls no Turma Pro, and "isso,
     Pro" may."""
     here = [*PEOPLE, "Kevin Sim", "Turma Pro", "Escola Bom Dia", "Estúdio One"]
-    for text in ("isso, o prof. Sim", "isso, avisa Sim", "isso, quis dizer Sim", "isso, nome: Sim", "é ela, a Pro",
-                 "isso, Pro", "Pro, isso", "isso, o Bom Dia", "isso, manda para Bom Dia", "isso, One", "that one"):
+    for text in ("isso, o prof. Sim", "isso, avisa Sim", "isso, quis dizer Sim", "isso, nome: Sim",
+                 "isso, o nome é Sim", "isso, o nome dela é Sim", "é ela, a Pro", "isso, Pro", "Pro, isso",
+                 "isso, o Bom Dia", "isso, manda para Bom Dia", "isso, One", "that one"):
         assert pick(text, people=here) == "" and pick(text) == NEAR, text
-    for text in ("sim", "é sim", "isso, sim", "é ela, sim", "isso, prof., sim", "manda para ela sim",
+    for text in ("sim", "é sim", "isso, sim", "é ela, sim", "ela é sim", "isso, prof., sim", "manda para ela sim",
                  "bom dia, é ela", "manda para a Valquiria, sim", "manda pro Valquiria", "sim, pode mandar para ela"):
         assert pick(text, people=here) == NEAR, text
     for text in ("isso, Pro", "isso, a Pro"):
         assert pick(text, "Turma Pro", people=here) == "Turma Pro", text
+
+
+def test_a_name_of_one_letter_is_a_name_where_a_name_comes():
+    """ "A", "E" and "S" are words of an answer, and the Turma A, the Turma E and the Turma S are classes on file."""
+    here = [*PEOPLE, *(f"Turma {letter}" for letter in "ABES")]
+    for text in ("isso, a A", "isso, manda pra A", "é essa, a E", "isso, manda pra E", "isso, a S"):
+        assert pick(text, "Turma B", people=here) == "" == pick(text, people=here), text
+    for text in ("isso, a A", "é a turma a", "isso, a turma A"):
+        assert pick(text, "Turma A", people=here) == "Turma A", text
+    assert pick("é a turma a", "Turma B", people=here) == "Turma A"
+    for text in ("é ela", "isso, é", "isso, s", "a pessoa é a Valquiria", "nome: a Valquiria", "avisa a Valquiria",
+                 "manda para a Valquiria", "a professora é a Valquiria", "o nome é a Valquiria", "o nome é Valquiria",
+                 "pode avisar e mandar para a Valquiria", "quis dizer a Valquiria"):
+        assert pick(text, people=here) == NEAR, text
 
 
 @pytest.mark.parametrize("text, name", [

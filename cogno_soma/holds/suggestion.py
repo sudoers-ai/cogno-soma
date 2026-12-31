@@ -121,13 +121,15 @@ _POINTERS = frozenset(word for word, part in _PART.items() if part in ("she", "t
 _AROUND = frozenset(word for word, part in _PART.items() if part != "no")
 #: The words that stand before any name: "a Ina" is no more the "A Ina Modas" on file than it is another Ina.
 _BEFORE_ANY = frozenset("a o e the".split())
-#: The words of an answer that call nobody, though a name on file has them: its articles, a title, "the name".
-_NOBODYS = _BEFORE_ANY | TITLES - NAMES_TOO | {"nome", "name"}
-#: …and the ones that may call somebody only where a name comes (:func:`_called`). With a Kevin Sim and a Turma Pro on
-#: file, "sim" and "manda pro Rui" call neither, and "o Sim" and "isso, Pro" may. Any other word may be who is meant
-#: wherever it stands: "pessoa", "claro", "ella".
-_NOBODYS_ALONE = frozenset("sim isso ok okay yes nao s is por to para pra pro ao aos".split()) | {
-    "bom dia", "boa tarde", "boa noite"}
+#: The words of an answer that call nobody, though a name on file has them, but where a name comes (:func:`_called`).
+#: With a Kevin Sim, a Turma A and a Turma Pro there, "sim", "é a Ina" and "manda pro Rui" call none of them, and
+#: "o Sim", "manda pra A" and "isso, Pro" may. Any other word may be who is meant wherever it stands: "pessoa",
+#: "claro", "ella".
+_NOBODYS = TITLES - NAMES_TOO | {"bom dia", "boa tarde", "boa noite"} | frozenset(
+    "a o e the is s nome name sim isso ok okay yes nao por to para pra pro ao aos".split())
+#: The parts that a name comes after, and the ones that stand there with no name: "para o Rui", "avisa e manda".
+_BEFORE_A_NAME = {"the": (), "to": ("the",),
+                  **dict.fromkeys(("title", "tell", "meant", "name", "name is", "one is"), ("the", "is"))}
 #: A word of an answer. A greeting is one: "bom dia" is no word of "Centro Dia".
 _WORD_RE = re.compile(r"(?:bom\s+dia|boa\s+(?:tarde|noite))(?![^\W_])|[^\W_]+", re.IGNORECASE)
 #: What parts no two words: a colon introduces ("o nome: Ana"), and the others only dress one ("*não* é a Ana").
@@ -269,8 +271,9 @@ def picked(text: Any, rec: "Optional[Mapping[str, Any]]", *, people: "Optional[I
     An answer that leaves a doubt names nobody (the docstring of this module), and neither does one longer than
     :data:`MAX_TEXT_CHARS`. What this cannot see: a little word that is the name of somebody who is NOT in ``people``
     ("é a Ella" is "it is her" then). "Sim, é o Rui", of a Rui nobody suggested, is that Rui: who is introduced is
-    who is chosen. An answer that is a registered name, word for word, is that person: "Kevin Sim". After the no of
-    Spanish and of English a name is not read: "no, es Rui" names nobody."""
+    who is chosen. An answer that is a registered name, word for word, is that person: "Kevin Sim". A title alone is
+    nobody's name: "isso, a professora" is a yes. After the no of Spanish and of English a name is not read: "no, es
+    Rui" names nobody."""
     try:
         raw = unicodedata.normalize("NFC", str(text or ""))                             # "não" with its accent apart
         if not rec or len(raw) > MAX_TEXT_CHARS:
@@ -361,11 +364,17 @@ def _parts(typed: "Sequence[_Word]", own: "set[_Pair]") -> str:
 
 
 def _called(typed: "Sequence[_Word]") -> "set[str]":
-    """The words that stand where a name does: right after an article, a title, a direction, "avisa" ("o Sim", "avisa
-    Sim"), and a direction that leads to nothing: "isso, Pro"."""
-    return {one.word for i, one in enumerate(typed)
-            if i and not one.apart and _PART.get(typed[i - 1].word) in ("the", "title", "tell", "to", "meant", "name")
-            or _PART.get(one.word) == "to" and all(after.apart for after in typed[i + 1:i + 2])}
+    """The words that stand where a name does: after a part of :data:`_BEFORE_A_NAME` ("o Sim", "avisa Sim", "o nome é
+    Sim"), and an article or a direction that leads to nothing ("manda pra A", "isso, Pro"). A title is no name."""
+    parts = [_PART.get(one.word, "X") for one in typed]
+    out: "set[str]" = set()
+    for i, (one, part) in enumerate(zip(typed, parts)):
+        before = [] if one.apart else parts[max(i - 2, 0):i]
+        if part not in ("title", "name") and (
+                any(part not in _BEFORE_A_NAME.get(" ".join(said), (part,)) for said in (before, before[-1:]))
+                or part in ("the", "to") and all(after.apart for after in typed[i + 1:i + 2])):
+            out.add(one.word)
+    return out
 
 
 def _names_another(typed: "Sequence[_Word]", name: str, on_file: "Mapping[str, _Name]",
@@ -376,7 +385,7 @@ def _names_another(typed: "Sequence[_Word]", name: str, on_file: "Mapping[str, _
     when nothing more was named: "a prof Ana" may be the "Prof. Ana" on file, and "a prof Ana Lima" may not."""
     said, own = {one.word for one in typed}, on_file[name]
     named = said.difference(_PART)
-    may_be = said.difference(own.words, _NOBODYS, _NOBODYS_ALONE - _called(typed), ordinals)
+    may_be = said.difference(own.words, _NOBODYS - _called(typed), ordinals)
     beside = {(one, False, other) for one, _, other in _pairs(typed)} - own.pairs
     after = {pair for pair in beside if pair[2] in _PART}
     return any(may_be.intersection(theirs.words)
