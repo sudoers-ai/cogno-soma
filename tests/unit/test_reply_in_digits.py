@@ -131,7 +131,8 @@ def test_the_numbers_a_word_calls_a_price(text, prices):
     ("São três encontros", None, {(3, "encontros")}), ("uma dúzia de peças", None, {(12, "pecas")}), ("half a dozen mugs", None, {(6, "mugs")}), ("uma dezena de peças", None, {(10, "pecas")}),
     ("dez por cento", "dez%", {(10, "%")}), ("twenty-one two-hour classes", None, {(21, "two"), (2, "hour")}), ("três\nencontros", None, {(3, "encontros")}), ("vinte e cinco peças e duas salas", None, {(25, "pecas"), (2, "salas")}),
     ("na sala três.", "na sala 3.", set()), ("são três, e bons", "são 3, e bons", set()), ('{"total": "noventa e cinco"}', '{"total": "95"}', set()), ("são 3 encontros", None, set()), ("2 mil peças", "2000 peças", set()),
-    ("meia hora", None, set()), ("the fourth class", None, set()), ("the fourth of May", "the 4/5", set()), ("ao meio-dia", "ao 12:00", set()), ("às duas", "às 2:00", set()), ("uma peça", None, set())], ids=str)
+    ("meia hora", None, set()), ("the fourth class", None, set()), ("the fourth of May", "the 4/5", set()), ("ao meio-dia", "ao 12:00", set()), ("às duas", "às 2:00", set()), ("uma peça", None, set())],
+    ids=lambda value: str(sorted(value) if isinstance(value, set) else value))
 def test_what_a_number_in_words_counts(text, kept, counts):
     found = set()
     assert in_digits(text, found) == (kept or text) and found == counts

@@ -79,7 +79,11 @@ def test_what_is_too_long_is_not_kept():
     {"call": {"tool": "Bad Name", "arguments": {"a": 1}}}, {"call": {"tool": "tell", "arguments": {}}},
     {"call": {"tool": "tell", "arguments": {"body": "x" * s.MAX_CALL_CHARS}}},
     {"call": {"tool": "tell", "arguments": {"body": object()}}}, {"persona": "aide"}, {"persona": None},
-    {"turns": s.MAX_TURNS}, {"turns": -1}, {"turns": None}, {"at": None}, {"at": 102.0}, {"at": 40.0}])
+    {"turns": s.MAX_TURNS}, {"turns": -1}, {"turns": None}, {"at": None}, {"at": 102.0}, {"at": 40.0}],
+    ids=["empty text", "blank text", "no text", "long text", "one-place span", "backwards span", "empty span",
+         "span past the end", "span before the start", "text span", "mapping span", "boolean span", "no call",
+         "bad tool name", "no arguments", "long call", "unreadable argument", "another persona", "no persona",
+         "turns used up", "negative turns", "no turns", "no time", "time ahead", "time long gone"])
 def test_a_record_with_a_bad_field_is_no_record(change):
     assert read({s.STATE_KEY: {**record(), **change}}) is None
 
