@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from difflib import SequenceMatcher
 from types import SimpleNamespace
 
@@ -179,8 +180,8 @@ def best_match(query, entries, *, said=""):
                            chosen=SimpleNamespace(id=top[1]) if sure else None)
 
 
-def best(text, *names):
-    return s.picked(text, {"names": list(names or (NEAR,))}, people=PEOPLE, search_name=best_match, **KW)
+def best(text, *names, people=PEOPLE):
+    return s.picked(text, {"names": list(names or (NEAR,))}, people=people, search_name=best_match, **KW)
 
 
 def test_a_word_that_is_not_of_the_name_asks_for_something_else():
@@ -239,9 +240,14 @@ def test_a_number_alone_is_the_one_of_a_name_or_counts_the_suggested():
     assert pick("Bloco 1", people=here) == pick("não, é o Bloco 1", people=here) == "Bloco 1"
 
 
-def test_a_no_and_a_name_with_no_comma():
-    """The comma is often left out: "não é o Runo" is read as "não, é o Runo". Of the one suggested it is a no."""
-    assert pick("não é o Runo") == "Runo Teske" and pick("não é a Valquiria") == ""
+@pytest.mark.parametrize("text, name", [
+    ("não é o Runo", ""), ("não o Runo", ""), ("não Runo", ""), ("não manda para o Runo", ""), ("nao e o Runo", ""),
+    ("*não* é o Runo", ""), ("não\u200b é o Runo", ""), ("ops, não é o Runo", ""), ("não é a Valquiria", ""),
+    ("não, é o Runo", "Runo Teske"), ("Não. É o Runo", "Runo Teske"), ("não\né o Runo", "Runo Teske"),
+    ("não 😅 é o Runo", "Runo Teske"), ("não... o Runo", "Runo Teske"), ("não, manda para o Runo", "Runo Teske")])
+def test_a_no_and_a_name_with_no_comma(text, name):
+    """ "Não é o Runo" may be "não, é o Runo", and may be a no to him. A mark after the no says that he is chosen."""
+    assert pick(text) == name == pick(unicodedata.normalize("NFD", text))
 
 
 def test_the_no_of_spanish_and_of_english_names_nobody():
@@ -277,6 +283,180 @@ def test_several_suggested():
         assert s.picks_nobody(said, rec, search_name=search, **KW), said
     assert not s.picks_nobody("boa tarde", rec, search_name=search, **KW)
     assert not s.picks_nobody("sim", {"names": [NEAR]}, **KW) and not s.picks_nobody("sim", None, **KW)
+
+
+# ── an answer that leaves a doubt ─────────────────────────────────────────────────────────────
+
+#: Four names have a little word of an answer in them: "é essa pessoa", "claro", "es ella", "ilma. sra.".
+ALSO_WORDS = [*PEOPLE, "Otto Pessoa", "Rui Claro", "Ella Vidal", "Ilma Tavira"]
+#: A word of these is an article, a greeting or a yes when it stands around a name.
+WITH_LITTLE = [*PEOPLE, "Turma A", "Turma B", "Grupo Azul - Noite", "Grupo Azul - Tarde", "Yes Tavira",
+               "Bom Dia Vidal", "S. Bento", "Dalva Claro", "Dalva Vidal"]
+
+
+@pytest.mark.parametrize("suggested, text, name", [
+    (NEAR, "Prof Valquiria", NEAR), (NEAR, "sim", NEAR), ("Otto Lume", "isso", "Otto Lume"),
+    ("Ina Lume", "é ela", "Ina Lume"), ("Otto Lume", "Prof Otto", "Otto Lume"),
+    (NEAR, "não, é o Runo", "Runo Teske"), (NEAR, "não, é a Carla", "Carla Teske"),
+    (NEAR, "não, é o professor Runo", "Runo Teske"), ("Ina Lume", "não, é o Runo Teske", "Runo Teske"),
+    ("Otto Lume", "não, a professora Valquiria", NEAR)])
+def test_a_plain_choice_leaves_no_doubt(suggested, text, name):
+    assert pick(text, suggested) == pick(text, suggested, people=ALSO_WORDS) == name
+
+
+@pytest.mark.parametrize("text", [
+    # a name inside a no
+    "não pode ser a {}", "a {} não", "a {}, não", "claro que não é a {}", "ops, não a {}",
+    # …that is called, greeted or thanked
+    "obrigado, {}", "obrigada {}", "obrigado à {}", "bom dia, {}", "oi {}", "boa tarde para a {}", "desculpa a {}",
+    "a {}, bom dia", "{} boa noite",
+    # …that does something, or of whom something is said
+    "a {} confirma", "a {} pode mandar", "a {} sim manda", "a {} avisa", "a {} já", "a {} sim já", "a {} agora",
+    "a {} quis dizer", "a {} para ela", "a {} eu", "a {} o avisa", "a {} e ela", "a {} é",
+    # …or that comes after somebody else, or something else
+    "agora a {}", "agora é a {}", "agora e a {}", "já, a {}", "eu, a {}", "para eu mandar para a {}",
+    "ela avisa a {}", "ela já avisa a {}", "ela sim avisa a {}", "essa avisa a {}", "essa pessoa confirma a {}",
+    "a professora avisa a {}", "ela quis dizer a {}", "essa quis dizer a {}", "a pessoa quis dizer a {}",
+    "a professora quis dizer a {}", "é professora, a {}"])
+def test_a_name_that_may_not_be_the_one_chosen_names_nobody(text):
+    assert pick(text.format("Valquiria")) == "" == pick(text.format("Carla"))
+
+
+@pytest.mark.parametrize("text", [
+    "claro", "sim, claro", "claro, a Valquiria", "a Valquiria, claro", "é essa pessoa", "es ella", "manda para ella"])
+def test_a_little_word_that_is_in_somebody_elses_name_names_nobody(text):
+    """ "Es ella" is "it is her", or the Ella on file, and nothing says which. It is the first when nobody has that
+    name, or when nobody could read the names."""
+    assert pick(text, people=ALSO_WORDS) == "" and pick(text) == pick(text, people=None) == NEAR
+
+
+@pytest.mark.parametrize("text", [
+    "isso, o Pessoa", "é o Pessoa", "não, o Pessoa", "é a Ella", "isso, a Ilma", "é a Ilma", "não, é a Carla, claro"])
+def test_the_little_word_alone_does_not_choose_whose_name_it_is(text):
+    assert pick(text, people=ALSO_WORDS) == ""
+
+
+@pytest.mark.parametrize("text", [
+    "isso", "é isso", "ok", "yes", "that's her", "it is her", "manda pra Valquiria", "manda para ela, por favor",
+    "a professora", "o nome é Valquiria", "bom dia, é a Valquiria", "sim, é a prof. Valquiria"])
+def test_a_name_of_many_words_does_not_take_the_little_ones(text):
+    many = ["Escola Isso e Aquilo", "Ok Tavira", "Yes Tavira", "S. Bento", "This Is Tavira", "Tudo Por Todos",
+            "Pra Todos", "Prof. Tavira", "O Nome da Turma", "Escola Bom Dia"]
+    assert pick(text, people=[*PEOPLE, *many]) == pick(text) == (NEAR if text != "a professora" else "")
+
+
+def test_a_yes_calls_somebody_only_where_a_name_comes():
+    """ "Sim" is a yes, with a Kevin Sim on file too, and "o Sim" may be him. "Pro Rui" calls no Turma Pro, and "isso,
+    Pro" may."""
+    here = [*PEOPLE, "Kevin Sim", "Turma Pro", "Escola Bom Dia", "Estúdio One"]
+    for text in ("isso, o prof. Sim", "isso, avisa Sim", "isso, quis dizer Sim", "isso, nome: Sim", "é ela, a Pro",
+                 "isso, Pro", "Pro, isso", "isso, o Bom Dia", "isso, manda para Bom Dia", "isso, One", "that one"):
+        assert pick(text, people=here) == "" and pick(text) == NEAR, text
+    for text in ("sim", "é sim", "isso, sim", "é ela, sim", "isso, prof., sim", "manda para ela sim",
+                 "bom dia, é ela", "manda para a Valquiria, sim", "manda pro Valquiria", "sim, pode mandar para ela"):
+        assert pick(text, people=here) == NEAR, text
+    for text in ("isso, Pro", "isso, a Pro"):
+        assert pick(text, "Turma Pro", people=here) == "Turma Pro", text
+
+
+@pytest.mark.parametrize("text, name", [
+    ("Otto Pessoa", "Otto Pessoa"), ("não, é o Otto Pessoa", "Otto Pessoa"), ("é o Rui", "Rui Claro"),
+    ("Rui Claro", "Rui Claro"), ("Ella Vidal", "Ella Vidal"), ("é a Ella Vidal", "Ella Vidal")])
+def test_another_word_of_the_name_says_whose_it_is(text, name):
+    assert pick(text, people=ALSO_WORDS) == name
+
+
+def test_the_little_word_of_the_one_who_was_suggested_is_theirs():
+    for text in ("é essa pessoa", "isso, o Pessoa", "é o Otto", "sim"):
+        assert pick(text, "Otto Pessoa", people=ALSO_WORDS) == "Otto Pessoa", text
+    turn = [*PEOPLE, "Segunda Turma"]                                       # an ordinal counts the suggested
+    assert pick("a segunda", "Otto Lume", "Ina Lume", people=turn) == "Ina Lume"
+
+
+@pytest.mark.parametrize("text, name", [
+    ("Turma A", "Turma A"), ("é a turma a", "Turma A"), ("Grupo Azul - Noite", "Grupo Azul - Noite"),
+    ("é o grupo azul noite", "Grupo Azul - Noite"), ("Grupo Azul Tarde", "Grupo Azul - Tarde"),
+    ("Yes Tavira", "Yes Tavira"), ("yes tavira, por favor", "Yes Tavira"), ("S. Bento", "S. Bento"),
+    ("Bom Dia Vidal", "Bom Dia Vidal"), ("a Dalva Claro", "Dalva Claro")])
+def test_a_little_word_beside_another_word_of_a_name_is_of_the_name(text, name):
+    for suggested in (NEAR, "Turma B", name):
+        assert pick(text, suggested, people=WITH_LITTLE) == name, suggested
+
+
+def test_a_mark_parts_the_little_word_from_the_name():
+    for text in ("não, é a Dalva, claro", "bom dia, Vidal", "é o Grupo Azul", "é a Turma"):
+        assert pick(text, people=WITH_LITTLE) == "", text
+    for text in ("Turma - A", "é a Turma, a", "Turma A e Turma B", "Turma B, Turma A"):
+        assert pick(text, "Turma B", people=WITH_LITTLE) == best(text, "Turma B", people=WITH_LITTLE) == "", text
+    assert pick("não, a Turma-A", people=WITH_LITTLE) == pick("Turma - A", "Turma A", people=WITH_LITTLE) == "Turma A"
+
+
+def test_two_names_that_a_little_word_tells_apart():
+    prof, sim, shop, nao = ([*PEOPLE, more] for more in ("Prof. Ina", "Otto Sim", "A Ina Modas", "Nao Tavira"))
+    for text in ("a prof Ina", "é a prof. Ina", "é a professora Ina"):
+        assert pick(text, "Ina Lume", people=prof) == "" and pick(text, "Ina Lume") == "Ina Lume", text
+    for text in ("a professora Ina Lume", "é a Ina"):
+        assert pick(text, "Ina Lume", people=prof) == "Ina Lume", text
+    for text in ("é o Otto sim", "é o Otto, sim"):
+        assert pick(text, "Otto Lume", people=sim) == "" and pick(text, "Otto Lume") == "Otto Lume", text
+    assert pick("Otto Lume, Otto Sim", "Otto Lume", people=sim) == ""
+    assert pick("é a Ina", "Ina Lume", people=shop) == "Ina Lume"           # an article stands before any name
+    for text in ("a Tavira não", "não Tavira"):                             # …and a no is a no, whoever has the name
+        assert pick(text, "Nao Tavira", people=nao) == "" == pick(text, people=nao), text
+    assert pick("é a Tavira", "Nao Tavira", people=nao) == "Nao Tavira" == pick("é a Tavira", people=nao)
+    for form in ("NFC", "NFD"):
+        inacio = [*PEOPLE, "Inácio Lume", unicodedata.normalize(form, "Prof. Inácio")]
+        assert pick("o prof Inácio", "Inácio Lume", people=inacio) == "", form
+    vidal = [*WITH_LITTLE, "Ella Vidal"]
+    assert pick("Ella Vidal", "Dalva Vidal", people=vidal) == "Ella Vidal"  # the whole name, and not her surname
+    assert pick("Dalva, claro", "Dalva Vidal", people=vidal) == ""
+
+
+@pytest.mark.parametrize("text", [
+    "isso, {}", "sim, {}", "ok {}", "desculpa, {}", "{}, pode mandar", "{}, sim", "{}, obrigado", "oi, é a {}",
+    "é a {}, bom dia", "é ela, avisa a {}", "é essa, manda para a {}", "já avisa a {}", "sim, já manda para a {}"])
+def test_who_nobody_suggested_has_to_be_introduced(text):
+    """ "Isso, Carla" may be a yes to the one suggested, said to a Carla. When she is the one, both say Carla."""
+    assert pick(text.format("Carla")) == "" and pick(text.format("Valquiria")) == NEAR
+
+
+@pytest.mark.parametrize("text", [
+    "{}", "{} mesmo", "é {}", "ops, {}", "{}, por favor", "nome: {}", "quis dizer... {}", "eu quis dizer {}",
+    "avisa {}", "isso, a {}", "sim, é a {}", "ok, manda para a {}", "tá bom, é a {}", "é essa, a {}",
+    "bom dia, manda para {}", "a {} mesmo", "é a profa. {}", "é a {}, obrigado", "a {}, a professora", "a {} é isso",
+    "a {} é a pessoa", "é a {} a professora", "é a {} a pessoa", "é {} o nome", "a {} eu errei", "a {} eu quis dizer",
+    "manda para a {} agora", "manda agora para a {}", "avisa a {} agora", "avisa agora a {}", "agora, é a {}",
+    "nome: {}, boa tarde",
+    "manda para a {} pode mandar", "eu quis dizer a {} pode mandar"])
+def test_who_is_introduced_is_who_is_chosen(text):
+    assert pick(text.format("Carla")) == "Carla Teske" and pick(text.format("Valquiria")) == NEAR
+
+
+def test_a_pronoun_is_read_as_the_name_is():
+    for text in ("ela já", "agora ela", "obrigado, ela", "ela confirma"):
+        assert pick(text) == "", text
+    for text in ("é ela pode mandar", "manda para ela agora", "essa pode mandar", "Valquiria é o nome"):
+        assert pick(text) == NEAR, text
+
+
+@pytest.mark.parametrize("text", [
+    "é a Carla, não o Runo", "não o Runo, a Carla", "não, o Runo não, a Carla", "a Carla e o Runo", "Carla ou Runo",
+    "a Carla e o Pessoa", "o Pessoa e a Carla", "é a Carla, não o Pessoa", "não o Pessoa, a Carla", "Carla, Ella",
+    "a Valquiria e o Pessoa", "a Valquiria, não a Ella", "é a Valquiria ou a Ella"])
+def test_two_people_in_one_answer_name_nobody(text):
+    assert pick(text, people=ALSO_WORDS) == ""
+
+
+def test_a_doubt_about_one_of_several_names_nobody():
+    two = {"names": ["Otto Lume", "Ina Lume"]}
+    for text in ("obrigado, Ina", "a Ina confirma", "claro, a Ina", "o Otto não"):
+        assert pick(text, *two["names"], people=ALSO_WORDS) == "", text
+    assert pick("claro, a Ina", *two["names"]) == "Ina Lume"
+    assert s.picks_nobody("claro, a Ina", two, search_name=search, **KW)    # nothing but an answer: ask again which
+
+
+def test_a_very_long_message_is_no_short_answer():
+    assert pick("é a Valquiria".ljust(4000)) == NEAR and pick("é a Valquiria".ljust(4001)) == ""
 
 
 def test_none_suggested():

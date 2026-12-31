@@ -71,7 +71,11 @@
   - `suggestion` reads the answer to "nobody has that name, did you mean X?", and takes it back to the message
     that was refused. The stored message is held again only when its text is proved to name nobody, or only the
     person who was picked; if it is not proved, the request runs again with the registered name in it, or the
-    application asks for the message. `may_propose` is asked of every call of that turn.
+    application asks for the message. `may_propose` is asked of every call of that turn. An answer that leaves a
+    doubt picks nobody (`picked`): a name inside a no ("a Ana não", and "não é a Ana" with no comma); one that is
+    called, thanked or spoken about; two people; a little word that is also in the registered name of somebody else
+    ("é essa pessoa" and an Otto Pessoa); and, of a person who was not suggested, a bare name after a yes ("isso,
+    Ana"). Neither does a message longer than `MAX_TEXT_CHARS`.
   - `nothing_held` is a yes with nothing to release, and it has three answers (`nothing_held_case`): the
     proposal they saw had expired, and the reply says so and offers to prepare it again (`ExpiredTexts`); they
     answered a question of the assistant's own, and the turn asks for one more step, once

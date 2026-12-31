@@ -818,8 +818,12 @@ you mean X?", the answer has to find the message again (`suggestion`):
 2. The next turn reads `pending_refused`, and never when your agent opened the turn, when a proposal is
    waiting for its yes, or when something else asked a question since. `picked` gives the ONE registered name the
    message says, with nothing beside it but the little words of an answer, however generous your `search_name` is:
-   "a irmã da Ana" and "a Ana já sabe" pick nobody, and neither does a number that may only count them ("1"). With
-   none, `picks_nobody` says whether to ask again (save `asked_again`); any other message is a new one, and the
+   "a irmã da Ana" and "a Ana já sabe" pick nobody, and neither does a number that may only count them ("1"). Nor does
+   an answer that leaves a doubt: a name inside a no ("a Ana não", and "não é a Ana" with no comma), one that is called
+   or spoken about ("obrigado, Ana", "a Ana confirma", and "isso, Ana" when Ana was not suggested), two people ("é a
+   Ana, não o Rui"), and a little word that is also in somebody else's registered name ("é essa pessoa" and an Otto
+   Pessoa). So give `people` EVERY name the contact may write to: one that is not there raises no doubt. With none
+   picked, `picks_nobody` says whether to ask again (save `asked_again`); any other message is a new one, and the
    record is gone.
 3. `answer(rec, who_is_who(rec, name, …), said=message, …)` gives the request to run, with the registered name
    where the first one was typed, or after the answer when none was, and what to do with the text:
