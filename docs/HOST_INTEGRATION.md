@@ -1348,11 +1348,11 @@ if kind is not None:
     booked = await ledger.book(ref, now)                      # an insert that a second one of the same key loses
     lines = await ledger.lines(since=yesterday) if booked else []
     why = why_hold_back(lines, ref, now=now, every_minutes=EVERY_MINUTES, per_hour=PER_HOUR) if booked else AGAIN
-    if not why:
-        return await tell_the_company(kind)
+    if not why and await tell_the_company(kind):              # False: the message is not there
+        return
     if booked:
         await ledger.release(ref)
-    await ledger.write(untold_ref(ref, why), now)             # counted, and told to nobody
+    await ledger.write(untold_ref(ref, why or "not_told"), now)    # counted, and told to nobody
 ```
 
 - **A stop reason of no family is an ordinary turn.** When you add a stop reason, put it in a family, or its
@@ -1361,9 +1361,12 @@ if kind is not None:
   to have it already, with a number that grows (`Line.id`). Two that see each other are then one alert, and
   not none.
 - **Hand it the day before too.** An alert of 23:50 and one of 00:05 are a quarter of an hour apart.
-- **Release what you did not send.** A line that stays booked holds the next alert back and takes one place of
-  the hour. `untold_ref` is no booking and does neither.
-- **`digest`** is of the person, never the person, with no colon in it: the key is stored.
+- **Release what you did not send**, and what did not arrive. A line that stays booked holds the next alert back
+  and takes one place of the hour. `untold_ref` is no booking and does neither.
+- **`digest`** is of the person, never the person: the key is stored. One that is empty or has a colon in it is a
+  `ValueError`, and so is a limit that is no whole number of 1 or more. Try both when you start.
+- **One time zone for all, or none.** The hour of a line that comes back from a store with a time zone cannot be
+  compared with a `now` that has none.
 - **`sends_elsewhere`** reads words, so it misses what is said in some other way, and it reads Portuguese,
   English and Spanish only. `classify` asks it only about a message that looks like a piece of work: "message
   me in private" after a "good morning" is no case.

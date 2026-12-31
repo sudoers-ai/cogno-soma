@@ -27,7 +27,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, fields
 from typing import Any, Collection, Optional
 
-from cogno_soma.dialogue._reading import Fold, required_names, single_words
+from cogno_soma.dialogue._reading import Fold, positive_int, required_names, single_words
 from cogno_soma.dialogue._reading import text as as_text
 from cogno_soma.dialogue.sent_elsewhere import sends_elsewhere
 
@@ -133,19 +133,30 @@ _HOUR = dt.timedelta(hours=1)
 @dataclass(frozen=True)
 class Line:
     """One line of the ledger, as these rules read it: its key, its number (a line booked later has a higher
-    one), when it was booked, who it is about (not in the repr) and the day it is of."""
+    one), when it was booked, who it is about (not in the repr) and the day it is of.
+
+    The number and the hour have no default: with no number no line is before another, and with no hour a line
+    holds nothing back. ``at=None`` is a line whose hour nobody knows. :func:`day_sum` reads the last two."""
 
     ref: str
-    id: int = 0
-    at: "Optional[dt.datetime]" = None
+    id: int
+    at: "Optional[dt.datetime]"
     contact: str = field(default="", repr=False)
     day: str = ""
 
 
 def case_ref(kind: str, digest: str, now: dt.datetime, every_minutes: int) -> str:
-    """The key of one alert: the kind, the digest of who it is about (never the contact, and with no
-    colon in it) and the window of ``every_minutes`` that ``now`` is in. STORED."""
-    return f"{kind}:{digest}:{int(now.timestamp()) // (every_minutes * 60)}"
+    """The key of one alert: the kind, the digest of who it is about (never the contact) and the window of
+    ``every_minutes`` that ``now`` is in. STORED.
+
+    ``ValueError`` for what would make a key that :func:`why_hold_back` does not know as an alert, or one that
+    many people share: a ``kind`` out of :data:`KINDS`, a ``digest`` that is empty or has a colon in it, and an
+    ``every_minutes`` that is no ``int`` of 1 or more. No part of the digest is in the error."""
+    if kind not in KINDS:
+        raise ValueError(f"kind: one of {', '.join(KINDS)}")
+    if not isinstance(digest, str) or not digest or ":" in digest:
+        raise ValueError("digest: the digest of a person, with no colon in it")
+    return f"{kind}:{digest}:{int(now.timestamp()) // (positive_int(every_minutes, 'every_minutes') * 60)}"
 
 
 def untold_ref(ref: str, reason: str) -> str:
@@ -171,15 +182,20 @@ def why_hold_back(lines: "Iterable[Line]", mine: str, *, now: dt.datetime, every
 
     A window has edges, and the same person at 10:59 and 11:01 is ONE alert: what counts is how long ago
     the other one was booked, on either side of ``now``, and not the window it fell in. ``per_hour`` is how
-    many alerts any hour may have, of every person and every kind together."""
+    many alerts any hour may have, of every person and every kind together. ``ValueError`` for either limit
+    that is no ``int`` of 1 or more: NaN and an infinity would hold nothing back.
+
+    The hours of ``lines`` and ``now`` have all a time zone, or none has."""
+    repeats = dt.timedelta(minutes=positive_int(every_minutes, "every_minutes"))
+    most = positive_int(per_hour, "per_hour")
     booked = [(line, line.at) for line in lines if line.at is not None and _booking(line.ref)]
     my_id = next((line.id for line, _ in booked if line.ref == mine), None)
     earlier = [(line, at) for line, at in booked
                if line.ref != mine and (my_id is None or line.id < my_id)]
-    if any(_booking(line.ref) == _booking(mine) and abs(now - at) < dt.timedelta(minutes=every_minutes)
+    if any(_booking(line.ref) == _booking(mine) and abs(now - at) < repeats
            for line, at in earlier):
         return AGAIN
-    return CAP if sum(abs(now - at) < _HOUR for _, at in earlier) >= per_hour else ""
+    return CAP if sum(abs(now - at) < _HOUR for _, at in earlier) >= most else ""
 
 
 @dataclass(frozen=True)

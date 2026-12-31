@@ -45,7 +45,8 @@
     `None`), over the host's own stop reasons (`StopFamilies`, every family required); and the rules of the
     ledger of those cases. `why_hold_back` says that an alert repeats one told less than `every_minutes` ago,
     on either side of the edge of a window, or that the hour is full (`per_hour`, with no default). The keys
-    (`case_ref`, `untold_ref`, `day_ref`) are stored, and have a digest and never a contact.
+    (`case_ref`, `untold_ref`, `day_ref`) are stored, and have a digest and never a contact. A limit that is no
+    whole number of 1 or more, and a digest that is empty or has a colon in it, are a `ValueError`.
 
 - **`cogno_soma.holds`: a held action and the words that answer it.** New sub-package, imported by
   path; nothing in the pipeline calls it.

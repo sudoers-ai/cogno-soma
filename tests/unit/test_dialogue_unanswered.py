@@ -10,7 +10,7 @@ from dataclasses import fields, replace
 import pytest
 
 from cogno_soma.dialogue import unanswered as u
-from tests.unit._dialogue import NAN, Unprintable, fold
+from tests.unit._dialogue import INF, NAN, Unprintable, fold
 
 STOPS = u.StopFamilies(nothing={"closed"}, own_answer={"own"}, mute={"mute", "both"}, refusal={"scope"},
                        gave_up={"judge"}, calls_a_person={"handoff", "both"})
@@ -132,7 +132,7 @@ def test_what_only_the_application_knows_is_asked_for():
 def test_the_text_of_a_reply_is_in_no_repr():
     end = u.TurnEnd("Ana Example owes 40", "completed", others=())
     assert "Ana" not in repr(end) and "completed" in repr(end)
-    assert "ana-example" not in repr(u.Line("day:x", contact="ana-example"))
+    assert "ana-example" not in repr(u.Line("day:x", 1, None, contact="ana-example"))
 
 
 # ── the ledger ─────────────────────────────────────────────────────────────────────────────
@@ -210,7 +210,7 @@ def test_what_is_no_booking_holds_nothing_back(line):
 
 
 @pytest.mark.parametrize("before, per_hour, expected", [
-    (9, 10, ""), (10, 10, "cap"), (25, 10, "cap"), (2, 3, ""), (3, 3, "cap"), (0, 0, "cap")])
+    (9, 10, ""), (10, 10, "cap"), (25, 10, "cap"), (2, 3, ""), (3, 3, "cap"), (0, 1, ""), (1, 1, "cap")])
 def test_the_hour_of_an_application_has_its_own_ceiling(before, per_hour, expected):
     now, edge = at(11, 30), at(10, 30)
     lines = [u.Line(ref(edge, digest=f"n{n}"), n, edge + dt.timedelta(seconds=1)) for n in range(before)]
@@ -221,9 +221,47 @@ def test_the_hour_of_an_application_has_its_own_ceiling(before, per_hour, expect
     assert why([mine, *later, *old, *untold, *lines], mine.ref, now, per_hour=per_hour) == expected
 
 
-def test_the_ceiling_has_no_default():
-    with pytest.raises(TypeError):
-        u.why_hold_back([], ref(at(10)), now=at(10), every_minutes=60)
+@pytest.mark.parametrize("left_out", ["id", "at"])
+def test_a_line_says_which_one_it_is_and_when_it_was_booked(left_out):
+    """Left out in silence, no line would be before another, and every alert would go out."""
+    given = dict(ref=ref(at(11)), id=1, at=at(11))
+    assert (u.Line(**given).contact, u.Line(**given).day) == ("", "")
+    del given[left_out]
+    with pytest.raises(TypeError, match=left_out):
+        u.Line(**given)
+
+
+def test_the_limits_have_no_default():
+    given = dict(now=at(10), every_minutes=60, per_hour=TEN)
+    assert u.why_hold_back([], ref(at(10)), **given) == ""
+    for name in given:
+        with pytest.raises(TypeError, match=name):
+            u.why_hold_back([], ref(at(10)), **{key: value for key, value in given.items() if key != name})
+
+
+@pytest.mark.parametrize("bad", [0, -1, True, 1.5, NAN, INF, "60", None], ids=repr)
+def test_a_limit_that_would_hold_nothing_back_is_refused(bad):
+    now = at(10)
+    with pytest.raises(ValueError, match="per_hour"):
+        why([], ref(now), now, per_hour=bad)
+    with pytest.raises(ValueError, match="every_minutes"):
+        why([], ref(now), now, every=bad)
+    with pytest.raises(ValueError, match="every_minutes"):
+        ref(now, every=bad)
+
+
+@pytest.mark.parametrize("digest", ["", "tel:aa11", "aa11:", None, 7, b"aa11"], ids=repr)
+def test_a_digest_that_would_make_no_key_of_an_alert_is_refused(digest):
+    """With a colon in it no line is a booking, so nothing is ever held back; empty, everybody is one person."""
+    with pytest.raises(ValueError, match="digest") as raised:
+        ref(at(10), digest=digest)
+    assert "aa11" not in str(raised.value)
+
+
+@pytest.mark.parametrize("what", ["other", "", "day", "Refused", None], ids=repr)
+def test_an_alert_is_of_one_of_the_kinds(what):
+    with pytest.raises(ValueError, match="kind"):
+        ref(at(10), what=what)
 
 
 def test_a_day_is_its_cases_told_or_not():
