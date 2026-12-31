@@ -442,6 +442,29 @@ print(rules.completed_result(items, state)[0]["value"])             # about twel
 turn, and `continuation` lets a host lift the blocks of the scope guard it knows to be wrong. Both
 can do harm when they are wired loosely: read `docs/HOST_INTEGRATION.md` §9 first.
 
+`sent_elsewhere` and `unanswered` are for a host that wants to hear about the turns that helped nobody:
+one reads whether a reply sends the person somewhere else, the other says how the turn ended and when one
+more alert is too many. The stop reasons, the names of the agents and the limits are yours.
+
+```python
+from cogno_soma.dialogue.unanswered import StopFamilies, TurnEnd, classify
+
+stops = StopFamilies(nothing={"shop_closed"}, own_answer={"opening_hours"}, mute=(), refusal={"scope_blocked"},
+                     gave_up={"judge_exhausted"}, calls_a_person={"human_handoff"})
+
+
+def how(reply, stop="completed"):
+    return classify(TurnEnd(reply, stop, others=("Juno",)), looks_like_work=True, asks_for_a_person=False,
+                    in_group=True, stops=stops, fold=fold)
+
+
+print(how("Your order leaves today."))              # None
+print(how("Please ask Juno about that."))           # deflected
+print(how("Not my subject.", "scope_blocked"))      # refused
+```
+
+`docs/HOST_INTEGRATION.md` §9.5 has the ledger.
+
 ## Token accounting
 
 Every LLM call a turn makes — NOUMENO, NER, the scope guard (and its option selector, when it

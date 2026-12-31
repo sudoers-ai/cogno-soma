@@ -5,7 +5,7 @@
 ### Added
 
 - **`cogno_soma.dialogue`: the state of a conversation, and what a turn may conclude from it.**
-  Eight modules, each imported by its path. Nothing in the pipeline calls them, and every number,
+  Ten modules, each imported by its path. Nothing in the pipeline calls them, and every number,
   sentence, role and tool name comes from the host.
   - `checklist`: what an agent still has to find out from a contact. An item is armed by the
     question in the agent's reply and closed by the contact's next message; a bare "ok", and a
@@ -37,6 +37,15 @@
     only for a turn it stamped, and never without the reason on the turn. A failure keeps the block.
     A complaint inside a quotation is not the contact's.
   - `domains`: does a tool of this turn already answer for the domain of the request?
+  - `sent_elsewhere`: does a reply send the person to a private chat, to a group or to another agent? An
+    order to the reader, or a place given as the only one, in Portuguese, English and Spanish. What already
+    happened, what is denied, what somebody else does and what is quoted send nobody. The names of the
+    agents and the community's own words for its room (`group_words`) are the host's.
+  - `unanswered`: how a turn ended when it did nothing for the person (`classify`, one of five `KINDS` or
+    `None`), over the host's own stop reasons (`StopFamilies`, every family required); and the rules of the
+    ledger of those cases. `why_hold_back` says that an alert repeats one told less than `every_minutes` ago,
+    on either side of the edge of a window, or that the hour is full (`per_hour`, with no default). The keys
+    (`case_ref`, `untold_ref`, `day_ref`) are stored, and have a digest and never a contact.
 
 - **`cogno_soma.holds`: a held action and the words that answer it.** New sub-package, imported by
   path; nothing in the pipeline calls it.

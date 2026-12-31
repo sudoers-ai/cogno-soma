@@ -190,6 +190,8 @@ line carries").
 - `cogno_soma.dialogue`
 - `cogno_soma.dialogue._reading`
 - `cogno_soma.dialogue.domains`
+- `cogno_soma.dialogue.sent_elsewhere`
+- `cogno_soma.dialogue.unanswered`
 - `cogno_soma.dialogue.visit`
 - `cogno_soma.errors`
 - `cogno_soma.holds`

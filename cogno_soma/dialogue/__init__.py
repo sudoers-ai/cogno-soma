@@ -12,6 +12,9 @@ as a parameter:
 * ``pending`` — what the scope guard is told about the previous turn.
 * ``continuation`` — which blocks of the scope guard may be lifted, and the record of each.
 * ``domains`` — whether a tool on the table already answers for the domain of a request.
+* ``sent_elsewhere`` — whether a reply sends the person to another place or to another agent.
+* ``unanswered`` — how a turn ended when it did nothing for the person, and when one more alert
+  about it is too many.
 
 None of them reads the environment, a clock or a store, except ``answer_cache`` through the store and
 the clock it is handed.

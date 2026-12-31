@@ -1157,6 +1157,8 @@ leaves for the next. The pipeline does not import them, and a host takes the one
 | `consult` | whom does this turn consult? | after NER, before the executor |
 | `satisfaction` | does this reply get the closing question? | when the reply is written |
 | `answer_cache` | did this contact ask this before, in these words? | before the turn, and after it |
+| `sent_elsewhere` | does this reply send the person somewhere else? | when the reply is written |
+| `unanswered` | did this turn do nothing for the person, and is one more alert too many? | when the turn has ended |
 
 ### 9.1 A stored answer belongs to somebody
 
@@ -1327,3 +1329,41 @@ if short.applies(role, text, runner_state):
 | `should_ask(ask_after_a_full_ledger=True)` | the turn a person took over may have left the ledger |
 | `should_ask(ask_for_an_unnamed_persona=True)` | the turns of an administrative persona may be measured |
 | `plan_consult(unknown_pii_ok=True)` | a message nobody classified reaches the second agent |
+
+### 9.5 A turn that helped nobody
+
+A turn can complete and be no answer: it refused, sent the person somewhere else, gave up, said nothing,
+or told them to find somebody of the staff. `classify` says which, or `None`, and the order of its
+questions is the rule: what was done comes first.
+
+```python
+STOPS = StopFamilies(nothing=PAUSED, own_answer=MY_TEXTS, mute=SILENT_IN_A_GROUP, refusal={"scope_blocked"},
+                     gave_up={"judge_exhausted"}, calls_a_person={"human_handoff"})   # once, when you start
+end = TurnEnd(reply.text, reply.stop_reason, did_something=reply.committed or reply.holding,
+              handed_over=bool(reply.transfers), others=names_of_the_other_agents)
+kind = classify(end, looks_like_work=asked_for_something, asks_for_a_person=reply_names_the_staff,
+                in_group=room is not None, stops=STOPS, fold=fold, group_words=("guild",))
+if kind is not None:
+    ref = case_ref(kind, digest_of(contact), now, EVERY_MINUTES)
+    booked = await ledger.book(ref, now)                      # an insert that a second one of the same key loses
+    lines = await ledger.lines(since=yesterday) if booked else []
+    why = why_hold_back(lines, ref, now=now, every_minutes=EVERY_MINUTES, per_hour=PER_HOUR) if booked else AGAIN
+    if not why:
+        return await tell_the_company(kind)
+    if booked:
+        await ledger.release(ref)
+    await ledger.write(untold_ref(ref, why), now)             # counted, and told to nobody
+```
+
+- **A stop reason of no family is an ordinary turn.** When you add a stop reason, put it in a family, or its
+  turns are never heard of.
+- **Book first, then ask.** `why_hold_back` compares your line with the ones booked before it, so the ledger has
+  to have it already, with a number that grows (`Line.id`). Two that see each other are then one alert, and
+  not none.
+- **Hand it the day before too.** An alert of 23:50 and one of 00:05 are a quarter of an hour apart.
+- **Release what you did not send.** A line that stays booked holds the next alert back and takes one place of
+  the hour. `untold_ref` is no booking and does neither.
+- **`digest`** is of the person, never the person, with no colon in it: the key is stored.
+- **`sends_elsewhere`** reads words, so it misses what is said in some other way, and it reads Portuguese,
+  English and Spanish only. `classify` asks it only about a message that looks like a piece of work: "message
+  me in private" after a "good morning" is no case.
