@@ -131,7 +131,9 @@ def test_asked_again_keeps_it_once():
     "é ele", "es ella", "esa", "ese", "it is her", "it's him", "ah, a Valquiria", "eh a Valquiria",
     "pode avisar a Valquiria", "avise a Valquiria", "envie para a Valquiria", "mande para a Valquiria",
     "boa tarde, é a Valquiria", "boa noite, é a Valquiria", "oi, é a Valquiria", "olá, é a Valquiria",
-    "o nome dele é Valquiria", "es Valquiria", "it's Valquiria", "to Valquiria", "gentileza avisar a Valquiria"])
+    "o nome dele é Valquiria", "es Valquiria", "it's Valquiria", "to Valquiria", "gentileza avisar a Valquiria",
+    "eu quis dizer a Valquiria", "desculpa, é a Valquiria", "desculpe, Valquiria", "ops, Valquiria", "opa, é ela",
+    "errei, é a Valquiria", "corrigindo: Valquiria Bragantim", "era isso, eu errei"])
 def test_the_one_who_was_suggested(text):
     assert pick(text) == NEAR
 
@@ -142,14 +144,16 @@ def test_the_one_who_was_suggested(text):
     "Valquiria amanhã às 9", "Valquiria e Carla", "2", "obrigada 🙏", "boa tarde", "a da Valquiria",
     "a irmã da Valquiria", "a Valquiria já sabe", "sim, mas muda o texto", "Valquiria Bragantim, diga que é urgente",
     "por email", "sim, a Valkiria", "Teske", "ninguém", "nunca a Valquiria", "a Valquiria jamais",
-    "é da Valquiria", "sim, da Valquiria", "do Runo", "não, das Valquirias"])
+    "é da Valquiria", "sim, da Valquiria", "do Runo", "não, das Valquirias", "eu", "eu mesma", "ops", "desculpa",
+    "errei", "desculpa, a Valquiria não", "desculpa, não", "eu aviso a Valquiria", "eu já avisei a Valquiria",
+    "errei o texto", "desculpa, a Valquiria já sabe", "opa, muda o texto"])
 def test_nobody_is_named(text):
     assert pick(text) == ""
 
 
 def test_somebody_else_is_named():
     assert pick("não, é o Runo") == pick("Prof Runo") == pick("sim, o Runo Teske") == "Runo Teske"
-    assert pick("não, Runo") == "Runo Teske"
+    assert pick("não, Runo") == pick("desculpa, eu quis dizer o Runo") == pick("ops, é o Runo") == "Runo Teske"
     assert pick("nao, e o Runo") == pick("sim, é o Runo") == pick("sim, e\u0301 o Runo") == "Runo Teske"
     for text in ("sim e o Runo", "SIM E O RUNO", "sim _e_ o Runo", "Runo e"):                # …and may be two people
         assert pick(text) == "", text
@@ -417,8 +421,9 @@ def test_what_the_turn_may_propose():
     assert not may(by_role, "Carla Teske", pupil)
     # For another recipient, the one who was picked is somebody else, though the directory was not read with them.
     alone = after(record(), "Carla Teske", others=["Runo Teske"])
+    for body in ("Envie as notas, carla.", "As notas da carla vencem hoje.", "Avise a carla hoje."):
+        assert not may(alone, "Runo Teske", body), body
     assert may(alone, "Carla Teske", "Envie as notas, carla.")
-    assert not may(alone, "Runo Teske", "Envie as notas, carla.")
     assert not may(after(record(), "Carla Teske", others=None), "Carla Teske", NEUTRAL)
     assert s.may_propose(call("post", body="Valquiria, envie as notas."), held, facts=FACTS)     # no recipient
     assert s.may_propose(call("earn", body="x"), held, facts=FACTS)

@@ -80,11 +80,12 @@ MAX_CALL_CHARS = 4000
 #: What points at the one who was suggested: "esse mesmo", "é ela", "isso aí", "that one".
 _POINTERS = frozenset(map(plain, THIS)) | frozenset("isso ele ela ese esa ella that him her".split())
 #: What may stand around a name or a pointer, folded: the words of a yes and what comes with them, a title, a
-#: greeting, a verb that sends, what introduces somebody. Not "de": "a da Ana" is a thing of Ana's.
+#: greeting, a verb that sends, what introduces somebody, and what one says of a slip ("ops", "eu quis dizer").
+#: Not "de": "a da Ana" is a thing of Ana's.
 _AROUND = _POINTERS | TITLES | frozenset(
     map(plain, AFFIRMATIVE_WORDS | YES_COMPANIONS | DIRECTIONS | SENDING_WORDS)) | frozenset(
-    "a o eh ah ai mesma pessoa nome dela dele era quis dizer envia envie mande avisa avise avisar gentileza "
-    "oi ola bom boa dia tarde noite si is es it s one the to name".split())
+    "a o eh ah ai mesma pessoa nome dela dele era quis dizer envia envie mande avisa avise avisar gentileza eu ops "
+    "opa desculpa desculpe errei corrigindo oi ola bom boa dia tarde noite si is es it s one the to name".split())
 #: With no accent it is "é", or "and": "sim e o Rui" is two people. After a no it can only be the first.
 _AND_RE = re.compile(r"(?<![^\W_])[eE](?![^\W_]|[\u0300-\u036f])")
 #: What follows one of these is a thing of somebody's: "é da Ana".
