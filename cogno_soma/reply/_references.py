@@ -10,6 +10,8 @@ says it of another day. So what goes takes along:
 * the answer to a question, and the question of an answer;
 * a yes or a no that has nothing else to say ("Sim! Custa R$ 95.", "That is right. It costs R$ 95."), with the
   sentence that said what of;
+* a few words that say only that there is a thing, or that there is not ("Temos vagas.", "We have seats."), with
+  the sentence after them that says more of the same thing ("São 7 vagas."), and with no other;
 * what a no with nothing else to say refused ("Abrimos na sexta. Não! Custa R$ 95."), when the no goes;
 * a denial that does not say of when or of what ("Não abrimos.", "There is no class."), with the sentence
   before it, with the last one that names a day, and with the one after it when that names a day. Not one
@@ -344,6 +346,15 @@ def _only_agrees(passage: str) -> bool:
             and not asks(passage) and not names_a_day(passage))
 
 
+def _says_there_is(passage: str) -> "set[str]":
+    """What a few words say only that there is, or that there is not: the "vaga" of "Temos vagas.". Empty for any other sentence."""
+    words = re.findall(r"[^\W_]+", plain(passage))
+    of = words[2:] if " ".join(words[:2]) in _AGREES_IN_TWO else words[1:] if words[:1] and words[0] in _AGREES else []
+    if not of or len(words) >= SHORT_ITEM or asks(passage) or _names_a_value(passage):
+        return set()
+    return {word.rstrip("s") for word in of if len(word) > 3 and word not in _AGREES}
+
+
 def announces(passage: str) -> bool:
     """Is ``passage`` only the short cry that goes with news: "Prontinho!", "Tudo certo.", "All done!"?
 
@@ -493,6 +504,9 @@ def with_what_goes(parts: "list[str]", gone: "list[bool]") -> "list[bool]":
     explained = {i: _next_that_says(parts, i) for i, part in enumerate(parts)
                  if _only_answers(part) and not (i and question[i - 1])}
     refused = {i: _what_was_refused(parts, i) for i in explained if _A_NO.match(plain(parts[i]))}
+    opens = {i: after for i, part in enumerate(parts) if i not in explained and (thing := _says_there_is(part))
+             and (after := _next_that_says(parts, i)) > i
+             and not thing.isdisjoint(word.rstrip("s") for word in re.findall(r"[^\W_]+", plain(parts[after])))}
 
     def takes_back(i: int) -> bool:
         """Does the passage at ``i`` take back the one said before it?"""
@@ -520,7 +534,7 @@ def with_what_goes(parts: "list[str]", gone: "list[bool]") -> "list[bool]":
         before = list(out)
         for i in range(1, len(parts)):
             out[i] = out[i] or i in needs and out[needs[i]] or out[i - 1] and question[i - 1]
-        for i, after in reversed(explained.items()):                # from the end: a row of them goes in one pass
+        for i, after in reversed([*explained.items(), *opens.items()]):        # from the end: a row of them goes in one pass
             out[i] = out[i] or out[after]
         for i, what in reversed(refused.items()):
             out[what] = out[what] or out[i]

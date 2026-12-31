@@ -136,6 +136,21 @@ class TestAYesWithNothingElseToSayGoesWithWhatItAgreedTo:
     def test_what_says_what_is_so_is_a_sentence_like_any_other(self, whole):
         assert with_what_goes([whole, "Custa 95."], [False, True]) == [False, True]
 
+    @pytest.mark.parametrize("opens,says", [
+        ("Temos vagas.", "São 7 vagas."), ("Tem vaga.", "São 7 vagas."), ("Há desconto.", "O desconto é de 15%."), ("Tem aula.", "A aula é às 19h."),
+        ("Não temos vagas.", "As vagas voltam dia 5."), ("We have seats.", "There are 7 seats."), ("Hay clases.", "La clase es a las 19h."), ("Tenemos cupos, Bia.", "Son 7 cupos.")])
+    def test_a_few_words_that_open_what_goes_go_with_it(self, opens, says):
+        assert with_what_goes([opens, says], [False, True]) == [True, True]
+        assert with_what_goes([opens, "Que bom!", says, "Traga argila."], [False, False, True, False]) == [True, False, True, False]
+        for other in ("Custa 95.", "O forno custa 95."):
+            assert with_what_goes([opens, other], [False, True]) == [False, True]
+        assert with_what_goes([opens, "Traga argila.", says], [False, False, True]) == [False, False, True]
+
+    @pytest.mark.parametrize("whole,says", [("O forno é novo.", "O forno custa 95."), ("Tem aula na sexta.", "A aula custa 95."), ("Temos vagas em turmas de dança e de argila.", "São 7 vagas."),
+                                            ("Isso inclui argila.", "Custa 95."), ("Temos aula.", "Temos 7 vagas.")])
+    def test_and_a_sentence_that_says_more_does_not(self, whole, says):
+        assert with_what_goes([whole, says], [False, True]) == [False, True]
+
     def test_one_that_says_something_is_a_sentence_like_any_other(self):
         for reply in ("Não abrimos. Custa $ 95.", "Isso inclui argila. Custa $ 95.", "Sim, na sexta! Custa $ 95.", "Sim, temos aula de argila aqui. Custa $ 95.", "Yes, at nine! It is $ 95."):
             assert run(turn(read("sexta 9:00"), reply=reply, critique="$ 95 is wrong"))[1] == (
