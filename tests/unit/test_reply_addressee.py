@@ -478,7 +478,7 @@ PLACES = [
 @pytest.mark.parametrize("name", [
     "Valquiria", "Valquiria Souza", "VALQUIRIA", "Val", "Vaquiria", "Marlene", "Marlene Dias", "Dias", "Joaquina",
     "Rosa", "Leia", "Vera", "Lance", "Mira", "Júlio", "Domingos", "Abril", "Marco", "Ana-Lu", "D'Ávila", "J. Reis",
-    "Bloco 12", "Mãe da Valquiria", "José da Silva", "Zé"])
+    "Bloco 12", "Mãe da Valquiria", "José da Silva", "Zé", "Conceiição", "Isavel", "D'Assumpção"])
 def test_no_place_hides_a_name(person, name):
     refused = "Valquiria Souza"
     proved = [place for place in PLACES if a.addressee(
@@ -489,6 +489,21 @@ def test_no_place_hides_a_name(person, name):
 @pytest.mark.parametrize("name", ["valquiria", "marlene", "val", "valkiria", "dias, marlene"])
 def test_nor_in_lower_case_when_somebody_here_has_it(name):
     assert not [place for place in PLACES if read(place.format(name)) in a.PROVED]
+
+
+@pytest.mark.parametrize("text", [
+    "{}, envie as notas.", "{} por favor envie as notas.", "Olá, {}! Envie as notas.", "Oi {} envie as notas.",
+    "Envie as notas, {}.", "As notas da {} vencem hoje.", "Recado para {}: envie as notas.", "Obrigado, {}"])
+def test_what_a_word_ends_with_does_not_make_it_a_thing(text):
+    """ "Conceiição" ends as "informação" does, and "Isavel" as "nível"."""
+    for name in ("Conceiição Conseição Asunção Assumpção Annunciação Encarnasção Ressurreição Redenção Climente "
+                 "Clemmente Valdemente Nasscimento Livrammento Sacramentto Sarmentos Felissidade Natividades Trindades "
+                 "Piiedade Izavel Marivel Anavel Clarivel Lourivel Florências Prudências Américas Mônicas Batistas "
+                 "Evangelistas").split():
+        for refused in ("Valquiria Teske", "Coordenadora"):
+            assert read(text.format(name), "Carla Teske", refused) not in a.PROVED, name
+    lower = text[:1].lower() + text[1:]
+    assert read(lower.format("conceiição"), "Carla Teske") not in a.PROVED
 
 
 @pytest.mark.parametrize("refused", ["Valquiria Teske", "Coordenadora"])
@@ -633,8 +648,13 @@ COMMON_NAMES = """
 
 def test_no_word_of_the_list_is_a_common_name():
     assert not [name for name in COMMON_NAMES if words.is_nobodys(name)]
-    assert not [name for name in ("Conceição", "Assunção", "Encarnação", "Marcão", "Clemente", "Piedade", "Trindade")
-                if words.is_nobodys(a.plain(name), name.lower())]
+    assert not [name for name in (
+        "Alli Américo Anunciação Anunciada Ascensão Assunção Bondade Calista Caridade Clemente Conceição Consolação "
+        "Dado Encarnação Esquivel Eurico Evangelista Expectação Felicidade Florência Guia Iluminada Iluminado "
+        "Inocência Isavel Liberdade Livramento Lluvia Marcão Marivel Nascimento Natividade Piedade Primitivo "
+        "Providência Prudência Purificação Redenção Ressurreição Sacramento Salvação Sarmento Soledade Tonico Trindade "
+        "Verônica Visitação Cano Canto Jardim Paes Passos Pedra Peixe Praia Temer Velho").split()
+        if words.is_nobodys(a.plain(name))]
 
 
 def test_the_lists_are_folded_and_apart():
@@ -651,12 +671,14 @@ def test_a_word_of_every_kind():
     for word in ("cartoes gerais jardins setores avisos administrativa cuentas bathroom floors couldn't abriam "
                  "aprendemos chegando buscavam disse cheers").split():
         assert words.is_nobodys(word), word
-    for word in ("lentamente arredondamento arredondamentos contratacoes inversoes lealdade lealdades dublagem "
-                 "dublagens dobravel dobraveis reversivel reversiveis ciclismo ciclismos ciclistas vivencias "
-                 "tolerancias provincias praticos praticas esportivos esportivas contratacao").split():
-        assert word not in words.ORDINARY and words.is_nobodys(word), word                    # …by how it ends
+    made = ("cancelamento marcacoes confirmavel aplicacao colocamentos indicavel divulgacoes pagamento apagaveis "
+            "recebimento vendiveis contribuicao cumprimentos disponivel")
+    for word in (made + " reunioes documentos atividade viagens niveis agencia artistas academicas esportivo").split():
+        assert words.is_nobodys(word), word
+    for word in "novamente lentamente respeitosamente impreterivelmente".split():
+        assert words.is_nobodys(word), word
+    assert "respeitosamente" not in words.ORDINARY and not words.is_nobodys("clemmente")
     assert {"assumia", "exibe", "pegam", "vendem", "trouxe", "campos", "uma"} <= words.OF_A_SENTENCE
-    assert words.is_nobodys("fruicao", "fruição") and not words.is_nobodys("fruicao") and words.is_nobodys("informacao")
 
 
 # ── the parts of a name ───────────────────────────────────────────────────────────────────────
@@ -1042,17 +1064,18 @@ ROLES = (
 
 # The things that are a surname too.
 SURNAMES = (
-    "alto azul bala bola cabo cafe campo campos carro casa casado casas chaves claro corredor cortina criado cuesta "
-    "day dever early estrada festa fonte forte gates grande grandes graves guardado hall key lata lavada leite levar "
-    "mao media mercado mesa mesas metro muro natal nona nono nova novas novo novos parada paredes partida pascoa paso "
-    "pele pessoa pia ponte pontes porta portas preta preto price puerta quadros quintas roda salas sales salgado seco "
-    "segundo segura snow som terceiro tirado transito vale vento verde vir zona")
+    "alto azul bala best bola cabo cafe campo campos cano canto carro casa casado casas chaves claro corredor cortina "
+    "criado cuesta day dever early estrada festa fonte forte gates grande grandes graves guardado guia hall jardim key "
+    "lata lavada leite levar mao media mercado mesa mesas metro muro natal nona nono nova novas novo novos paes parada "
+    "paredes partida pascoa paso passos pedra peixe pele pessoa pia ponte pontes porta portas praia preta preto price "
+    "puerta quadros quintas roda salas sales salgado seco segundo segura sharp small snow som temer terceiro tirado "
+    "transito vale velho vento verde vir waters zona")
 # The words that are a first name too.
 FIRST_NAMES = (
-    "abram abril ali alla analisa any aparecida aparecido april august bebe bienvenido cole del dessa di dias diez "
-    "domingo domingos don du edita edite evita ilma ilmo ira iria january judge julio july june junio lance lida "
-    "manda march marco may mayo mira monte nega nego nela nessa perfecto remedios su sunday tal tome trae van viva "
-    "vivi von well will")
+    "abram abril ali alla alli analisa anunciacao anunciada any aparecida aparecido april august bebe bienvenido cole "
+    "dado del dessa di dias diez domingo domingos don du edita edite evita ilma ilmo iluminada iluminado ira iria "
+    "january judge julio july june junio lance lida lluvia manda march marco may mayo mira monte nega nego nela nessa "
+    "perfecto remedios su sunday tal tome trae van visitacao viva vivi von well will")
 # …and the little words that somebody is called by.
 NAMES_TOO = SURNAMES + " " + FIRST_NAMES + " " + (
     "al an cara caro cierra con cor dada dar dez dona ela era essa esta estes lavar le les less lo meta mi nada "

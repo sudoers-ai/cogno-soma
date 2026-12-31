@@ -3,11 +3,12 @@
 "Lembrete", "Reunião", "Entregue", "Pessoal": each may open a message with its capital, and none of them is
 what a person is called. :mod:`cogno_soma.reply.addressee` reads a capital on any OTHER word as a name it does
 not know. So a word that is missing here costs one question, and a word that somebody is called by would show
-a message to the wrong person: "Leia", "Caio" and "Vera" stay out, whatever else they mean.
+a message to the wrong person: "Leia", "Caio" and "Vera" stay out, whatever else they mean. What a word ends with says
+nothing: "Conceiição" and "Isavel" are names, and end as "informação" and "nível" do.
 
 Three classes, by how much of a name a word may be:
 
-* :data:`ORDINARY`, and the endings of :func:`is_nobodys`: nobody is called by it, whatever its first letter and
+* :data:`ORDINARY`, and the long adverbs of :func:`is_nobodys`: nobody is called by it, whatever its first letter and
   wherever it stands;
 * :data:`OF_A_SENTENCE`: a verb, a little word or a thing that somebody may be called by ("Marque", "Uma",
   "Campos"). It is the word inside a sentence and where one opens and goes on; alone, or with a capital anywhere
@@ -277,12 +278,12 @@ _LITTLE = (
     "till uma un una uno us").split()
 #: The things that are a surname, or a first name now and then: "Marlene Dias".
 SURNAMES = frozenset((
-    "alto azul bala bola cabo cafe campo campos carro casa casado casas chaves claro corredor cortina criado "
-    "cuesta day dever early estrada festa fonte forte gates grande grandes graves guardado hall key lata "
-    "lavada leite levar mao media mercado mesa mesas metro muro natal nona nono nova novas novo novos parada "
-    "paredes partida pascoa paso pele pessoa pia ponte pontes porta portas preta preto price puerta quadros "
-    "quintas roda salas sales salgado seco segundo segura snow som terceiro tirado transito vale vento verde "
-    "vir zona").split())
+    "alto azul bala best bola cabo cafe campo campos cano canto carro casa casado casas chaves claro corredor "
+    "cortina criado cuesta day dever early estrada festa fonte forte gates grande grandes graves guardado guia "
+    "hall jardim key lata lavada leite levar mao media mercado mesa mesas metro muro natal nona nono nova novas "
+    "novo novos paes parada paredes partida pascoa paso passos pedra peixe pele pessoa pia ponte pontes porta "
+    "portas praia preta preto price puerta quadros quintas roda salas sales salgado seco segundo segura sharp "
+    "small snow som temer terceiro tirado transito vale velho vento verde vir waters zona").split())
 
 #: The verbs of a notice, by their roots: "aplic" and "aplique", "carreg" and "carregue" are one.
 _AR = (
@@ -344,6 +345,11 @@ _IR = (
     "dorm emit evolu exclu exib exig fing fug garant imprim inclu influ insist instru interfer invest med "
     "obstru omit part ped permit polu possu prefer preven produz proib prossegu reabr reagi reduz refer reflet "
     "repet resid result reun segu serv sorr sub substitu subtra sug suger traduz transfer transmit un vest")
+#: What is made with them: "cancelamento", "confirmação", "disponível".
+_MADE = (
+    _forms(_AR, "acao acoes amento amentos avel aveis") | _forms(_CAR, "cacao cacoes camento camentos cavel caveis")
+    | _forms(_GAR, "gacao gacoes gamento gamentos gavel gaveis") | _forms(_ER, "imento imentos ivel iveis")
+    | _forms(_IR, "icao icoes imento imentos ivel iveis"))
 #: With the endings that no name has…
 _VERBS = (
     _forms(_AR, "amos ando ar ou aram ara arao aria ava avam emos ado ada ados adas")
@@ -373,34 +379,137 @@ _IRREGULAR = (
     "vejamos vejo vemos vendo venha venham venho ver vier vieram vindo vindos vinha vinham viram virao virem "
     "visto").split()
 
+#: The abstract words of a notice that no verb of the lists makes, and the short adverbs.
+_ABSTRACT = _with_plurals(
+    "adequacao adesao admissao afirmacao aglomeracao agressao alfabetizacao amamentacao ambientacao anulacao apreensao "
+    "articulacao aspiracao atracao atuacao audicao autenticacao automacao averiguacao bonificacao cancao captacao "
+    "cessao climatizacao colecao colisao comercializacao competicao composicao compreensao concessao conducao "
+    "confeccao configuracao confissao confusao conscientizacao constatacao constituicao construcao contaminacao "
+    "contencao contestacao contracao contradicao convencao conversao conviccao convocacao cooperacao corporacao "
+    "correcao corrupcao declamacao dedetizacao deducao degustacao deliberacao delimitacao demissao demolicao "
+    "denominacao depressao desclassificacao desinfeccao designacao desobstrucao detencao dimensao discriminacao "
+    "discussao disposicao dissertacao distincao distracao diversao divisao edicao edificacao efetivacao eleicao "
+    "elevacao emissao emocao encenacao equacao erosao erupcao especializacao evacuacao evasao excecao execucao "
+    "expansao expedicao experimentacao explosao expressao extensao extincao extracao falsificacao federacao ficcao "
+    "filiacao formalizacao formatacao fracao frustracao fundamentacao fusao geracao gestacao graduacao gratificacao "
+    "habitacao homologacao hospitalizacao ilusao ilustracao imersao imigracao implementacao imunizacao inclinacao "
+    "inclusao incorporacao indenizacao indisposicao infeccao infiltracao inflacao inflamacao infracao injecao "
+    "inscricao insercao instituicao intencao interacao interdicao interrupcao intervencao intoxicacao intuicao invasao "
+    "irrigacao irritacao isencao legislacao lesao liquidacao locacao locomocao locucao mansao mediacao meditacao "
+    "mencao migracao missao mobilizacao moderacao movimentacao multiplicacao musculacao narracao nocao normalizacao "
+    "nutricao obstrucao obtencao ocasiao omissao oposicao ornamentacao paginacao pavimentacao pensao perfuracao "
+    "perseguicao personalizacao populacao porcao precaucao precipitacao precisao prescricao prevencao privatizacao "
+    "procissao profissao progressao projecao propagacao proposicao protecao provisao punicao quitacao reabilitacao "
+    "reacao readaptacao readequacao reavaliacao recessao recomposicao reconciliacao reconstrucao recreacao "
+    "redistribuicao reducao reeleicao reflexao refrigeracao regulacao regulamentacao reintegracao reivindicacao "
+    "rejeicao remissao remocao renegociacao reparticao repreensao reproducao reputacao requisicao rescisao resolucao "
+    "respiracao restituicao restricao retencao reversao revolucao rotacao sancao satisfacao saudacao sensacao "
+    "sensibilizacao significacao subdivisao submissao subtracao sucessao superacao superlotacao suposicao supressao "
+    "tensao terceirizacao titulacao tradicao traducao transacao transcricao transfusao transicao transmissao "
+    "tributacao tripulacao uniao urbanizacao vazao vedacao vegetacao ventilacao visao vocacao abastecimento "
+    "acampamento aditamento agrupamento alinhamento alojamento alongamento andamento apartamento aperfeicoamento "
+    "aquecimento argumento arredondamento aumento bombeamento cabeamento cimento comprometimento comprimento "
+    "consentimento credenciamento crescimento cruzamento departamento depoimento descumprimento desdobramento "
+    "desligamento deslizamento desmembramento documento elemento emagrecimento empreendimento engajamento "
+    "entretenimento entupimento envelhecimento envolvimento escoamento experimento ferimento fomento fracionamento "
+    "fragmento impedimento incremento instrumento internamento juramento loteamento mantimento mapeamento medicamento "
+    "merecimento momento monumento movimento nivelamento parlamento pavimento policiamento posicionamento "
+    "pronunciamento provimento reflorestamento regimento regulamento requerimento ressarcimento restabelecimento "
+    "revestimento saneamento segmento sentimento suplemento suprimento surgimento tombamento tormento zoneamento "
+    "adversidade afinidade agilidade amabilidade amizade ansiedade antiguidade assiduidade atividade atualidade "
+    "autenticidade autoridade brevidade calamidade capacidade casualidade celebridade coletividade comodidade "
+    "complexidade comunidade conectividade conformidade contabilidade continuidade cordialidade criatividade "
+    "curiosidade densidade desigualdade dificuldade dignidade disponibilidade diversidade durabilidade efetividade "
+    "eletricidade elegibilidade enfermidade entidade equidade especialidade espontaneidade estabilidade eternidade "
+    "eventualidade exclusividade extremidade facilidade faculdade familiaridade fatalidade fertilidade festividade "
+    "fidelidade finalidade flexibilidade formalidade fraternidade funcionalidade generosidade gravidade habilidade "
+    "honestidade hospitalidade hostilidade humanidade humildade identidade igualdade imunidade impossibilidade "
+    "incapacidade individualidade inferioridade infinidade ingenuidade instabilidade integridade intensidade "
+    "intimidade irmandade irregularidade lealdade legalidade legitimidade localidade longevidade luminosidade "
+    "maioridade maldade maternidade maturidade mensalidade mobilidade modalidade modernidade moralidade mortalidade "
+    "mocidade municipalidade nacionalidade naturalidade necessidade normalidade obesidade objetividade obrigatoriedade "
+    "oportunidade originalidade paternidade particularidade penalidade periodicidade personalidade pontualidade "
+    "popularidade possibilidade potencialidade praticidade privacidade prioridade probabilidade produtividade "
+    "profundidade propriedade prosperidade proximidade publicidade qualidade quantidade raridade realidade "
+    "reciprocidade regularidade rentabilidade responsabilidade rivalidade seguridade sensibilidade serenidade "
+    "seriedade severidade simplicidade sinceridade singularidade sociedade solidariedade superioridade "
+    "sustentabilidade tempestade titularidade totalidade tranquilidade umidade unanimidade unidade uniformidade "
+    "universidade utilidade validade vaidade variedade velocidade verdade versatilidade viabilidade visibilidade "
+    "vitalidade vontade vulnerabilidade abordagem aparelhagem aprendizagem arbitragem armazenagem barragem blindagem "
+    "bobagem calibragem carruagem colagem contagem coragem cronometragem decolagem desvantagem dosagem drenagem "
+    "dublagem embalagem embreagem enfermagem engrenagem estiagem ferragem filmagem folhagem garagem homenagem imagem "
+    "jardinagem lavagem linguagem listagem maquiagem marcenagem massagem mensagem metragem modelagem montagem paisagem "
+    "passagem pastagem percentagem personagem pesagem porcentagem postagem quilometragem raspagem regulagem reportagem "
+    "sabotagem secagem soldagem sondagem tatuagem tiragem triagem usinagem vantagem viagem voltagem acessivel "
+    "agradavel automovel compativel compreensivel confortavel contabeis contabil desagradavel desconfortavel elegivel "
+    "flexivel horrivel ilegivel imovel impossivel imprescindivel imperdivel impecavel improvavel inadiavel inaceitavel "
+    "inacreditavel incansavel incompativel incrivel indispensavel indisponivel inesquecivel inevitavel inflamavel "
+    "inflexivel insuportavel insubstituivel intransferivel invisivel irresponsavel legivel memoravel nivel perecivel "
+    "possivel potavel previsivel provavel razoavel reajustavel reversivel saudavel sensivel suscetivel terrivel viavel "
+    "visivel vulneravel abundancia adolescencia advertencia agencia aparencia carencia ciencia circunstancia coerencia "
+    "coincidencia competencia concorrencia concordancia consciencia consequencia consistencia convivencia decorrencia "
+    "deficiencia dependencia desistencia diferenca diligencia discordancia distancia divergencia docencia eficiencia "
+    "elegancia equivalencia essencia estancia evidencia excelencia exigencia existencia falencia importancia "
+    "incidencia independencia infancia instancia insistencia insuficiencia inteligencia interferencia intolerancia "
+    "jurisprudencia negligencia obediencia permanencia persistencia potencia preferencia presidencia procedencia "
+    "regencia relevancia resistencia substancia tendencia tolerancia transparencia turbulencia vigencia violencia "
+    "abismo alcoolismo analfabetismo ativismo atletismo automobilismo batismo catolicismo ciclismo empreendedorismo "
+    "escotismo jornalismo mecanismo metabolismo organismo otimismo pessimismo racismo sismo tabagismo traumatismo "
+    "turismo urbanismo vandalismo analista artista ativista atacadista balconista baterista cambista capista ciclista "
+    "cientista colunista contista cronista desenhista diarista economista esportista esteticista estilista florista "
+    "frentista futebolista guitarrista humorista jornalista jurista lojista manobrista maquinista massagista "
+    "motociclista nutricionista organista palestrista paisagista pianista plantonista projetista protagonista "
+    "radialista roteirista skatista socorrista taxista telefonista tenista turista velocista violinista violonista "
+    "vista provincia"
+) | _forms(
+    "academic acustic aerobic alergic alfabetic analitic aromatic artistic atletic autentic basic biologic burocratic "
+    "cardiac catolic ceramic cientific cirurgic civic classic climatic clinic comic cosmetic cronic critic cronologic "
+    "democratic demografic diabetic diagnostic didatic dietetic domestic dramatic drastic ecologic economic elastic "
+    "eletric eletronic energetic epidemic especific esporadic estatic estatistic estetic estrategic etic etnic exotic "
+    "farmaceutic fisic fotografic genetic generic geografic geometric gramatic grafic hidraulic historic holistic "
+    "identic informatic ironic juridic linguistic logic logistic ludic magic magnetic mecanic medic metalic metodic "
+    "metodologic metric mitic nautic neurologic numeric odontologic oftalmologic olimpic optic organic ortografic "
+    "ortopedic otic panic panoramic patriotic pediatric periodic periferic plastic poetic polemic politic pratic "
+    "problematic psicologic psiquiatric quimic robotic romantic rustic simbolic simpatic sintetic sistematic tatic "
+    "tecnic tecnologic telefonic tematic teoric terapeutic termic tipic topic toxic trafic tragic turistic urologic "
+    "afetiv afirmativ alternativ aperitiv aplicativ associativ ativ atrativ avaliativ comemorativ comparativ "
+    "competitiv conclusiv consecutiv construtiv consultiv cooperativ corretiv corrosiv criativ cultiv cumulativ "
+    "curativ decisiv decorativ deliberativ demonstrativ descritiv digestiv dispositiv distintiv educativ efetiv eletiv "
+    "esportiv estimativ evasiv excessiv exclusiv executiv expansiv expectativ explicativ explosiv expressiv extensiv "
+    "festiv figurativ formativ imperativ impulsiv inativ incentiv inclusiv indicativ informativ iniciativ inofensiv "
+    "instrutiv intensiv interativ investigativ judicativ justificativ legislativ lucrativ motiv narrativ nativ negativ "
+    "nociv normativ nutritiv objetiv ofensiv operativ ostensiv paliativ participativ passiv perspectiv positiv "
+    "preparativ prerrogativ preventiv produtiv progressiv proibitiv qualitativ quantitativ reativ recreativ reflexiv "
+    "relativ remissiv repetitiv representativ respectiv restritiv retroativ rotativ seletiv significativ subjetiv "
+    "sucessiv sugestiv suspensiv tentativ", "o a os as") | frozenset((
+    "altamente anualmente bravamente brevemente calmamente cegamente claramente docemente duramente exatamente "
+    "facilmente fatalmente fielmente firmemente fortemente friamente gravemente igualmente juntamente justamente "
+    "lealmente legalmente lentamente levemente livremente localmente meramente moralmente mutuamente novamente "
+    "plenamente puramente raramente seriamente suavemente totalmente unicamente usualmente vagamente vitalmente "
+    "vocalmente").split())
+
 #: Words that are a first name too: "em março" is a month, and "Marco" somebody; "nessa semana" is this week,
 #: and "Nessa" is Vanessa. In lower case each may be one too, where the text writes with no capitals.
 NAMES_TOO = frozenset((
-    "abram abril ali alla analisa any aparecida aparecido april august bebe bienvenido cole del dessa di dias "
-    "diez domingo domingos don du edita edite evita ilma ilmo ira iria january judge julio july june junio "
-    "lance lida manda march marco may mayo mira monte nega nego nela nessa perfecto remedios su sunday tal "
-    "tome trae van viva vivi von well will").split())
+    "abram abril ali alla alli analisa anunciacao anunciada any aparecida aparecido april august bebe bienvenido "
+    "cole dado del dessa di dias diez domingo domingos don du edita edite evita ilma ilmo iluminada iluminado "
+    "ira iria january judge julio july june junio lance lida lluvia manda march marco may mayo mira monte nega "
+    "nego nela nessa perfecto remedios su sunday tal tome trae van visitacao viva vivi von well will").split())
 
 #: The words nobody is called by, whatever their first letter. The titles and the particles are in NOT_A_NAME.
 ORDINARY = (NOT_A_NAME | GREETS_ON | ROLES | _EVERYBODY | _COURTESY).union(
-    CALLS, LETTERED, _ANNOUNCES, _ASKS, _SAYS, _VERBS, _THINGS, _HOW, _IN_ENGLISH) - NAMES_TOO.union(_LITTLE, SURNAMES)
+    CALLS, LETTERED, _ANNOUNCES, _ASKS, _SAYS, _VERBS, _MADE, _ABSTRACT, _THINGS, _HOW,
+    _IN_ENGLISH) - NAMES_TOO.union(_LITTLE, SURNAMES)
 
 #: The words of a sentence. Of a verb nobody reads every form, and "Marque" is somebody too: so none of them is
 #: read as the word where a name would stand.
 OF_A_SENTENCE = _VERBS_TOO.union(_LITTLE, SURNAMES, _IRREGULAR) - NAMES_TOO - ORDINARY
 
-#: What only a thing, a quality or an adverb ends with, and the names that end so too. "-cao" needs a long word,
-#: or its cedilla: "Marcão" is somebody.
-_ENDS_A_THING_RE = re.compile(
-    r"\w{2,}(?:mente|mentos?|[cs]oes|dades?|age(?:m|ns)|[ai]ve(?:l|is)|ismos?|istas|[aei]ncias|\wic[oa]s|\wiv[oa]s)"
-    r"|\w{6,}cao")
-_NAMES_THAT_END_SO = frozenset((
-    "anunciacao assuncao bondade caridade clemente conceicao consolacao encarnacao esquivel felicidade liberdade "
-    "livramento nascimento natividade piedade purificacao sacramento salvacao sarmento soledade trindade "
-    "visitacao").split())
+#: The adverbs are too many to list, and no name ends so after six letters. The short ones are listed: "Clemente" is
+#: somebody, and so may be who writes it wrong.
+_ADVERB_RE = re.compile(r"\w{6,}mente")
 
 
-def is_nobodys(low: str, typed: str = "") -> bool:
-    """Is the word nobody's name, wherever it stands? ``low`` is folded, and ``typed`` has its accents."""
-    return low in ORDINARY or low not in _NAMES_THAT_END_SO and (
-        typed.endswith("ção") or _ENDS_A_THING_RE.fullmatch(low) is not None)
+def is_nobodys(low: str) -> bool:
+    """Is the word nobody's name, wherever it stands? ``low`` is folded."""
+    return low in ORDINARY or _ADVERB_RE.fullmatch(low) is not None

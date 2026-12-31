@@ -330,7 +330,7 @@ def _is_number(word: str) -> bool:
 
 
 def _is_nobodys(word: "_Word") -> bool:
-    return is_nobodys(word.low, word.typed)
+    return is_nobodys(word.low)
 
 
 def _is_a_word(low: str) -> bool:
@@ -366,7 +366,7 @@ def _phrases(text: str, who: WhoIsWho) -> "list[list[_Word]]":
         if before and gap == "." and not (_ADDRESS_RE.match(text, m.start()) or before.low + low in _SHORT_FORMS
                                           or before.low[-1].isdigit() and _ITEM_RE.match(text, m.start())):
             gap = ". "                                                            # "segue a nota.Bento, envie"
-        if before and gap == "'" and not is_nobodys(low, raw.lower()):            # "O'Neil", and no "copo d'água"
+        if before and gap == "'" and not is_nobodys(low):                         # "O'Neil", and no "copo d'água"
             phrases[-1][-1] = before._replace(two=_AS_NO_WORD)
         elif before and gap[:1] == ".":
             if before.low in _SHORTENED or before.low in ("ilmo", "ilma") and low in _BEFORE_A_NAME:  # "Ilma. Sra. Ana"
