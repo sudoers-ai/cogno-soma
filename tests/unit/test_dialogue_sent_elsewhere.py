@@ -120,6 +120,18 @@ def test_the_word_a_community_has_for_its_room_is_its_own():
     assert sends("Ask in the blue-owl group.", group_words=("blue", "owl")) is True
 
 
+@pytest.mark.parametrize("reply, word", [
+    ("Poste no grupo de leitura.", "leitura"), ("Publica eso en el grupo de lectura.", "lectura"),
+    ("Mande a foto no nosso grupo de costura!", "Costura")])
+def test_the_word_of_a_room_is_read_after_group_too(reply, word):
+    """Without it «grupo de …» may be of a computer, and is not read as a room."""
+    assert (sends(reply), sends(reply, group_words=(word,)), sends(reply, group_words=("gambit",))) == (
+        False, True, False)
+    # the whole word, and no other after it
+    assert sends("Envie o sinal ao grupo de leituras.", group_words=("leitura",)) is False
+    assert sends("Adicione a conta no grupo de administradores.", group_words=(word,)) is False
+
+
 def test_a_community_takes_the_word_of_no_other_with_it():
     assert sends("Post it in the gambit group.", group_words=("gambit",)) is True
     assert sends("Post it in the gambit group.") is False

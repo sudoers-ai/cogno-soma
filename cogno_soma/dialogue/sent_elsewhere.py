@@ -100,10 +100,10 @@ _PRIVATE = (r"(?:al|ao|by|em|en|in|no|num|on|para o|pelo|por|pra o|pro|through|v
             r"|(?:chat|conversa|mensagem|mensaje|message|msg) (?:diret[ao]|direct[ao]|particular|privad[ao])"
             r"|(?:direct|private) (?:chat|messages?|msg)|privately")
 #: The group people write in. «O grupo docker», «o grupo de administradores» and "the process group"
-#: are of a computer. ``%s`` is where the community's own words go.
+#: are of a computer. The community's own words go in the two ``%s``: after «grupo de», and before "group".
 _GROUP = (r"(?:al|ao|en|no|num|para el|para o|pelo|por|pra o|pro)"
           r"(?: (?:el|mesmo|nosso|nuestro|proprio|seu|su|teu|tu))? grup(?:ao|o)"
-          r"(?! (?:docker|root|sudo|wheel|de (?!alun|aviso|duvida|entrada|estudo|la |su |telegram|tu |whats|zap)))"
+          r"(?! (?:docker|root|sudo|wheel|de (?!alun|aviso|duvida|entrada|estudo|la |su |telegram|tu |whats|zap%s)))"
           r"|(?:at|in|on|to) (?:our|the|your)"
           r"(?: (?:class|course|main|study|students?|telegram|whatsapp%s)){0,2} group")
 #: «use o privado»: the place is what is used.
@@ -130,8 +130,9 @@ _CLAUSE = re.compile(r"[,:()\u2013\u2014]|\s-\s")
 @lru_cache(maxsize=64)
 def _place(group_words: "frozenset[str]") -> "re.Pattern[str]":
     """Where a person can be sent, with the words this community has for its room."""
-    own = "".join(f"|{re.escape(word)}" for word in sorted(group_words))
-    return re.compile(rf"\b(?:{_PRIVATE}|{_GROUP % own})\b")
+    own = [re.escape(word) for word in sorted(group_words)]
+    after, before = "".join(rf"|{word}\b" for word in own), "".join(f"|{word}" for word in own)
+    return re.compile(rf"\b(?:{_PRIVATE}|{_GROUP % (after, before)})\b")
 
 
 class _Sentence:
@@ -239,8 +240,9 @@ def sends_elsewhere(text: Any, others: "Iterable[str]", *, fold: Fold,
     """Does this reply of OURS send the person to a private chat, to a group, or to one of ``others``,
     the names of the other agents? See the module.
 
-    ``group_words`` are the words a community puts before "group" in English ("in the guild group"),
-    beside the ones everybody uses. One word each, or a ``ValueError``.
+    ``group_words`` are the words a community has for its room, beside the ones everybody uses: "in the
+    guild group", «no grupo de leitura», «en el grupo de lectura». One word each, or a ``ValueError``.
+    «No grupo da guilda» and «en el grupo del coro» are read without them.
 
     **Both are asked for**, because without them the rule answers "no" to a reply that is a "yes", and
     says so to nobody. An empty collection is an answer: there is no other agent, or no word of its own.

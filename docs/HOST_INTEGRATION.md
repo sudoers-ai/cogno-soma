@@ -1367,6 +1367,9 @@ if kind is not None:
   `ValueError`, and so is a limit that is no whole number of 1 or more. Try both when you start.
 - **One time zone for all, or none.** The hour of a line that comes back from a store with a time zone cannot be
   compared with a `now` that has none.
+- **`group_words`** are what your people call their room: `("guild", "leitura")` for "in the guild group" and «no
+  grupo de leitura». One word each, a constant of yours: a word that could never match is a `ValueError` on every
+  turn, so try it when you start. `()` says that the room has no word of its own.
 - **`sends_elsewhere`** reads words, so it misses what is said in some other way, and it reads Portuguese,
   English and Spanish only. `classify` asks it only about a message that looks like a piece of work: "message
   me in private" after a "good morning" is no case.
