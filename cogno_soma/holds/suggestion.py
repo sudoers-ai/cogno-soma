@@ -238,7 +238,8 @@ def _named(raw: str, typed: "list[tuple[str, int, int]]", names: "list[str]", pe
                                                 search_name=search_name)[0] == FOUND for word, s, e in said)
 
     for run in (said, bare):                        # whole first: a word of an answer may be one of the name
-        query = raw[run[0][1]:run[-1][2]]
+        start, end = run[0][1], run[-1][2]
+        query = raw[start:end + (raw[end:end + 1] == ")" and "(" in raw[start:end])]        # "Ana Lima (Math)"
         found, near = found_by_name(query, [(n, n) for n in names], query=query, search_name=search_name)
         of_all, name = found_by_name(query, [(n, n) for n in people], query=query, search_name=search_name)
         if found != NOT_FOUND:

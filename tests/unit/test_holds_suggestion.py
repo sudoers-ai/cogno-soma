@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from difflib import SequenceMatcher
 from types import SimpleNamespace
 
@@ -201,6 +202,19 @@ def test_a_word_of_the_name_is_read_as_the_search_reads_it():
                                         ("Otto dos Reis", "sim, dos Reis"), ("Maria das Dores", "a das Dores")])
 def test_what_is_of_somebodys_names_nobody_though_the_name_has_the_little_word(name, text):
     assert pick(text, name, people=[name]) == "" and pick(f"é {name}", name, people=[name]) == name
+
+
+def test_a_name_with_a_parenthesis_is_read_as_it_is_registered():
+    def with_none(query, entries, *, said=""):
+        """A search that reads no parenthesis, and one with no end is none."""
+        return search(re.sub(r"[(][^()]*[)]", "", query), [(i, label.partition(" (")[0]) for i, label in entries])
+
+    name = "Otto Lume (Math)"
+    ask = dict(people=[name, "Ina Lume"], search_name=with_none, **KW)
+    for text in (name, f"é o {name}", f"não, é o {name}.", f"({name})", "sim, o Otto Lume", "Otto"):
+        assert s.picked(text, {"names": [NEAR]}, **ask) == s.picked(text, {"names": []}, **ask) == name, text
+    for text in (f"{name}?", f"{name} e Ina", f"avisa o {name} que mudou"):
+        assert s.picked(text, {"names": [NEAR]}, **ask) == "", text
 
 
 def test_a_number_alone_is_the_one_of_a_name_or_counts_the_suggested():
