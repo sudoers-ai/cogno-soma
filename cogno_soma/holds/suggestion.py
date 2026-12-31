@@ -24,7 +24,11 @@ message to somebody they did not choose. What leaves one:
   "isso, X" and "oi, é a X";
 * a little word of the answer that is also in the registered name of somebody else: "claro" and a Rui Claro, "é
   essa pessoa" and an Otto Pessoa;
-* two people, though one of them is refused: "é a X, não o Y".
+* a name nobody suggested that may be the suggested one's, said another way: "a Val", of a Valquiria, with a Val Ramos
+  on file, and "o Luiz", of a Luis. After a no, or with one more word of it, it is not: "não, é a Val", "a Val Ramos".
+  But "não, é o Luiz" may only spell again the "Luiz Prado" they typed first;
+* somebody nobody suggested who is there to do it, or who is somebody's: "para a X avisar", "a secretária dela";
+* two people, though one of them is refused: "é a X, não o Y", "não, ela e a X".
 
 **Then :func:`answer` says what becomes of the refused message.** Its text was written for the name that
 nobody has, and may say so:
@@ -62,8 +66,8 @@ from cogno_soma.holds.decision import (NEGATION_ADVERBS, WHOLE_YES_PHRASES, is_b
                                        is_whole_message)
 from cogno_soma.holds.facts import FOUND, NOT_FOUND, CallFacts, SearchName
 from cogno_soma.reply._name_words import TITLES
-from cogno_soma.reply._notice_words import NAMES_TOO, is_nobodys
-from cogno_soma.reply.addressee import ANOTHER, PROVED, WhoIsWho, addressee_of
+from cogno_soma.reply._notice_words import NAMES_TOO, PARTICLES, is_nobodys
+from cogno_soma.reply.addressee import ANOTHER, PROVED, WhoIsWho, _is_like, addressee_of
 
 __all__ = ["ANSWER_KEY", "ASKED_KEY", "Answer", "HELD_AGAIN", "MAX_CALL_CHARS", "MAX_TEXT_CHARS",
            "MAX_TURNS", "NOT_SURE", "OTHER", "OUTCOMES", "STATE_KEY", "TRACE_KEY", "WRITTEN_AGAIN", "answer",
@@ -160,8 +164,13 @@ _SAID_RE = re.compile(r"""
      .*\b(?:is|the|tell|(?:to|meant|name)(?:\ ,)?)\ X          # "é, X" is a yes, and "quis dizer... X" is X
   | ^(?:no\ ,\ )?(?:slip\ (?:,\ )?)*X$
     """, re.VERBOSE)
-#: With no accent it is "é", or "and": "sim e o Rui" is two people. After a no it can only be the first.
+#: With no accent it is "é", or "and": "sim e o Rui" is two people. After a no it can only be the first, "não, e o Rui",
+#: unless somebody is there before it: "não, ela e o Rui". "O nome dela e Ana" has nobody there.
 _AND_RE = re.compile(r"(?<![^\W_])[eE](?![^\W_]|[\u0300-\u036f])")
+_SOMEBODY = frozenset(word for word, part in _PART.items() if part in ("she", "this", "title", "me")) | {"pessoa"}
+#: Right after a name, these make it no answer to "whom is it for?": what somebody would do ("para a Ana avisar"), and
+#: whose they are ("a secretária dela").
+_NOT_FOR_THEM = frozenset("avisar mandar enviar confirmar aceitar dela dele".split())
 #: What follows one of these is a thing of somebody's: "é da Ana".
 _OF = frozenset("da do das dos".split())
 #: The no that a name may come after: "não, é o Rui". "Nunca o Rui" names nobody.
@@ -260,20 +269,24 @@ def asked_again(rec: "Optional[Mapping[str, Any]]") -> "Optional[dict[str, Any]]
 # ── whom the message names ────────────────────────────────────────────────────────────────────
 
 def picked(text: Any, rec: "Optional[Mapping[str, Any]]", *, people: "Optional[Iterable[str]]",
-           words: ChoiceWords, max_names: int, search_name: "Optional[SearchName]" = None) -> str:
+           words: ChoiceWords, max_names: int, search_name: "Optional[SearchName]" = None,
+           alike: "Optional[Callable[[str, str], bool]]" = None) -> str:
     """The registered name of the ONE person this message answers the refusal with, or ``""``. Never raises.
 
     ``people`` are the registered names the contact may write to, and ``None`` when nobody could read them:
     then only the suggested ones count. ``search_name`` has to answer as your SEND does: a near miss is not
     found. A number alone may be the one of a name ("o 28"), but not where it may be counting the suggested ones:
-    "1" is no "Room 1" that nobody spoke of.
+    "1" is no "Room 1" that nobody spoke of. ``alike(a, b)`` says that two words, folded, may be one name misspelt, as
+    for :func:`who_is_who`: "o Luiz" may be the Luis Prado you suggested, with a Luiz Moreira on file. With none, only a
+    piece of a name is seen, "Val" of "Valquiria".
 
     An answer that leaves a doubt names nobody (the docstring of this module), and neither does one longer than
     :data:`MAX_TEXT_CHARS`. What this cannot see: a little word that is the name of somebody who is NOT in ``people``
     ("é a Ella" is "it is her" then). "Sim, é o Rui", of a Rui nobody suggested, is that Rui: who is introduced is
     who is chosen. An answer that is a registered name, word for word, is that person: "Kevin Sim". A title alone is
     nobody's name: "isso, a professora" is a yes. After the no of Spanish and of English a name is not read: "no, es
-    Rui" names nobody."""
+    Rui" names nobody. And a nickname that ``alike`` does not know, and that is neither the start of the name nor four
+    letters of its end: "a Bia" is the Bia on file, though you suggested a Beatriz."""
     try:
         raw = unicodedata.normalize("NFC", str(text or ""))                             # "não" with its accent apart
         if not rec or len(raw) > MAX_TEXT_CHARS:
@@ -295,7 +308,10 @@ def picked(text: Any, rec: "Optional[Mapping[str, Any]]", *, people: "Optional[I
         if not name or _names_another(typed, name, on_file, words.ordinals):
             return ""
         said = _parts(typed, on_file[name].pairs)
-        return "" if _DOUBT_RE.search(said) or name not in names and not _SAID_RE.search(said) else name
+        if _DOUBT_RE.search(said) or name not in names and not (
+                _SAID_RE.search(said) and _is_somebody_else(typed, name, rec, on_file, alike)):
+            return ""
+        return name
     except Exception:      # noqa: BLE001 — an answer nobody can read names nobody
         return ""
 
@@ -346,16 +362,21 @@ def _on_file(name: str) -> _Name:
     return _Name([one.word for one in words], pairs | {(one, False, other) for one, _, other in pairs})
 
 
+def _of_the_name(typed: "Sequence[_Word]", i: int, own: "set[_Pair]") -> bool:
+    """Is ``typed[i]`` of the name whose pairs are ``own``? A little word is when it stands beside another word of it."""
+    part = _PART.get(typed[i].word)
+    return part is None or part != "no" and bool(_pairs(typed[max(i - 1, 0):i + 2]) & own)
+
+
 def _parts(typed: "Sequence[_Word]", own: "set[_Pair]") -> str:
     """The part each word plays in the answer (:data:`_PART`), with X for the name whose pairs are ``own``, and a
-    comma where a mark parts two of them. A little word is of the name when it stands beside another word of it."""
+    comma where a mark parts two of them."""
     parts: "list[str]" = []
     while typed and typed[-1].word in _PLEASE:                                                # "X, por favor" is X
         typed = typed[:-1]
     for i, one in enumerate(typed):
         part = _PART.get(one.word, "X")
-        if part != "no" and (_pairs(typed[max(i - 1, 0):i + 2]) & own
-                             or parts[-1:] == ["X"] and one.word in ("mesmo", "mesma")):
+        if _of_the_name(typed, i, own) or parts[-1:] == ["X"] and one.word in ("mesmo", "mesma"):
             part = "X"
         parts += [","] * one.apart + [part]
     if "X" not in parts:                                                                     # it only points: "é ela"
@@ -391,6 +412,41 @@ def _names_another(typed: "Sequence[_Word]", name: str, on_file: "Mapping[str, _
     return any(may_be.intersection(theirs.words)
                or theirs.pairs & (beside if named.issubset(theirs.words) else after)
                for one, theirs in on_file.items() if one != name)
+
+
+def _is_somebody_else(typed: "Sequence[_Word]", name: str, rec: "Mapping[str, Any]", on_file: "Mapping[str, _Name]",
+                      alike: "Optional[Callable[[str, str], bool]]") -> bool:
+    """Is ``name``, that nobody suggested, plainly none of the ones ``rec`` says were, and whom the message is for? "A
+    Val" may be the Valquiria who was suggested, and a Val Ramos on file; "a Val Ramos" is the second. A no says that the
+    suggested one is not meant, unless what follows is what they had typed first."""
+    said = {i for i in range(len(typed)) if _of_the_name(typed, i, on_file[name].pairs)}
+    for i, one in enumerate(typed):
+        if one.word in _NOT_FOR_THEM and not one.apart and i not in said:
+            if next((j for j in reversed(range(i)) if j in said or _PART.get(typed[j].word) not in ("yes", "now")),
+                    None) in said:
+                return False
+    words, first = {typed[i].word for i in said}, rec["text"][slice(*rec["span"])] if rec.get("span") else ""
+    if typed[0].word == _NO and not words.issubset(_words_of(first)):
+        return True
+    return not any(all(_may_say(word, on_file[near].words, alike) for word in words) for near in rec["names"])
+
+
+def _may_say(word: str, words: "Sequence[str]", alike: "Optional[Callable[[str, str], bool]]") -> bool:
+    """May ``word`` be one of ``words``, the ones of a name, said another way: "Val" of "Valquiria", or "Valquiria" of
+    "Val"? A number is only itself."""
+    same = alike or (lambda one, other: False)
+    return word in words or not word.isdecimal() and any(
+        _is_like(word, own, same) or _is_like(own, word, same)
+        for own in words if own not in _PART and own not in PARTICLES and not own.isdecimal())
+
+
+def _may_be_and(raw: str, typed: "Sequence[_Word]", own: "set[_Pair]") -> bool:
+    """May an "e" of the answer be "and", and the answer two people (:data:`_AND_RE`)?"""
+    ands = [i for i, one in enumerate(typed) if _AND_RE.match(raw, one.start)]
+    if typed[0].word != _NO:
+        return bool(ands)
+    somebody = next((i for i, one in enumerate(typed) if i and (one.word in _SOMEBODY or one.word not in _PART)), None)
+    return somebody is not None and any(i > somebody and not _of_the_name(typed, i, own) for i in ands)
 
 
 def _named(raw: str, typed: "list[_Word]", names: "list[str]", people: "list[str]",
@@ -438,7 +494,7 @@ def _named(raw: str, typed: "list[_Word]", names: "list[str]", people: "list[str
             # "Não, a X" says no to X; and a name that is somebody else's, exactly, is not the suggested one.
             if near and not denied and not (of_all == FOUND and name != near) and says_only(near):
                 return near
-        elif name and (denied or not _AND_RE.search(raw)) and says_only(name):
+        elif name and not _may_be_and(raw, typed, on_file[name].pairs) and says_only(name):
             return name
     return ""
 
