@@ -251,6 +251,23 @@ class TestWithNoCritiqueTheContactNeverWinsOverARead:
         assert run(turn(read('{"pix": "+35111970001111"}'), reply=reply, critique=""))[0] is False
         assert run(turn(read('{"pix": "970001111"}'), reply=reply, critique=""))[1] == f"Oi! Traga argila.\n\n{READS}"
 
+    @pytest.mark.parametrize("claim,cited", [
+        ("A mensalidade é $ 1.200 {}.", "$ 1.200"), ("Pague até 20/09 {}.", "20/09"), ("A aula é dia 20 {}.", "dia 20"), ("Restam 7 {}.", "7 vagas"), ("Restam 7 {}.", "7"),
+        ("The fee is $ 2,500 {}.", "$ 2,500"), ("On 20/09 {}.", "20/09"), ("La clase es el día 20 {}.", "día 20"), ("São 10-12 {}.", "10-12"), ("É no 3 {}.", "3")])
+    def test_a_known_telephone_takes_nothing_that_is_written_before_it(self, claim, cited):
+        for number, critique in itertools.product(("(11 97000-1111)", "11 97000-1111", "(11) 97000-1111", "55" "11970001111", "(+55" " 11 97000-1111)"), (f"{cited} is in no result", "")):
+            reply = f"Oi! {claim.format(number)} Traga argila."
+            for found, given in (("tel 11 97000-1111", ""), ("x", "O meu é 11 97000-1111.")):
+                if given and critique:
+                    continue
+                assert run(turn(read(found), reply=reply, critique=critique), contact=given)[1] == f"Oi! Traga argila.\n\n{READS}", (number, critique, given)
+
+    def test_a_telephone_is_whole_with_the_code_of_a_country_and_without(self):
+        for number in ("+55" " 11 97000-1111", "+55" " (11) 97000-1111", "(+55" " 11 97000-1111)", "+55" "11970001111", "55" "11970001111", "55" " 11 97000-1111", "11 97000-1111", "(11) 97000-1111"):
+            for critique in ("$ 95 is in no result", "The telephone 11 97000-1111 is wrong"):
+                reply = f"Oi! O telefone é {number}. Traga argila."
+                assert run(turn(read("tel 11 97000-1111"), reply=reply, critique=critique)) == (False, reply, NOTHING), (number, critique)
+
     def test_their_telephone_stays_whatever_price_was_read(self):
         def left(said, given, critique=""):
             reply = f"Oi! {said} Traga argila."

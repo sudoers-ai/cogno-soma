@@ -153,7 +153,8 @@
     "Não!" refused. What was done to the reader's own thing ("Seu corte foi cancelado.") stays. Values are
     compared however they are written, in Portuguese, English and Spanish, and a number confirms only a
     number of its kind: the 10 of "5/10" or of "2031-10-06" is no price, and "9 in the morning" is not 21:00. A number the turn has in words
-    ("três encontros") holds that count and no other, no room and no price. A total is the sum of all its
+    ("três encontros") holds that count and no other, no room and no price, and a telephone it has holds no price or day written before it.
+    A total is the sum of all its
     parts. What the contact wrote is no source of a value, but for their own telephone. A link and a payment key always need a source, whatever the critique
     cites and whichever sentence speaks of the payment. With no verdict
     to go by every value is contested;

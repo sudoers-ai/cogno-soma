@@ -12,6 +12,7 @@ something could not be confirmed.
 * **A number confirms only a number of its kind.** The 10 of "5/10", of "10:00", of "10 days" or of
   "room 10" does not make a price of $ 10 true. A day, an hour, a telephone and a random key are ONE thing: the 7 of "7/8" is no
   "7 places left", and "dia 20" is held by a day and never by "20 places". The 9 of "das 9 às 18h" is held by the 09:00 of a read.
+  A telephone a read holds takes nothing beside it: the price and the day before "(11 97000-1111)" need their own source.
   A number the turn has in WORDS says what it counts, and holds that count and no other: "três encontros" is no "sala 3".
 * **The critique is read for its set of values, never for its meaning.** Telling an endorsement
   from an objection is not something a deterministic rule reads safely. A value the critique cites
@@ -526,6 +527,8 @@ _SENDS_MONEY = re.compile(
 
 # A telephone as one is written, and no date and no amount: eight digits or more, the last four or more together.
 _A_TELEPHONE = re.compile(r"\+?(?=(?:\D{0,2}\d){8,15}$)[\d() -]*\d{3,5}[ -]?\d{4}")
+# The code of a country, before a telephone: "+55 (".
+_A_COUNTRY = re.compile(r"\+\d{1,3}\D{0,2}")
 # "$ 60-80": two prices, and no date.
 _PRICES_JOINED = re.compile(r"((?:r\$|us\$|[$€])\s?)(\d[\d.,]*)-(\d[\d.,]*)(?![\d/:-])", re.IGNORECASE)
 # Digits that are the pieces of one thing ("2031-000123", "23-09"), and an amount, which is not one.
@@ -591,6 +594,19 @@ def _is_one_of(key: str, others: "Collection[str]") -> bool:
     """A telephone may be written with its country code or without."""
     return key in others or key.isdigit() and len(key) >= 8 and any(
         one.isdigit() and len(one) >= 8 and (key.endswith(one) or one.endswith(key)) for one in others)
+
+
+def _beside_a_known_one(written: str, known: "Iterable[str]") -> "Optional[str]":
+    """What a match of :data:`_A_KEY` has beside the number of ``known`` it ends with: ``""`` for the number itself, with the code of its country
+    or without, and ``"20 ("`` for the "20 (11 97000-1111" of a day that is written before it. ``None`` when it ends with none."""
+    key = _payment_key(written)
+    if any(one.endswith(key) for one in known):
+        return ""
+    one = max((one for one in known if key.endswith(one)), key=len, default="")
+    if not one:
+        return None
+    before = written[:[at for at, char in enumerate(written) if char.isalnum()][-len(one)]]
+    return "" if _A_COUNTRY.fullmatch(before) else before.rstrip("0123456789")     # digits written together are one number
 
 
 def _joined(text: str, reader: ValueReader) -> "set[str]":
@@ -730,15 +746,16 @@ class _Known(_Read):
             if len(key) >= 10 and key.isdigit():
                 self._telephones.setdefault(key[-10:], []).append(key)
 
-    def has_key(self, written: str, at_least: int = 0) -> bool:
-        """A telephone may be written with its country code or without."""
+    def beside_a_key(self, written: str, at_least: int = 0) -> "Optional[str]":
+        """``written`` without the key or the telephone it is (:func:`_beside_a_known_one`), or ``None`` when no source has it."""
         key = _payment_key(written)
-        return len(key) >= at_least and (key in self.payment_keys or any(
-            key.endswith(one) or one.endswith(key) for one in self._telephones.get(key[-10:], ())))
+        if len(key) < at_least:
+            return None
+        return "" if key in self.payment_keys else _beside_a_known_one(written, self._telephones.get(key[-10:], ()))
 
-    def was_shown(self, written: str) -> bool:
-        """Did the judge that approved the text see this number whole? It may still be no key money is sent to."""
-        return False
+    def beside_one_shown(self, written: str) -> "Optional[str]":
+        """...without the number that the judge that approved the text saw whole. It may still be no key money is sent to."""
+        return None
 
     def without_what_it_holds(self, written: str) -> str:
         """``written`` without what is one thing in it and is held whole: its pieces are no values."""
@@ -753,11 +770,12 @@ class _Known(_Read):
         there = [(int(one[0]), what_it_counts(written, one.end())) for one in _DIGITS.finditer(written) if one[0] == literal]
         return bool(there) and self.counted.issuperset(there)
 
-    def is_their_telephone(self, written: str) -> bool:
-        """The contact's own, as they gave it. Whatever a read has, it is no amount that speaks against it."""
+    def beside_their_telephone(self, written: str) -> "Optional[str]":
+        """...without the contact's own, as they gave it. Whatever a read has, it is no amount that speaks against it."""
         key = _payment_key(written)
-        return _A_TELEPHONE.fullmatch(written) is not None and (key in self._their_telephones or len(key) >= 10 and any(
-            len(one) >= 10 and (key.endswith(one) or one.endswith(key)) for one in self._their_telephones))
+        if _A_TELEPHONE.fullmatch(written) is None or key not in self._their_telephones and len(key) < 10:
+            return None
+        return _beside_a_known_one(written, [one for one in self._their_telephones if len(one) >= 10 or one == key])
 
     def holds(self, literal: str, key: ValueKey) -> bool:
         return super().holds(literal, key) or (
@@ -798,9 +816,11 @@ class _KnownToTheTurn(_Known):
         self._holds_keys(read | {key for key in shown if not _is_one_of(key, theirs)})
         self._shown = shown
 
-    def was_shown(self, written: str) -> bool:
+    def beside_one_shown(self, written: str) -> "Optional[str]":
         key = _payment_key(written)
-        return len(key) >= 8 and _is_one_of(key, self._shown)
+        if len(key) < 8 or key in self._shown or not key.isdigit():
+            return "" if len(key) >= 8 and key in self._shown else None
+        return _beside_a_known_one(written, [one for one in self._shown if len(one) >= 8 and one.isdigit()])
 
     def says(self, literal: str, key: ValueKey, *, bare: bool,
              meant: "Callable[[int], tuple[int, ...]]" = hours_meant("")) -> bool:
@@ -925,9 +945,16 @@ def _weigh(reply: str, texts: "list[str]", *, cited: "_Cited | _CitedElsewhere",
         written = _written(passage)
         costs = _A_PRICE.search(plain(passage)) is not None
         amounts = " ".join(literal for literal, key in reader.values(written) if key[0] == "money")
-        written = known.without_what_it_holds(_A_KEY.sub(
-            lambda key: " " if known.has_key(key[0], 8) or not paid and known.was_shown(key[0]) or not (
-                pays or costs or key[0] in amounts) and known.is_their_telephone(key[0]) else key[0], written))
+
+        def unknown(key: "re.Match[str]") -> str:
+            beside = known.beside_a_key(key[0], 8)
+            if beside is None and not paid:
+                beside = known.beside_one_shown(key[0])
+            if beside is None and not (pays or costs or key[0] in amounts):
+                beside = known.beside_their_telephone(key[0])
+            return key[0] if beside is None else f"{beside} "
+
+        written = known.without_what_it_holds(_A_KEY.sub(unknown, written))
         if cited.names_whole(written):
             return True
         meant = hours_meant(passage)
@@ -938,7 +965,7 @@ def _weigh(reply: str, texts: "list[str]", *, cited: "_Cited | _CitedElsewhere",
             if key[0] in ("date", "time", "unit"):
                 rest = rest.replace(literal, " ")                  # its digits are no values of their own
         if paid:
-            rest = _A_KEY.sub(lambda key: " " if known.has_key(key[0]) else key[0], rest)
+            rest = _A_KEY.sub(lambda key: key[0] if (beside := known.beside_a_key(key[0])) is None else f"{beside} ", rest)
         for literal, key in [*stated, *reader.machine_values(rest)]:
             bare = key not in with_a_unit and literal not in prices
             if (cited.says(literal, key) and (not (known.says(literal, key, bare=bare, meant=meant) or bare and known.counts(literal, rest))

@@ -504,6 +504,15 @@ def test_a_ledger_nobody_can_read_refuses_nothing():
 
 # ── the rule over ONE pass, which gained some of these ────────────────────────────────────────
 
+@pytest.mark.parametrize("claim,critique", [
+    ("The class is on 20/09 {}.", "20/09 is in no result"), ("The fee is $ 1.200 {}.", "$ 1.200?"), ("It is on day 20 {}.", "day 20")])
+def test_a_known_telephone_takes_nothing_that_is_written_before_it(claim, critique):
+    for number in ("(11 97000-1111)", "11 97000-1111"):
+        says, refused = f"{TRUE} {claim.format(number)}", a_pass("", attempt(critique))
+        assert after(a_pass(says, calls=(read("tel 11 97000-1111"),)), refused) == f"{TRUE}\n\n{NOTE}"
+        assert after(a_pass(says, approved=True, draft="tel 11 97000-1111"), refused) == TRUE
+
+
 @pytest.mark.parametrize("says,value", [("The test is on 23/09.", "September 23"), ("The telephone is (11) 97000-1111.", "+55" "119" "70001111"),
                                         ("The document is 12.345.678/0001-95.", "12345678" "0001" "95")],
                          ids=["a date in words", "a telephone with no spaces", "a document with no marks"])
