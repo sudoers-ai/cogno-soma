@@ -402,6 +402,11 @@ class TestANumberConfirmsOnlyANumberOfItsKind:
             ctx = turn(read(found), reply=f"Oi! A turma é {claim}. Traga argila.", critique=f"{cited} is in no result")
             assert run(ctx)[1] == f"Oi! Traga argila.\n\n{READS}", claim
 
+    @pytest.mark.parametrize("found,price", [("A turma começa dia 20/4/2036.", "$ 2036"), ("It starts on day 20-4-2036.", "$ 2.036,00"), ("Nasceu no dia 20/4/85.", "$ 85")])
+    def test_the_year_of_a_date_is_no_price(self, found, price):
+        ctx = turn(read(found), reply=f"Oi! Custa {price}. Traga argila.", critique=f"{price} is in no result")
+        assert run(ctx)[1] == f"Oi! Traga argila.\n\n{READS}"
+
     @pytest.mark.parametrize("claim", ["até 18-10", "de 9-10", "from 18-10 on", "das 9-18h"])
     def test_a_day_written_with_a_dash_is_no_hour(self, claim):
         ctx = turn(read("09:00-18:00"), reply=f"Oi! A turma é {claim}. Traga argila.", critique=f"{claim} is in no result")
@@ -922,6 +927,20 @@ def totals_of(listed, found=(), seen=None):
 def test_which_totals_the_values_of_one_unit_give(listed, found, target, derived):
     totals = totals_of([[(key, True) for key in money(*listed)] + [(key, False) for key in money(target)]], money(*found))
     assert totals.derives(("money", Decimal(target)), "in all") is derived
+
+
+def test_the_values_that_were_read_are_added_up_once_however_many_they_are():
+    """A turn may read thousands of values, and every other conversation waits while this runs. Eight times as many
+    take about eight times as long. Grouped again for each one of them, they would take sixty-four."""
+    def least(many):
+        found, spent = money(*range(1, many + 1)), []
+        for _ in range(3):
+            totals = totals_of([], found)
+            began = time.process_time()
+            assert totals.derives(("money", Decimal(many * (many + 1) // 2)), "in all")
+            spent.append(time.process_time() - began)
+        return min(spent)
+    assert least(8_000) < 30 * least(1_000)
 
 
 def test_what_counts_as_a_quantity():

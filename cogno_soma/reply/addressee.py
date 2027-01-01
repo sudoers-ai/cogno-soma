@@ -201,6 +201,17 @@ def _named(*texts: Any) -> "list[str]":
     return [w for text in texts for w in _words(text) if w not in TITLES | ROLES | PARTICLES]
 
 
+def _is_like(word: str, name: str, alike: "Callable[[str, str], bool]") -> bool:
+    """May ``word`` say ``name``, both folded: a piece of it ("Val" of "Valquiria", "Nando" of "Fernando"), or one that
+    ``alike`` takes for it? A comparison nobody could make says yes."""
+    if name.startswith(word) or len(word) > 3 and name.endswith(word):
+        return True
+    try:
+        return bool(alike(word, name) or alike(name, word))
+    except Exception:      # noqa: BLE001 — a comparison nobody could make is no proof
+        return True
+
+
 @dataclass(frozen=True)
 class WhoIsWho:
     """The names one text is read against.
@@ -311,21 +322,13 @@ class WhoIsWho:
 
     def _near(self, word: str, names: "frozenset[str]") -> bool:
         """Is ``word`` a piece of one of ``names``, or one that ``alike`` takes for it?"""
-        return len(word) > 2 and any(self._same(word, name) for name in names)
+        return len(word) > 2 and any(_is_like(word, name, self.alike) for name in names)
 
     def _a_slip(self, word: "_Word") -> bool:
         """May ``word``, common as it is, be the first name of the refused person misspelt? "Oi, Cara!" to a
         "Clara". Ask it only where a name would stand: in a sentence "a aula" is a lesson, and no "Paula"."""
         greets = word.low in (GREETS if word.opens else GREETS_ON - _DEAR)
         return not greets and self._near(word.low, self._refused_first)
-
-    def _same(self, word: str, name: str) -> bool:
-        if name.startswith(word) or len(word) > 3 and name.endswith(word):
-            return True
-        try:
-            return bool(self.alike(word, name) or self.alike(name, word))
-        except Exception:      # noqa: BLE001 — a comparison nobody could make is no proof
-            return True
 
 
 #: How a word of one or two letters is written: as a word is, as one that opens a sentence or a name ("As", "Su"), and

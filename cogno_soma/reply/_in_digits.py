@@ -432,7 +432,7 @@ _OTHER_KIND = re.compile("|".join((
     rf"\b{_A_DAY}{_GAP}+(?:de\s+|of\s+)?(?:{_MONTH})\b(?:,?\s+(?:de\s+|del\s+|of\s+)?\d{{4}}(?!\d))?",
     rf"\b(?:{_MONTH}){_GAP}+(?:the\s+)?{_A_DAY}(?:,?\s+\d{{4}}\b)?(?!%|[.,]\d)",
     rf"{_A_RATE}\b(?:dias?|d[ií]as?|days?){_GAP}+{_A_DAY}(?!%|[.,]\d)(?:\s*(?:,|/|-|\b(?:e|y|and|ao?|to)\b)\s*"
-    rf"{_A_DAY}(?!%|[.,]\d))*",
+    rf"{_A_DAY}(?!%|[.,]\d))*(?:[/-](?:\d{{4}}|\d\d)(?!\d))?",                       # "dia 20/4/2036": its year goes with it
     rf"{_COUNTS}{_SAYS}{_NUMBER}(?![\d%/:]|[.,]\d|h\d)", _A_RATE + _PART,
     rf"\b{_THING}{_GAP}*(?:#|n[.ºo°]+{_GAP}*)?\d{{1,6}}(?![\d%/:]|[.,]\d|h\d)", rf"\b\d{{1,6}}{_GAP}+{_THING}\b",
 )), re.IGNORECASE)

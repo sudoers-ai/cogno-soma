@@ -17,8 +17,8 @@ is touched unless it is the literal ``False``.
   that moved is an edit, never a drift;
 * no difference over five words, and none over two at either end of the text;
 * nothing the model wrote around the text says anything: at an end, only a greeting, a label or a
-  courtesy goes, and a word that says no is dropped nowhere. The author asked for "«Workshop» will
-  not happen", and the quoted title is not the message;
+  courtesy goes, with the name of whom the message is for, and a word that says no is dropped
+  nowhere. The author asked for "«Workshop» will not happen", and the quoted title is not the message;
 * no change of person: that is a rewrite into indirect speech.
 
 :func:`restore_translated_in_calls` handles a message left in English, which shares almost no word with
@@ -129,15 +129,16 @@ class HeldText:
         """Is there a word that says no, or takes the rest back?"""
         return any(words.NEGATION.match(key) for key in self._keys(text_words))
 
-    def _drops_something(self, diff: _Diff) -> bool:
-        """Would the author's text leave out words of the model's that say something?"""
+    def _drops_something(self, diff: _Diff, to: "frozenset[str]") -> bool:
+        """Would the author's text leave out words of the model's that say something? ``to`` has the words of
+        the name of whom the message is for: in a greeting they say nothing."""
         for _, i1, i2, j1, j2 in diff.ops:
             model, author = diff.model[i1:i2], diff.author[j1:j2]
             if self.negates(model) and not self.negates(author):
                 return True
             at_an_end = i1 == 0 or i2 == len(diff.model)
             if at_an_end and len(model) > len(author) and (
-                    set(self._keys(model)) - set(self._keys(author)) - words.WRAPPER):
+                    set(self._keys(model)) - set(self._keys(author)) - words.WRAPPER - to):
                 return True
         return False
 
@@ -146,7 +147,8 @@ class HeldText:
         only in its white space is one: the model flattened a list the author laid out."""
         return self._near(self.diff(model_text, author_text), model_text, author_text)
 
-    def _near(self, diff: _Diff, model_text: str, author_text: str) -> bool:
+    def _near(self, diff: _Diff, model_text: str, author_text: str,
+              to: "frozenset[str]" = frozenset()) -> bool:
         if not diff.ops:
             return model_text != author_text
         small = all(max(i2 - i1, j2 - j1) <= _SMALL_SWAP for _, i1, i2, j1, j2 in diff.ops)
@@ -154,7 +156,7 @@ class HeldText:
                 small and diff.ratio >= MIN_RATIO_SMALL_SWAPS
                 and self.values(diff.model) == self.values(diff.author)):
             return False
-        if self._drops_something(diff):
+        if self._drops_something(diff, to):
             return False
         for _, i1, i2, j1, j2 in diff.ops:
             longest = max(i2 - i1, j2 - j1)
@@ -278,7 +280,9 @@ def restore_in_calls(calls: "Optional[Iterable[Any]]", said: str, *, rules: Held
             if held is None or held[1] == span or len(words.WORD.findall(held[1])) > MAX_WORDS:
                 continue
             diff = rules.diff(held[1], span)
-            if rules._near(diff, held[1], span) and not rules._person(diff, sender_label):
+            to = str(held[0].get(rules.facts.recipient_name(tool)) or "").split()
+            if (rules._near(diff, held[1], span, frozenset(rules._keys(to)))
+                    and not rules._person(diff, sender_label)):
                 held[0][argument] = span
                 changed.append(tool)
     except Exception as exc:  # noqa: BLE001 - in doubt the message stays as it was

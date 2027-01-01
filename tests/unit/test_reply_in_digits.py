@@ -107,6 +107,7 @@ def test_what_a_clock_and_a_machine_write(text, digits):
 @pytest.mark.parametrize("text,left", [
     ("it is 5/10/2031, 5/10 and $ 95", "it is ; , ;  and $ 95"), ("2031-10-05T14:30:00Z 95", "; T; Z 95"),
     ("dia 10, dias 10, 11 e 12: 95", "; , ; : 95"), ("day 32", "day 32"), ("por dia: 20", "por dia: 20"),
+    ("dia 20/4/2036: 95", "; : 95"), ("day 20-04-2036 95", ";  95"), ("dia 20/4/85", "; "), ("dias 20/4/2036 e 21/4/2036", ";  e ; "), ("dia 20/4 - 1500", ";  - 1500"),
     ('{"hour": 24, "month": 12, "year": 2031, "minute": 59}', '{"; , "; , "; , "; }'),
     ('{"hour": 25, "month": 13, "year": 95, "minute": 60}', '{"hour": 25, "month": 13, "year": 95, "minute": 60}'),
     ('{"price_per_hour": 120, "window_days": 7, "roomId": 4}', '{"price_per_hour": 120, "window_; , "room; }'),
