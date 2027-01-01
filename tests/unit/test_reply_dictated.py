@@ -149,6 +149,20 @@ def test_what_the_model_wrote_around_the_text_is_not_lost(wrote, restored):
     assert held.arguments["message"] == (TITLE if restored else wrote)
 
 
+@pytest.mark.parametrize("wrote,restored", [
+    ("Oi, Ana! " + TITLE, True), ("Querida Ana, " + TITLE, True), ("Ana, " + TITLE, True), ("Turma, " + TITLE, True),
+    ("Prezados, " + TITLE, True), (TITLE + " Até lá!", True),
+    ("Oi, Bia! " + TITLE, False), ("Ana quer " + TITLE, False), ("Cancelada, Ana: " + TITLE, False),
+], ids=[str(n) for n in range(9)])
+def test_a_greeting_by_the_name_of_whom_it_is_for_says_nothing(wrote, restored):
+    """Her own name, and nobody else's: in a message to a group the same name says who it is about."""
+    held = call(wrote, tool="tell_person", person="Ana Lima")
+    assert bool(restore([held], f"Manda para a Ana «{TITLE}»")) is restored
+    assert held.arguments["message"] == (TITLE if restored else wrote)
+    if "Ana" in wrote:
+        assert restore([call(wrote)], f"Manda no grupo «{TITLE}»") == []
+
+
 def test_a_no_the_author_typed_comes_back():
     author = "Pessoal, o forno não abre na quarta às 15h, tragam as peças depois."
     held = call(author.replace("não abre", "abre"))

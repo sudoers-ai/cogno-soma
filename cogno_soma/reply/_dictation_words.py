@@ -34,10 +34,12 @@ COLON_END = re.compile(r"[^\W\d_]\s*:\s*$")
 # One run framed in quotes.
 QUOTED = re.compile(r"«([^«»]+)»|“([^“”]+)”|\"([^\"]+)\"")
 # What a model may put around a dictated text and mean nothing by it, folded: a label, a greeting, a
-# courtesy, an article. The list is CLOSED: any other word at an end of the text says something.
+# courtesy, an article. The list is CLOSED: any other word at an end of the text says something, but for the
+# name of whom the message is for (`dictated.restore_in_calls`).
 WRAPPER = frozenset(
-    "a o as os mensagem aviso recado texto comunicado ola oi bom boa dia tarde noite pessoal obrigado "
-    "obrigada abraco abracos atenciosamente att".split())
+    "a o as os mensagem aviso recado texto comunicado ola oi bom boa dia tarde noite pessoal turma gente "
+    "prezado prezada prezados prezadas querido querida queridos queridas obrigado obrigada abraco abracos "
+    "ate la atenciosamente att".split())
 # A folded word that says NO, in Portuguese or in the English a model may have left, or that takes the
 # rest back.
 NEGATION = re.compile(
