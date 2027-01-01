@@ -57,6 +57,16 @@ def test_anything_in_doubt_keeps_the_message(change):
     assert restore([held], **change) == [] and held.arguments["message"] == DRIFT
 
 
+def test_a_text_that_is_one_of_the_authors_already_is_not_changed_for_another_of_them():
+    one, other = TEXT, TEXT.replace("Pessoal", "Turma")
+    held = call(one, group="Tarde")
+    assert restore([held], sources=[(one, "g-1", "Manhã"), (other, "g-2", "Noite")]) == []
+    assert held.arguments["message"] == one
+    drifted = call(DRIFT.replace("Pessoal", "Turma"), group="Tarde")      # the control: with that one alone, a drift comes back
+    assert restore([drifted], sources=[(other, "g-2", "Noite")]) == ["post_note"]
+    assert drifted.arguments["message"] == other
+
+
 def test_a_change_of_person_is_another_text():
     held = call(TEXT.replace("a queima", "a queima Bia"), group="Tarde")
     assert restore([held], sender_label="Bia Lemos") == []

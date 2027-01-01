@@ -181,8 +181,9 @@ def restore_in_calls(calls: "Optional[Iterable[Any]]", said: str,
             if held is None or len(words.WORD.findall(held[1])) > MAX_WORDS:
                 continue
             arguments, raw = held
-            same = [text for text in sent
-                    if raw != text and rules.near_copy(raw, text)
+            # A text that is one of the author's already, byte for byte, is no copy that drifted from another of them.
+            same = [text for text in sent if raw not in sent
+                    and rules.near_copy(raw, text)
                     and not rules.changes_person(raw, text, sender_label)
                     and rules.same_values(raw, text)
                     and not rules.words_from_the_request(raw, text, said)]
