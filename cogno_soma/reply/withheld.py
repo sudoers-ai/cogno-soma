@@ -275,7 +275,9 @@ class _Totals:
                 units = {unit for unit, *_ in self._listed}
                 self._totals = frozenset(t for t in (*(sums for unit in units for sums in self._sums(unit)),
                                                      *self._products()) if t[1].is_finite())
-                parts = {unit: [n for u, n in self._read if u == unit] for unit, _ in self._read}
+                parts: "dict[str, list[Decimal]]" = {}
+                for unit, number in self._read:
+                    parts.setdefault(unit, []).append(number)
                 self._read_total = frozenset((unit, sum(ns, Decimal(0))) for unit, ns in parts.items() if len(ns) > 1)
         return target in self._totals or (
             target in self._read_total and _A_TOTAL.search(plain(sentence)) is not None
