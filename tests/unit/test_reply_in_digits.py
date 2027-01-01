@@ -114,6 +114,7 @@ def test_what_a_clock_and_a_machine_write(text, digits):
     ("room 10 and 12 seats", ";  and ; "), ("turma: 7/7 95", "turma: ;  95"), ("turma 14:30 95", "turma ;  95"), ("room 9.5", "room 9.5"), ("95\nroom 3", "95\n; "), ("10 a 12h 95", "; ;  95"),
     ("25 a 12h", "25 a ; "), ("3 lots of 60", "3 lots of 60"), ("110 270.50 1.200,00", "110 270.50 1.200,00"),
     ("at 10 in the room, at 10 dollars", ";  in the room, at 10 dollars"), ("12345-6789 95", ";  95"), ("", ""),
+    ("1." * 31 + "15% 95", ";  95"), ("1." * 40 + "5% 95", "1." * 9 + ";  95"),                 # a unit takes the 64 characters before it
 ], ids=str)
 def test_the_numbers_that_say_they_are_no_amount(text, left):
     assert without_other_kinds(text) == left
@@ -165,7 +166,8 @@ def test_the_days_of_the_dates():
     "noventa e " * 20_000, "12" + " " * 50_000 + "pm", "october " * 20_000, "um " * 30_000, "e cento " * 20_000, "9 reais" + " " * 50_000,
     "dia 9, " * 20_000, "custa " * 20_000, "9 a " * 30_000, "sala " * 30_000, "9:" * 50_000, "+9" + " 9" * 50_000, "custa" + " " * 50_000,
     "2031-10-05T14:30:00Z" * 10_000, "14:30:" * 30_000, "10 e" + " " * 50_000, "day" + " " * 50_000,
-], ids=[str(n) for n in range(23)])
+    "1," * 20_000, "1." * 20_000, "1,00." * 10_000,
+], ids=[str(n) for n in range(26)])
 def test_a_long_text_is_read_once(text):
     start = time.process_time()
     in_digits(text)
