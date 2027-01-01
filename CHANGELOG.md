@@ -287,6 +287,17 @@
     "1. A aula custa 45. 2. O kit custa 90." the 45 is a value, and stays.
   - `reply.dictated` reads more titles with a dot ("Exma.", "Ilmo.", "Sta.", "Profs.", "Adv."): none of them
     ends a sentence of the author's.
+  - `reply.dictated.restore_in_calls` drops a greeting by the name of whom the message is for ("Oi, Ana!" or "Querida
+    Ana,", over a text dictated for Ana), and "Turma,", "Gente,", "Prezados," and "Até lá!". With one of them at an end,
+    the message went out as the model wrote it, and not in the author's words. The name is the one in the argument that
+    `facts.recipient_name` gives. Anybody else's name still says something, and so does every name when the tool
+    declares no such argument. In `reply.same_text.restore_in_calls` those words go too, and a name never does.
+  - `reply.same_text.restore_in_calls` leaves alone a held text that is already, byte for byte, one the author sent. When
+    they had sent the same notice under two openings, the message went out in the words of the other one.
+  - `reply.withheld` and `reply.provenance`: the year of "dia 20/4/2036" is part of its date. It was left as a number on
+    its own, so "$ 2036" counted as read, and stayed in a reply when the judge had refused it.
+  - `reply.withheld` groups the values that a turn read by unit once, and not once for each of them. The totals are the
+    same, and the time no longer grows with the square of how many there are.
 - **The floor of `cogno-anima` is 0.1.13** (it was 0.1.9), the first version whose prompt guard
   reserves the markers of the executor. `cogno_soma.blocks` relies on it.
 - **The prompt guard of `cogno_soma.blocks` stops at what a reserved word could reach.** Each block was read
