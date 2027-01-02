@@ -391,6 +391,9 @@ def hours_meant(text: str) -> "Callable[[int], tuple[int, ...]]":
 # A number that says what kind of thing it counts, and it is not money. An alternative each.
 _GAP = r"[^\S\n]"
 _NUMBER = r"\d(?:[\d.,]*\d)?"
+# The same before its unit. It is looked for from every digit of a run, so the run is read only where 64 characters or
+# fewer are left of it: no amount is as long, and the time grows with the text and not with its square.
+_BEFORE_ITS_UNIT = rf"\b(?![\d.,]{{65}}){_NUMBER}"
 _TIME_UNIT = (r"(?:h|hs|hrs?|horas?|hours?|min|mins|minutos?|minutes?|segundos?|seconds?|dias?|d[ií]as?|days?|"
               r"semanas?|weeks?|m[eê]s(?:es)?|months?|anos?|a[nñ]os?|years?)\b")
 _THING = (r"(?:salas?|rooms?|quartos?|habitaci[oó]n|classrooms?|andar|piso|floor|mesas?|tables?|assentos?|asientos?|"
@@ -427,8 +430,8 @@ _OTHER_KIND = re.compile("|".join((
     r"(?<![\d./-])\d{1,4}([/.-])\d{1,2}\1\d{1,4}(?![\d/-]|\.\d)", r"(?<![\d./-])\d{1,2}/\d{1,2}(?![\d/])",
     r"(?<![\d.,:])\d{1,2}(?::|h)\d{2}(?::\d{2})?(?!\d)",
     r"(?<![\d.,])(?:[01]?\d|2[0-4])\s*(?:[-–]|\b(?:a|às|as|to|e|and|y|at[eé])\b)\s*(?=\d{1,2}(?:\s?h\b|:\d\d|\s?horas?\b))",
-    rf"\b{_NUMBER}{_GAP}?(?:%|por\s+ci?ento\b|per\s?cent\b)",
-    rf"\b{_NUMBER}(?:{_GAP}|-)?{_TIME_UNIT}", rf"\b{_NUMBER}{_GAP}?(?:st|nd|rd|th|[ºª°])(?!\w)",
+    rf"{_BEFORE_ITS_UNIT}{_GAP}?(?:%|por\s+ci?ento\b|per\s?cent\b)",
+    rf"{_BEFORE_ITS_UNIT}(?:{_GAP}|-)?{_TIME_UNIT}", rf"{_BEFORE_ITS_UNIT}{_GAP}?(?:st|nd|rd|th|[ºª°])(?!\w)",
     rf"\b{_A_DAY}{_GAP}+(?:de\s+|of\s+)?(?:{_MONTH})\b(?:,?\s+(?:de\s+|del\s+|of\s+)?\d{{4}}(?!\d))?",
     rf"\b(?:{_MONTH}){_GAP}+(?:the\s+)?{_A_DAY}(?:,?\s+\d{{4}}\b)?(?!%|[.,]\d)",
     rf"{_A_RATE}\b(?:dias?|d[ií]as?|days?){_GAP}+{_A_DAY}(?!%|[.,]\d)(?:\s*(?:,|/|-|\b(?:e|y|and|ao?|to)\b)\s*"

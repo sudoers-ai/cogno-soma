@@ -249,6 +249,8 @@
   - Not read: what it cannot do ("não tenho como enviar os dados"), is sure of ("I have no doubt") or need
     not do ("I don't have to access it"), and what somebody else does not have.
   - No text a model reads changed, and a host has nothing to change.
+- **`reply.provenance` and `reply.withheld`: the time of a reading grows in line with the text.** The unit after a number
+  ("5%", "2 horas", "3rd") takes at most the last 64 characters of the number; every other text reads as before.
 
 ### Changed
 
